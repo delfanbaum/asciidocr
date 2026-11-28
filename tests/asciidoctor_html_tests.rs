@@ -51,6 +51,11 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::section_ids_off("asciidoctor-html/embedded/section-ids-off")]
 #[case::xref_text("asciidoctor-html/embedded/xref-text")]
 #[case::level_zero_sections("asciidoctor-html/embedded/level-zero-sections")]
+#[case::table_long_delimiters("asciidoctor-html/embedded/table-long-delimiters")]
+#[case::unclosed_table("asciidoctor-html/embedded/unclosed-table")]
+#[case::unclosed_blocks("asciidoctor-html/embedded/unclosed-blocks")]
+#[case::admonition_attributes("asciidoctor-html/embedded/admonition-attributes")]
+#[case::reference_text("asciidoctor-html/embedded/reference-text")]
 fn test_embedded(#[case] fn_pattern: &str) {
     let adoc_fn = format!("{}.adoc", fn_pattern);
     let html_fn = format!("{}.html", fn_pattern);

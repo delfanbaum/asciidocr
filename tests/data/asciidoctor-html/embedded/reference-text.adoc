@@ -1,0 +1,21 @@
+:product: Widget
+
+[[intro,The *{product}* introduction]]
+== Introduction
+
+[[para, A paragraph, with commas]]
+Some text.
+
+[reftext="Reference _text_"]
+[[example]]
+.An example
+====
+Inside.
+====
+
+[id=sidebar,reftext=The sidebar]
+****
+Aside.
+****
+
+See <<intro>>, <<para>>, <<example>>, <<sidebar>> and <<intro,its own text>>.

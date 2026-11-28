@@ -252,6 +252,60 @@ fn test_output_does_not_overwrite_input(#[case] input: &str, #[case] args: &[&st
     );
 }
 
+/// Nor is a file the document includes, directly or through another include
+#[rstest]
+#[case::included("part.adoc", &["-o", "part.adoc", "doc.adoc"])]
+#[case::nested("code.txt", &["-o", "code.txt", "doc.adoc"])]
+#[case::another_path_to_it("part.adoc", &["-o", "./part.adoc", "doc.adoc"])]
+#[case::stdin("part.adoc", &["-o", "part.adoc", "-"])]
+#[cfg_attr(
+    feature = "docx",
+    case::docx("part.adoc", &["-b", "docx", "-o", "part.adoc", "doc.adoc"])
+)]
+fn test_output_does_not_overwrite_included_file(#[case] target: &str, #[case] args: &[&str]) {
+    let document = "include::part.adoc[]\n";
+    let part = "Part.\n\ninclude::code.txt[]\n";
+    let dir = dir_with("doc.adoc", document);
+    fs::write(dir.path().join("part.adoc"), part).unwrap();
+    fs::write(dir.path().join("code.txt"), "Code.\n").unwrap();
+    let output = if args.last() == Some(&"-") {
+        let part_path = dir.path().join("part.adoc");
+        let include = format!("include::{}[]\n", part_path.display());
+        let part_arg = part_path.to_string_lossy().into_owned();
+        run_asciidocr(&["-o", &part_arg, "-"], &include)
+    } else {
+        run_in(dir.path(), args)
+    };
+    assert_fails_with(&output, "would overwrite an included file");
+    let expected = if target == "part.adoc" {
+        part
+    } else {
+        "Code.\n"
+    };
+    assert_eq!(
+        fs::read_to_string(dir.path().join(target)).unwrap(),
+        expected
+    );
+}
+
+/// `-x` skips a missing include, with a warning; without it, the conversion fails
+#[rstest]
+#[case::html(&["-x", "-o", "-", "doc.adoc"], "<p>Hello there.</p>")]
+#[case::count(&["-x", "-c", "doc.adoc"], "2 words")]
+fn test_missing_include_with_x(#[case] args: &[&str], #[case] expected: &str) {
+    let dir = dir_with("doc.adoc", "include::missing.adoc[]\n\nHello there.\n");
+    let output = run_in(dir.path(), args);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success());
+    assert!(stdout.contains(expected), "{stdout}");
+    // (the log goes to stdout, or stderr when the document does)
+    let logged = format!("{stdout}{}", String::from_utf8_lossy(&output.stderr));
+    assert!(logged.contains("Unable to resolve target"), "{logged}");
+
+    let without: Vec<&str> = args.iter().copied().filter(|arg| *arg != "-x").collect();
+    assert_fails_with(&run_in(dir.path(), &without), "Unable to resolve target");
+}
+
 #[rstest]
 #[case::html(&["-o", "no-such-dir/out.html", "doc.adoc"])]
 #[cfg_attr(

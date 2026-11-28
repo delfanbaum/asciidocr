@@ -194,15 +194,15 @@ removed (with the helpers only it used, `InlineError`, and the never-created
   next cell
 * [x] A heading with six `=` signs (`====== A`) stopped the conversion;
   Asciidoctor makes it a level 5 section. So did seven or more, which are text
-* [ ] `[NOTE,id=x]` (above a delimited block or a paragraph) loses the ID and
+* [x] `[NOTE,id=x]` (above a delimited block or a paragraph) loses the ID and
   roles
 * [x] Attribute lines, anchors, attribute entries, block macros and delimiters
   inside a table cell weren't text: they were dropped, landed outside the cell,
   or (`====`, `----`) stopped the conversion
-* [ ] A table with no closing delimiter loses its last cell
-* [ ] Longer table delimiters (`|=====`) aren't recognized, and the rows are
+* [x] A table with no closing delimiter loses its last cell
+* [x] Longer table delimiters (`|=====`) aren't recognized, and the rows are
   dropped
-* [ ] In an example block with no closing delimiter, a paragraph after a `+`
+* [x] In an example block with no closing delimiter, a paragraph after a `+`
   comes out ahead of the text before it
 * [ ] Including the same file twice gives its sections the same ID in the HTML
   (the second one's)
@@ -248,6 +248,8 @@ removed (with the helpers only it used, `InlineError`, and the never-created
   doesn't close its span
 * [ ] `` `+*+` `` (a passthrough in backticks) comes out as empty code spans
 * [x] A quoted paragraph (`"text"`, then `-- Author, Title`) wasn't a quote
+* [x] A comment block with no closing delimiter was output as a listing,
+  publishing the commented-out text
 * [x] Delimited verses output links, footnotes, cross references, line breaks,
   superscripts and other markup as text
 * [ ] Some highlights with a role (`+([.note]#text#)+`) in a long document are
@@ -264,7 +266,7 @@ removed (with the helpers only it used, `InlineError`, and the never-created
 * [x] Custom xref text: `+<<id,custom text>>+`
 * [x] The `idprefix`, `idseparator` and `sectids` attributes (with the value
   they have at the end of the document)
-* [ ] An anchor with its own text (`+[[id,Text]]+`) loses the ID, and `reftext=`
+* [x] An anchor with its own text (`+[[id,Text]]+`) loses the ID, and `reftext=`
   isn't used for cross reference text
 
 === Quality and housekeeping (S)
@@ -290,9 +292,12 @@ removed (with the helpers only it used, `InlineError`, and the never-created
   per area (`src/parser/`: header, includes, lists, blocks, inlines), and
   `utils` is gone (its functions moved to `graph::metadata` and the parser's
   includes)
-* [ ] The `-x` help text says that without it a missing resource fails the
+* [x] `-x` skips a missing include with a warning, and library users can ask for
+  that (`Parser::skip_unresolved_includes`) and read what was left out
+  (`Parser::unresolved_includes`) (#45)
+* [x] The `-x` help text says that without it a missing resource fails the
   conversion, but a missing image only logs a warning (a missing include fails)
-* [ ] `-o` can name a file the document includes, which is then overwritten
+* [x] `-o` can name a file the document includes, which is then overwritten
 * [ ] Spec checks against the official AsciiDoc language specification and ASG
   schema, not just the Asciidoctor docs: which blocks may carry a `title`
   (lists, description lists, paragraphs?); whether a blank line may come

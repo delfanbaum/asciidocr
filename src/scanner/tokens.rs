@@ -117,6 +117,25 @@ impl Token {
             )
     }
 
+    /// Whether the token, markup elsewhere, is only text in reference text (`reftext=`)
+    pub(crate) fn is_text_in_reference_text(&self) -> bool {
+        matches!(
+            self.token_type,
+            TokenType::Include
+                | TokenType::Comment
+                | TokenType::CrossReference
+                | TokenType::LinkMacro
+                | TokenType::Hyperlink
+                | TokenType::FootnoteMacro
+                | TokenType::InlineImageMacro
+                | TokenType::PassthroughInlineMacro
+                | TokenType::InlineMacroClose
+                | TokenType::LineContinuation
+                | TokenType::Literal
+                | TokenType::UnconstrainedLiteral
+        )
+    }
+
     /// Convince function to return the [`TokenType`] for matching
     pub(crate) fn token_type(&self) -> TokenType {
         self.token_type
@@ -216,8 +235,15 @@ impl Token {
     pub(crate) fn validate(&mut self) {
         match self.token_type() {
             TokenType::BlockAnchor => {
-                // no spaces or newlines inside
-                if self.lexeme.contains(' ') || self.lexeme.contains('\n') {
+                // no spaces or newlines in the ID; the reference text after a comma
+                // (`[[id,the text]]`) can have spaces, but can't be empty
+                let (id, reftext) = match self.lexeme.split_once(',') {
+                    Some((id, reftext)) => (id, Some(reftext.trim_end_matches(']').trim())),
+                    None => (self.lexeme.as_str(), None),
+                };
+                // (nor can the ID before a comma be empty)
+                let unusable = reftext == Some("") || (reftext.is_some() && id == "[[");
+                if id.contains(' ') || unusable || self.lexeme.contains('\n') {
                     self.token_type = TokenType::Text
                 }
             }

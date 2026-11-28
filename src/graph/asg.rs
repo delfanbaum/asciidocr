@@ -125,6 +125,30 @@ impl Asg {
         }
     }
 
+    /// The ID, reference text (as written) and line of each block that has reference text
+    pub(crate) fn reference_texts(&self) -> Vec<(String, String, usize)> {
+        fn collect(blocks: &[Block], texts: &mut Vec<(String, String, usize)>) {
+            for block in blocks {
+                if let Some(metadata) = block.metadata()
+                    && let Some(id) = block.section_id().or_else(|| block.id())
+                    && let Some(text) = metadata.attributes.get("reftext")
+                    && !text.is_empty()
+                {
+                    texts.push((id, text.clone(), metadata.line.max(1)));
+                }
+                collect(block.child_blocks(), texts);
+            }
+        }
+        let mut texts = vec![];
+        collect(&self.blocks, &mut texts);
+        texts
+    }
+
+    /// Makes cross references to this ID show this text
+    pub(crate) fn set_reference_text(&mut self, id: String, text: Vec<Inline>) {
+        self.document_id_hash.insert(id, text);
+    }
+
     /// Consolidates location information about the tree
     pub(crate) fn consolidate_locations(&mut self) {
         if let Some(last_block) = self.blocks.last_mut() {

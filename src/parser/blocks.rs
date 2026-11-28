@@ -14,10 +14,17 @@ use crate::{
         blocks::{Block, BlockMacro, Break, LeafBlock, ParentBlock, Section, TableCell},
         header::Header,
         location::Location,
+        metadata::ElementMetadata,
     },
 };
 
 use super::{HeaderLine, Parser};
+
+/// Reports a delimited block that has no closing delimiter
+fn warn_unclosed(block: &Block) {
+    let line = block.locations().first().map_or(0, |start| start.line);
+    warn!("Line {line}: Delimited block is never closed; it runs to the end of the document");
+}
 
 /// The deepest section level, an `h6` in HTML
 const MAX_SECTION_LEVEL: i32 = 5;
@@ -194,6 +201,16 @@ impl Parser {
     }
 
     pub(super) fn parse_admonition_para_syntax(&mut self, token: Token) -> Result<(), ParserError> {
+        // attributes on the label line (`[NOTE,id=x]`) join those of the lines around it
+        if let Some(label) = ElementMetadata::new_admonition_meta_from_token(&token) {
+            self.metadata
+                .get_or_insert_with(|| ElementMetadata {
+                    location: token.locations(),
+                    line: token.line,
+                    ..Default::default()
+                })
+                .add_label_metadata(label);
+        }
         let mut admonition = ParentBlock::new_from_token(token)?;
         // a block title above an inline-style admonition (`NOTE: text`) belongs to the admonition
         if let Some(title) = self.block_title.take() {
@@ -217,7 +234,11 @@ impl Parser {
     pub(super) fn add_empty_admonition(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
         match self.pending_admonition.take() {
             Some(admonition) => {
-                self.add_to_block_stack_or_graph(asg, Block::ParentBlock(admonition))
+                let mut admonition = Block::ParentBlock(admonition);
+                if let Some(metadata) = self.metadata.take() {
+                    admonition.add_metadata(metadata)?;
+                }
+                self.add_to_block_stack_or_graph(asg, admonition)
             }
             None => Ok(()),
         }
@@ -323,62 +344,13 @@ impl Parser {
             self.block_title = None;
         }
 
-        // the innermost delimited block that is still open: the one that opened on the line (in
-        // the file) `open_delimited_block_lines` ends with (other parent blocks on the stack, a
-        // sidebar that has closed inside an example, say, are complete, and waiting for the
-        // example to close)
-        let open_line = self.open_delimited_block_lines.last().copied();
-        let open_file = self.open_delimited_block_files.last().cloned();
-        if let Some(parent_block_idx) = open_line.and_then(|line| {
-            self.block_stack.iter().rposition(|parent_block| {
-                matches!(parent_block, Block::ParentBlock(open)
-                if open.location.first().is_some_and(|start| {
-                    start.line == line && Some(&start.file) == open_file.as_ref()
-                }))
-            })
-        }) {
+        if let Some(parent_block_idx) = self.innermost_open_block() {
             let closes_open_block = matches!(
                 &self.block_stack[parent_block_idx],
                 Block::ParentBlock(open) if *open == block
             );
             if closes_open_block {
-                // close any dangling inlines BEFORE opening the delimited block lines (while the
-                // open block is still on the stack, so they can't go to a list outside it)
-                self.add_inlines_to_block_stack()?;
-                // the closing delimiter normally closes the lists inside the block already; any
-                // left open (inside a block that was never closed, say) are collected with the
-                // rest of the block's contents
-                for (depth, list) in self.lists.close_deeper_than(parent_block_idx)? {
-                    let position = depth.min(self.block_stack.len());
-                    self.block_stack.insert(position, list);
-                }
-                let Block::ParentBlock(mut matched) = self.block_stack.remove(parent_block_idx)
-                else {
-                    return Err(ParserError::ParentBlock(delimiter_line));
-                };
-                // remove the open delimiter line from the count and confirm we're nested properly
-                let Some(line) = self.open_delimited_block_lines.pop() else {
-                    return Err(ParserError::DelimitedBlock(matched.opening_line()?));
-                };
-                self.open_delimited_block_files.pop();
-                if line != matched.opening_line()? {
-                    warn!("Error nesting delimited blocks, see line {}", line)
-                }
-                // update the final location
-                matched.location = Location::reconcile(matched.location.clone(), block.location);
-                // collect subsequent blocks to be added to the parent block
-                let mut blocks_to_add =
-                    VecDeque::from_iter(self.block_stack.drain(parent_block_idx..));
-                //
-                let mut delimited_block = Block::ParentBlock(matched);
-                while !blocks_to_add.is_empty() {
-                    delimited_block.push_block(blocks_to_add.pop_front().unwrap())?
-                }
-                if delimited_block.is_table() {
-                    delimited_block.consolidate_table_info()?;
-                }
-                self.complete_block(delimited_block, asg)?;
-                return Ok(());
+                return self.close_delimited_block(parent_block_idx, Some(block.location), asg);
             }
         }
         // note the open block line
@@ -398,6 +370,123 @@ impl Parser {
         }
         self.open_pending_admonition();
         self.push_block_to_stack(Block::ParentBlock(block))
+    }
+
+    /// Where the innermost delimited block that is still open is on the block stack: the one that
+    /// opened on the line (in the file) `open_delimited_block_lines` ends with (other parent
+    /// blocks on the stack, a sidebar that has closed inside an example, say, are complete, and
+    /// waiting for the example to close)
+    fn innermost_open_block(&self) -> Option<usize> {
+        let line = *self.open_delimited_block_lines.last()?;
+        let file = self.open_delimited_block_files.last()?;
+        self.block_stack.iter().rposition(|parent_block| {
+            matches!(parent_block, Block::ParentBlock(open)
+            if open.location.first().is_some_and(|start| {
+                start.line == line && &start.file == file
+            }))
+        })
+    }
+
+    /// Closes the delimited block at this place on the block stack, with the blocks above it as
+    /// its contents. `end` is where its closing delimiter is; without one, the block ends where
+    /// its contents do
+    fn close_delimited_block(
+        &mut self,
+        parent_block_idx: usize,
+        end: Option<Vec<Location>>,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
+        // close any dangling inlines BEFORE opening the delimited block lines (while the open
+        // block is still on the stack, so they can't go to a list outside it)
+        self.add_inlines_to_block_stack()?;
+        // the closing delimiter normally closes the lists inside the block already; any left open
+        // (inside a block that was never closed, say) are collected with the rest of the block's
+        // contents
+        for (depth, list) in self.lists.close_deeper_than(parent_block_idx)? {
+            let position = depth.min(self.block_stack.len());
+            self.block_stack.insert(position, list);
+        }
+        let Block::ParentBlock(mut matched) = self.block_stack.remove(parent_block_idx) else {
+            return Err(ParserError::ParentBlock(self.line));
+        };
+        // remove the open delimiter line from the count and confirm we're nested properly
+        let Some(line) = self.open_delimited_block_lines.pop() else {
+            return Err(ParserError::DelimitedBlock(matched.opening_line()?));
+        };
+        self.open_delimited_block_files.pop();
+        if line != matched.opening_line()? {
+            warn!("Error nesting delimited blocks, see line {}", line)
+        }
+        // update the final location
+        let is_closed = end.is_some();
+        if let Some(end) = end {
+            matched.location = Location::reconcile(matched.location.clone(), end);
+        }
+        // collect subsequent blocks to be added to the parent block
+        let mut blocks_to_add = VecDeque::from_iter(self.block_stack.drain(parent_block_idx..));
+        //
+        let mut delimited_block = Block::ParentBlock(matched);
+        while !blocks_to_add.is_empty() {
+            delimited_block.push_block(blocks_to_add.pop_front().unwrap())?
+        }
+        if !is_closed {
+            delimited_block.consolidate_locations();
+        }
+        if delimited_block.is_table() {
+            delimited_block.consolidate_table_info()?;
+        }
+        self.complete_block(delimited_block, asg)
+    }
+
+    /// Throws away the open comment block and its text
+    pub(super) fn discard_comment_block(&mut self) {
+        self.inline_stack.clear();
+        self.block_stack.pop();
+        self.force_new_block = true;
+        self.open_parse_after_as_text_type = None;
+    }
+
+    /// A comment block still open at the end of the document is discarded, and reported
+    pub(super) fn discard_unclosed_comment(&mut self) {
+        if self.open_parse_after_as_text_type == Some(TokenType::CommentBlock)
+            && let Some(comment) = self.block_stack.last()
+        {
+            warn_unclosed(comment);
+            self.discard_comment_block();
+        }
+    }
+
+    /// At the end of the document, closes the delimited blocks still open, innermost first, so
+    /// that each holds what follows its opening delimiter, in order
+    pub(super) fn close_unclosed_blocks(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
+        // a verbatim block (a listing, say) is the innermost one
+        if self.open_parse_after_as_text_type.is_some()
+            && let Some(leaf) = self.block_stack.last()
+        {
+            warn_unclosed(leaf);
+            // inside other blocks, it is complete before they are
+            if !self.open_delimited_block_lines.is_empty()
+                && let Some(mut leaf) = self.block_stack.pop()
+            {
+                self.open_parse_after_as_text_type = None;
+                leaf.consolidate_locations();
+                self.complete_block(leaf, asg)?;
+            }
+        }
+        while let Some(parent_block_idx) = self.innermost_open_block() {
+            warn_unclosed(&self.block_stack[parent_block_idx]);
+            self.close_delimited_block(parent_block_idx, None, asg)?;
+        }
+        Ok(())
+    }
+
+    /// The length of the innermost open delimited block's delimiter, if that block is a table
+    pub(super) fn open_table_delimiter(&self) -> Option<usize> {
+        if !self.in_open_table() {
+            return None;
+        }
+        let table = &self.block_stack[self.innermost_open_block()?];
+        table.delimiter().map(str::len)
     }
 
     /// Whether the innermost open delimited block is a table

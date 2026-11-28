@@ -82,7 +82,7 @@ Options:
           Show debug processing output
 
   -x, --allow-unresolved-targets
-          Run asciidocr without resolving resource targets; by default, asciidocr will fail to parse a document if a given resource is not found. This option allows parsing to continue if the backend supports missing targets
+          Allow missing resources: by default, a missing include fails the conversion (a missing image only logs a warning). With this option, a missing include is skipped with a warning, and other targets aren't checked. (The docx backend doesn't support it.)
 
   -h, --help
           Print help (see a summary with '-h')

@@ -58,6 +58,11 @@ pub struct ElementMetadata {
     pub(crate) inline_metadata: bool,
     #[serde(skip)]
     pub(crate) declared_type: Option<AttributeType>,
+    /// the ID, or the roles, are from an admonition's label line, so a later line's replace them
+    #[serde(skip)]
+    pub(crate) id_replaceable: bool,
+    #[serde(skip)]
+    pub(crate) roles_replaceable: bool,
     /// Where the attributes were written
     pub location: Vec<Location>,
     #[serde(skip)]
@@ -78,6 +83,8 @@ impl ElementMetadata {
             roles: vec![role_name],
             inline_metadata: false,
             declared_type: None,
+            id_replaceable: false,
+            roles_replaceable: false,
             location: vec![],
             line,
         }
@@ -92,6 +99,8 @@ impl ElementMetadata {
             roles: vec![],
             inline_metadata: true,
             declared_type: None,
+            id_replaceable: false,
+            roles_replaceable: false,
             location: token.locations().clone(),
             line: token.line,
         };
@@ -115,29 +124,82 @@ impl ElementMetadata {
             roles: vec![],
             inline_metadata: false,
             declared_type: None,
+            id_replaceable: false,
+            roles_replaceable: false,
             location: token.locations().clone(),
             line: token.line,
         };
-        if matches!(token.token_type(), TokenType::BlockAnchor) {
-            let id = token.lexeme[2..token.lexeme.len() - 2].to_string(); // skip the "[[" and "]]"
-            new_block_metadata.attributes.insert("id".to_string(), id);
-        } else {
-            let attribute_list = token.lexeme[1..token.lexeme.len() - 1].to_string();
-            new_block_metadata.process_attributes(extract_attributes(&attribute_list));
-        }
+        new_block_metadata.add_metadata_from_token(token);
         new_block_metadata
     }
 
     pub(crate) fn add_metadata_from_token(&mut self, token: Token) {
         if matches!(token.token_type(), TokenType::BlockAnchor) {
-            let id = token.lexeme[2..token.lexeme.len() - 2].to_string(); // skip the "[[" and "]]"
-            if !self.attributes.contains_key("id") {
-                self.attributes.insert("id".to_string(), id);
-            }
+            self.add_anchor(&token.lexeme[2..token.lexeme.len() - 2]); // skip the "[[" and "]]"
         } else {
             let attribute_list = token.lexeme[1..token.lexeme.len() - 1].to_string();
+            let earlier_roles = self.roles.len();
             self.process_attributes(extract_attributes(&attribute_list));
+            // roles replace an admonition label's
+            if self.roles_replaceable && self.roles.len() > earlier_roles {
+                self.roles.drain(..earlier_roles);
+                self.roles_replaceable = false;
+            }
         }
+    }
+
+    /// The inside of an anchor: an ID, with reference text after a comma if it has any. An
+    /// element that has an ID keeps it (unless an admonition's label gave it), and an anchor's
+    /// text goes with its ID
+    fn add_anchor(&mut self, anchor: &str) {
+        let (id, reftext) = match anchor.split_once(',') {
+            Some((id, reftext)) => (id, Some(reftext.trim())),
+            None => (anchor, None),
+        };
+        if self.attributes.contains_key("id") && !self.id_replaceable {
+            return;
+        }
+        self.id_replaceable = false;
+        self.attributes.insert("id".to_string(), id.to_string());
+        if let Some(reftext) = reftext {
+            self.attributes
+                .insert("reftext".to_string(), reftext.to_string());
+        }
+    }
+
+    /// The attributes an admonition's label line gives it (`[NOTE,id=x]`): the named ones
+    /// after the label, if any
+    pub(crate) fn new_admonition_meta_from_token(token: &Token) -> Option<Self> {
+        let list = token.lexeme.strip_prefix('[')?.strip_suffix(']')?;
+        let (_label, list) = list.split_once(',')?;
+        let mut metadata = ElementMetadata {
+            location: token.locations(),
+            line: token.line,
+            ..Default::default()
+        };
+        metadata.process_attributes(
+            extract_attributes(list)
+                .iter()
+                .map(|attribute| attribute.trim().to_string())
+                .collect(),
+        );
+        // (positional attributes mean nothing here)
+        metadata
+            .attributes
+            .retain(|name, _| !name.starts_with("positional_"));
+        Some(metadata).filter(|metadata| !metadata.is_empty())
+    }
+
+    /// Adds what an admonition's label line says. It wins over the lines above it, and the
+    /// lines below it win over it
+    pub(crate) fn add_label_metadata(&mut self, label: ElementMetadata) {
+        self.id_replaceable |= label.attributes.contains_key("id");
+        self.attributes.extend(label.attributes);
+        if !label.roles.is_empty() {
+            self.roles = label.roles;
+            self.roles_replaceable = true;
+        }
+        self.options.extend(label.options);
     }
 
     pub(crate) fn add_metadata_from_other(&mut self, incoming: &ElementMetadata) {
@@ -315,6 +377,8 @@ pub(crate) fn target_and_attrs_from_token(
             roles: vec![],
             inline_metadata: true,
             declared_type: None,
+            id_replaceable: false,
+            roles_replaceable: false,
             location: vec![],
             line: token.line,
         };

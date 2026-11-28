@@ -34,8 +34,9 @@ pub struct Scanner<'a> {
     scanning: bool,          // flag to let us know when we're done with a file
     expecting_tag_end: bool, // flag to avoid returning `<--` in lines like `<--end:foo[]-->`
     file_stack: Vec<String>,
-    /// between a table's delimiters, where every `|` starts a cell
-    in_table: bool,
+    /// the length of the open table's delimiter (`|===`, or longer): between a table's
+    /// delimiters, every `|` starts a cell
+    table_delimiter: Option<usize>,
     /// the delimited verbatim or comment block being scanned, if any, whose `|===` lines are
     /// only text
     verbatim: Option<TokenType>,
@@ -79,7 +80,7 @@ impl<'a> Scanner<'a> {
             line: 1,
             scanning: true,
             expecting_tag_end: false,
-            in_table: false,
+            table_delimiter: None,
             verbatim: None,
             file_stack: vec![],
         }
@@ -94,21 +95,25 @@ impl<'a> Scanner<'a> {
             line: 1,
             scanning: true,
             expecting_tag_end: false,
-            in_table: false,
+            table_delimiter: None,
             verbatim: None,
             file_stack,
         }
     }
 
-    /// Starts scanning as inside a table, or not (an included file's lines may be a table's
-    /// rows)
-    pub(crate) fn set_in_table(&mut self, in_table: bool) {
-        self.in_table = in_table;
+    /// Starts scanning as inside a table with a delimiter of this length, or outside one (an
+    /// included file's lines may be a table's rows)
+    pub(crate) fn set_table_delimiter(&mut self, length: Option<usize>) {
+        self.table_delimiter = length;
+    }
+
+    fn in_table(&self) -> bool {
+        self.table_delimiter.is_some()
     }
 
     fn track_verbatim_block(&mut self, delimiter: TokenType) {
         // in a table, delimiters are text
-        if self.in_table {
+        if self.in_table() {
             return;
         }
         if self.verbatim == Some(delimiter) {
@@ -131,7 +136,7 @@ impl<'a> Scanner<'a> {
     fn skip_cell_specifier(&mut self) {
         let after_space = self.starts_new_line()
             || matches!(self.source.as_bytes()[self.start - 1], b' ' | b'\t');
-        if self.in_table
+        if self.in_table()
             && self.verbatim.is_none()
             && after_space
             && let Some(specifier) = RE_CELL_SPECIFIER.find(&self.source[self.start..])
@@ -204,11 +209,11 @@ impl<'a> Scanner<'a> {
             '+' | '*' | '-' | '_' | '/' | '=' | '.' => {
                 if self.starts_end_tag_line() {
                     self.add_tag()
-                } else if self.starts_new_line() && self.starts_repeated_char_line(c, 4) {
+                } else if self.starts_new_line() && self.starts_delimiter_line(c, 4) {
                     self.current += 3; // the remaining repeated chars
                     let delimiter = TokenType::block_from_char(c)?;
                     self.track_verbatim_block(delimiter);
-                    self.add_token(delimiter, false, 0)
+                    self.add_delimiter(delimiter)
                 } else {
                     match c {
                         '=' => {
@@ -228,14 +233,13 @@ impl<'a> Scanner<'a> {
                                 // is it a '->'?
                                 self.current += 1;
                                 self.add_token(TokenType::CharRef, false, 0)
+                            } else if self.starts_open_block_line() {
+                                self.current += 1;
+                                // since we consume the newline as a part of the block, add a line
+                                self.add_delimiter(TokenType::OpenBlock)
                             } else if self.starts_text_symbol_replace_emdash() {
                                 self.current += 1;
                                 self.add_token(TokenType::CharRef, false, 0)
-                            } else if self.starts_new_line() && self.starts_repeated_char_line(c, 2)
-                            {
-                                self.current += 1;
-                                // since we consume the newline as a part of the block, add a line
-                                self.add_token(TokenType::OpenBlock, false, 0)
                             } else {
                                 self.add_text_until_next_markup()
                             }
@@ -504,24 +508,30 @@ impl<'a> Scanner<'a> {
             '|' => {
                 if self.starts_new_line() && self.peeks_ahead(3) == "===" {
                     self.current += 3; // don't consume the newline
-                    // check to make sure the next char is a newline or EOF
-                    if ['\n', '\0'].contains(&self.peek()) {
-                        if self.verbatim.is_none() {
-                            self.in_table = !self.in_table;
-                        }
-                        self.add_token(TokenType::Table, false, 0)
-                    } else {
-                        self.add_text_until_next_markup()
+                    // like Asciidoctor, the delimiter may be longer
+                    while self.peek() == '=' {
+                        self.current += 1;
                     }
-                } else if self.starts_new_line()
-                    || self.peek_back() == ' '
-                    || (self.in_table && self.peek_back() != '\\')
-                {
-                    // outside a table, it's either a new line, or if on the same line, must
-                    // have a space before it
-                    self.add_table_cell()
+                    // check to make sure nothing else is on the line
+                    if !self.is_blank_to_line_end(self.current) {
+                        self.current = self.start + 1;
+                        return self.add_table_cell_or_text();
+                    }
+                    let length = self.current - self.start;
+                    // a delimiter of another length than the open table's is a cell
+                    if self.table_delimiter.is_some_and(|open| open != length) {
+                        self.add_token(TokenType::TableCell, true, 0)
+                    } else {
+                        if self.verbatim.is_none() {
+                            self.table_delimiter = match self.table_delimiter {
+                                Some(_) => None,
+                                None => Some(length),
+                            };
+                        }
+                        self.add_delimiter(TokenType::Table)
+                    }
                 } else {
-                    self.add_text_until_next_markup()
+                    self.add_table_cell_or_text()
                 }
             }
             '\"' => {
@@ -730,6 +740,20 @@ impl<'a> Scanner<'a> {
         self.add_token(TokenType::Include, true, 0)
     }
 
+    /// A `|` that isn't a table delimiter starts a cell, or is text
+    fn add_table_cell_or_text(&mut self) -> Result<Token, ScannerError> {
+        // outside a table, it's either a new line, or if on the same line, must have a space
+        // before it
+        if self.starts_new_line()
+            || self.peek_back() == ' '
+            || (self.in_table() && self.peek_back() != '\\')
+        {
+            self.add_table_cell()
+        } else {
+            self.add_text_until_next_markup()
+        }
+    }
+
     /// Whether the next character is a `|` that isn't escaped
     fn at_cell_separator(&self) -> bool {
         self.peek() == '|' && self.source.as_bytes()[self.current - 1] != b'\\'
@@ -742,7 +766,7 @@ impl<'a> Scanner<'a> {
             self.current += 1
         }
         // the next cell's specifier isn't part of this one
-        if self.in_table
+        if self.in_table()
             && self.at_cell_separator()
             && let Some(space) = self.source[self.start..self.current].rfind([' ', '\t'])
         {
@@ -889,7 +913,7 @@ impl<'a> Scanner<'a> {
             && !self.is_at_end()
             && !self.starts_link_macro(self.current)
             && !self.starts_ellipsis(self.current)
-            && (!self.in_table || !self.at_cell_separator())
+            && (!self.in_table() || !self.at_cell_separator())
         {
             self.current += 1;
         }
@@ -967,6 +991,40 @@ impl<'a> Scanner<'a> {
         end <= self.source.len()
             && self.source.get(self.current..end) == Some(rest.as_str())
             && matches!(self.source.as_bytes().get(end), None | Some(b'\n'))
+    }
+
+    /// Whether only spaces and tabs are left on the line from here
+    fn is_blank_to_line_end(&self, from: usize) -> bool {
+        self.source.as_bytes()[from..]
+            .iter()
+            .take_while(|b| **b != b'\n')
+            .all(|b| matches!(b, b' ' | b'\t'))
+    }
+
+    /// Like [`starts_repeated_char_line`](Self::starts_repeated_char_line), but for a block's
+    /// delimiter, which (as in Asciidoctor) may have whitespace after it
+    fn starts_delimiter_line(&self, c: char, delimiter_len: usize) -> bool {
+        let rest = String::from(c).repeat(delimiter_len - 1);
+        let end = self.current + delimiter_len - 1;
+        self.source.get(self.current..end) == Some(rest.as_str()) && self.is_blank_to_line_end(end)
+    }
+
+    /// Whether this line is an open block's delimiter: `--` and a newline, perhaps with
+    /// whitespace between. (A `--` that ends the file is an em dash.)
+    fn starts_open_block_line(&self) -> bool {
+        self.starts_new_line()
+            && self.starts_delimiter_line('-', 2)
+            && self.source[self.start..].contains('\n')
+    }
+
+    /// Adds a block delimiter, passing over any whitespace after it
+    fn add_delimiter(&mut self, delimiter: TokenType) -> Result<Token, ScannerError> {
+        let token = self.add_token(delimiter, false, 0);
+        while matches!(self.peek(), ' ' | '\t') {
+            self.current += 1;
+            self.startcol += 1;
+        }
+        token
     }
 
     /// Checks for document attribute lines, e.g., ":foo: bar" or ":foo:"

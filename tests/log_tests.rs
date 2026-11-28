@@ -230,3 +230,23 @@ fn test_docx_footnote_warns_once() {
     assert_eq!(footnote_warnings.len(), 1, "{warnings:?}");
     assert!(footnote_warnings[0].contains("Line 3"), "{warnings:?}");
 }
+
+/// A delimited block with no closing delimiter is reported
+#[rstest]
+#[case::parent("====\ntext\n", "Line 1: Delimited block is never closed")]
+#[case::table("a\n\n|===\n|b\n", "Line 3: Delimited block is never closed")]
+#[case::leaf("----\ntext\n", "Line 1: Delimited block is never closed")]
+#[case::comment("////\ntext\n", "Line 1: Delimited block is never closed")]
+#[case::leaf_inside("====\n----\ntext\n", "Line 2: Delimited block is never closed")]
+fn test_unclosed_blocks_warn(#[case] adoc: &str, #[case] expected: &str) {
+    let mut logger = logger();
+    common::parsed_asg(adoc);
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        warnings.push(record.args().to_owned());
+    }
+    assert!(
+        warnings.iter().any(|w| w.contains(expected)),
+        "{warnings:?}"
+    );
+}

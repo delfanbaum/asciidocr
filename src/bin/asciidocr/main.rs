@@ -73,6 +73,7 @@ fn run(args: Cli) -> Result<()> {
     let mut parser = AdocParser::new(PathBuf::from(&args.file));
     if args.do_not_resolve_targets {
         parser.resolve_targets = false;
+        parser.skip_unresolved_includes = true;
     }
 
     let graph = parser.parse(Scanner::new(&read_input(&args)))?;
@@ -81,6 +82,18 @@ fn run(args: Cli) -> Result<()> {
         let words = if count == 1 { "word" } else { "words" };
         println!("{count} {words} in {}", args.file);
         return Ok(());
+    }
+
+    if let Some(path) = &output
+        && parser
+            .included_files()
+            .iter()
+            .any(|included| is_same_file(included, path))
+    {
+        bail!(
+            "writing to {} would overwrite an included file; name another with -o",
+            path.display()
+        );
     }
 
     match args.backend {

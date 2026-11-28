@@ -1067,3 +1067,171 @@ fn test_quoted_paragraph(
 fn test_not_a_quoted_paragraph(#[case] adoc: &str) {
     assert!(!block_outline(adoc).starts_with("quote"));
 }
+
+/// A delimited block that is never closed runs to the end of the document, holding what follows
+/// its delimiter in order
+#[rstest]
+#[case::continuation(
+    "====\nfirst\n+\nsecond\n",
+    "example(paragraph \"first\", paragraph \"+\nsecond\")"
+)]
+#[case::table("|===\n|a\n|b\n", "table(tableCell \"a\", tableCell \"b\")")]
+#[case::nested(
+    "====\none\n\n****\ntwo\n",
+    "example(paragraph \"one\", sidebar(paragraph \"two\"))"
+)]
+#[case::listing_inside(
+    "====\none\n\n----\ntwo\n",
+    "example(paragraph \"one\", listing \"\ntwo\n\")"
+)]
+#[case::admonition(
+    "[NOTE]\n====\none\n\ntwo\n",
+    "admonition(example(paragraph \"one\", paragraph \"two\"))"
+)]
+#[case::attached_to_item(
+    "* a\n+\n====\none\n\ntwo\n",
+    "list(* \"a\"(example(paragraph \"one\", paragraph \"two\")))"
+)]
+fn test_unclosed_delimited_blocks(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// A table's closing delimiter is as long as its opening one; a shorter or longer one is a cell
+#[rstest]
+#[case::longer("|=====\n|a\n|=====\n", "table(tableCell \"a\")")]
+#[case::shorter_inside(
+    "|====\n|a\n|===\n|====\n",
+    "table(tableCell \"a\", tableCell \"===\")"
+)]
+#[case::longer_inside(
+    "|===\n|a\n|====\n|===\n",
+    "table(tableCell \"a\", tableCell \"====\")"
+)]
+#[case::too_short("|==\n", "paragraph \"|==\"")]
+fn test_table_delimiter_lengths(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// The ID and roles in an admonition's own attribute list are the admonition's
+#[rstest]
+#[case::paragraph("[NOTE,id=x,role=r]\ntext\n")]
+#[case::block("[NOTE,id=x,role=r]\n====\ntext\n====\n")]
+#[case::spaces("[NOTE, id=x, role=r]\ntext\n")]
+#[case::over_anchor("[[y]]\n[NOTE,id=x,role=r]\ntext\n")]
+#[case::over_roles("[role=q]\n[NOTE,id=x,role=r]\ntext\n")]
+#[case::anchor_below("[NOTE,role=r]\n[[x]]\n====\ntext\n====\n")]
+#[case::under_anchor("[NOTE,id=y,role=r]\n[[x]]\ntext\n")]
+#[case::under_anchor_block("[NOTE,id=y,role=r]\n[[x]]\n====\ntext\n====\n")]
+#[case::under_attributes("[NOTE,id=y,role=q]\n[id=x,role=r]\ntext\n")]
+fn test_admonition_attributes(#[case] adoc: &str) {
+    let asg = common::parsed_asg(adoc);
+    let admonition = &asg["blocks"][0];
+    assert_eq!(admonition["name"], "admonition", "{asg}");
+    assert_eq!(admonition["metadata"]["attributes"]["id"], "x", "{asg}");
+    assert_eq!(
+        admonition["metadata"]["roles"],
+        serde_json::json!(["r"]),
+        "{asg}"
+    );
+}
+
+/// An attribute line below an admonition's label line adds to it, and a reference text above it
+/// stays
+#[test]
+fn test_admonition_keeps_reference_text() {
+    let asg = common::parsed_asg("[[z,Zed]]\n[NOTE,id=w]\ntext\n");
+    let attributes = &asg["blocks"][0]["metadata"]["attributes"];
+    assert_eq!(attributes["id"], "w", "{asg}");
+    assert_eq!(attributes["reftext"], "Zed", "{asg}");
+}
+
+/// Reference text has formatting and replacements; macros in it are text
+#[rstest]
+#[case::xref("see <<x>>")]
+#[case::link("link:http://e.com[e]")]
+#[case::url("http://e.com")]
+#[case::image("image:a.png[]")]
+#[case::footnote("footnote:[n]")]
+#[case::line_break("a +")]
+#[case::passthrough("+x+")]
+#[case::comment("// c")]
+fn test_reference_text_has_no_macros(#[case] reftext: &str) {
+    let asg = common::parsed_asg(&format!("[[x,{reftext}]]\npara\n\n<<x>>\n"));
+    let inlines = asg["blocks"][1]["inlines"][0]["inlines"]
+        .as_array()
+        .expect("No reference text");
+    assert!(inlines.iter().all(|i| i["name"] == "text"), "{asg}");
+    let text: String = inlines.iter().filter_map(|i| i["value"].as_str()).collect();
+    assert_eq!(text, reftext);
+}
+
+#[test]
+fn test_reference_text_of_a_section_without_an_id() {
+    let asg = common::parsed_asg("[reftext=Two]\n== Section Two\n\n<<_section_two>>\n");
+    let xref = &asg["blocks"][0]["blocks"][0]["inlines"][0];
+    assert_eq!(xref["inlines"][0]["value"], "Two", "{asg}");
+}
+
+/// Whitespace after a block delimiter doesn't count
+#[rstest]
+#[case::table(
+    "|=== \n|a\n|===\t\n\nafter\n",
+    "table(tableCell \"a\") paragraph \"after\""
+)]
+#[case::example(
+    "==== \na\n====  \n\nafter\n",
+    "example(paragraph \"a\") paragraph \"after\""
+)]
+#[case::open("-- \na\n-- \n\nafter\n", "open(paragraph \"a\") paragraph \"after\"")]
+#[case::listing("---- \na\n---- \n\nafter\n", "listing \"\na\n\" paragraph \"after\"")]
+fn test_whitespace_after_delimiters(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// A listing left open inside another unclosed block ends where its text does
+#[test]
+fn test_unclosed_listing_location() {
+    let asg = common::parsed_asg("====\none\n\n----\ntwo\n");
+    let listing = &asg["blocks"][0]["blocks"][1];
+    assert_eq!(listing["location"][1]["line"], 6, "{asg}");
+}
+
+/// An anchor's text after the comma is the reference text of its block; an empty one makes the
+/// line text
+#[rstest]
+#[case::text("[[x,The Text]]\npara\n", Some(("x", "The Text")))]
+#[case::spaces("[[x,  a, b]]\npara\n", Some(("x", "a, b")))]
+#[case::no_text("[[x]]\npara\n", None)]
+fn test_anchor_reference_text(#[case] adoc: &str, #[case] expected: Option<(&str, &str)>) {
+    let asg = common::parsed_asg(adoc);
+    let attributes = &asg["blocks"][0]["metadata"]["attributes"];
+    match expected {
+        Some((id, reftext)) => {
+            assert_eq!(attributes["id"], id, "{asg}");
+            assert_eq!(attributes["reftext"], reftext, "{asg}");
+        }
+        None => assert!(attributes["reftext"].is_null(), "{asg}"),
+    }
+}
+
+#[rstest]
+#[case::empty("[[x,]]\n")]
+#[case::space_in_id("[[x y,Text]]\n")]
+#[case::no_id("[[,Text]]\n")]
+fn test_not_an_anchor(#[case] adoc: &str) {
+    assert!(common::parsed_text(adoc).starts_with("[["));
+}
+
+/// A comment block that is never closed comments out the rest of the document
+#[rstest]
+#[case::top_level("a\n\n////\nhidden\n\n== Hidden\n", "paragraph \"a\"")]
+#[case::no_newline("a\n\n////\nhidden", "paragraph \"a\"")]
+#[case::empty("a\n\n////\n", "paragraph \"a\"")]
+#[case::in_example("====\na\n\n////\nhidden\n", "example(paragraph \"a\")")]
+#[case::in_list("* a\n+\n////\nhidden\n", "list(* \"a\")")]
+#[case::after_text("a\n////\nhidden\n", "paragraph \"a\"")]
+#[case::under_admonition("a\n\n[NOTE]\n////\nhidden\n", "paragraph \"a\"")]
+fn test_unclosed_comment_block(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+    assert!(!common::parsed_text(adoc).contains("hidden"));
+}

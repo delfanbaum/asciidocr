@@ -242,6 +242,40 @@ impl Parser {
         self.parse_inline_macro_close(token)
     }
 
+    /// Cross references show a block's reference text (`reftext=`, or an anchor's
+    /// `[[id,text]]`) rather than its title. It can have formatting and attribute references, so
+    /// it is parsed, with the attributes' values at the end of the document
+    pub(super) fn add_reference_texts(&self, asg: &mut Asg) -> Result<(), ParserError> {
+        for (id, text, line) in asg.reference_texts() {
+            let mut parser = Parser::new_no_target_resolution(self.origin_directory.clone());
+            parser.document_attributes = self.document_attributes.clone();
+            // (the parser adds blocks to a graph, but this text is only inlines)
+            let mut unused = Asg::new();
+            for result in Scanner::new(&text) {
+                let mut token = result.map_err(ParserError::Scanner)?;
+                if token.token_type() == TokenType::Eof {
+                    continue;
+                }
+                // like Asciidoctor, only formatting and replacements apply: nothing in it
+                // starts a block, includes a file, or is a macro
+                if token.is_text_in_table() || token.is_text_in_reference_text() {
+                    token.make_text();
+                }
+                token.update_token_loc_offsets_by(line, 0);
+                parser.token_into(token, &mut unused)?;
+            }
+            while parser
+                .inline_stack
+                .iter()
+                .any(|inline| inline.is_unclosed())
+            {
+                parser.handle_dangling_spans(true);
+            }
+            asg.set_reference_text(id, parser.inline_stack.into_iter().collect());
+        }
+        Ok(())
+    }
+
     pub(super) fn parse_code_callout(&mut self, token: Token) -> Result<(), ParserError> {
         if let Some(value) = self.document_attributes.get("icons")
             && value == "true"

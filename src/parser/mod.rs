@@ -30,6 +30,19 @@ use header::HeaderLine;
 use list_context::ListContext;
 use quotes::{take_quoted_paragraph_attribution, undelimited_quote};
 
+/// An `include::` directive whose file couldn't be found or read, so it was left out
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct UnresolvedInclude {
+    /// The directive's target, as written
+    pub target: String,
+    /// The line the directive is on, in the file that has it
+    pub line: usize,
+    /// The includes that led to that file, outermost first, as written; empty if the directive
+    /// is in the document itself
+    pub files: Vec<String>,
+}
+
 /// Parses a stream of tokens into an [`Asg`] (Abstract Syntax Graph), returning the graph once all
 /// tokens have been parsed.
 #[derive(Debug)]
@@ -55,6 +68,10 @@ pub struct Parser {
     /// holding ground for includes file names; if inside an include push to stack, popping off
     /// once the file's tokens have been accommodated (this allows for simpler nesting)
     file_stack: Vec<String>,
+    /// the files the document has included so far
+    included_files: Vec<PathBuf>,
+    /// the includes left out because their files couldn't be found or read
+    unresolved_includes: Vec<UnresolvedInclude>,
     /// holding ground for a block title, to be applied to the subsequent block
     block_title: Option<Vec<Inline>>,
     /// true only while we are still reading the title line itself; once its newline arrives, the
@@ -105,6 +122,10 @@ pub struct Parser {
     /// Flag for whether or not the parser will require any targets (images, included files, etc.)
     /// to exist to successfully parse the document
     pub resolve_targets: bool,
+    /// Whether an include whose file can't be found is skipped, with a warning, rather than
+    /// stopping the parse (see [`unresolved_includes`](Self::unresolved_includes)). Off by
+    /// default
+    pub skip_unresolved_includes: bool,
 }
 
 impl Default for Parser {
@@ -132,6 +153,8 @@ impl Parser {
             lists: ListContext::default(),
             inline_stack: VecDeque::new(),
             file_stack: vec![],
+            included_files: vec![],
+            unresolved_includes: vec![],
             block_title: None,
             block_title_open: false,
             section_title_open: false,
@@ -152,6 +175,7 @@ impl Parser {
             dangling_newline: None,
             line: 1,
             resolve_targets: true,
+            skip_unresolved_includes: false,
         }
     }
 
@@ -162,6 +186,17 @@ impl Parser {
         let mut test_parser = Self::new(origin);
         test_parser.resolve_targets = false;
         test_parser
+    }
+
+    /// The files the last document included, directly or through other includes
+    pub fn included_files(&self) -> &[PathBuf] {
+        &self.included_files
+    }
+
+    /// The includes the last document left out because their files couldn't be found (see
+    /// [`skip_unresolved_includes`](Self::skip_unresolved_includes)) or couldn't be read
+    pub fn unresolved_includes(&self) -> &[UnresolvedInclude] {
+        &self.unresolved_includes
     }
 
     /// Parses the stream of tokens provided by the [`Scanner`](crate::scanner::Scanner). A
@@ -182,13 +217,17 @@ impl Parser {
             }
         }
 
+        // like Asciidoctor, a comment block that was never closed comments out the rest
+        self.discard_unclosed_comment();
         // add any dangling inlines
         self.add_inlines_to_block_stack()?;
         self.add_empty_admonition(&mut asg)?;
+        // a delimited block that was never closed runs to the end of the document
+        self.close_unclosed_blocks(&mut asg)?;
         // and any open lists
         self.close_lists(&mut asg)?;
         // add any dangling blocks (most often sections); a block left open in a list item (an
-        // unclosed delimited block, say) goes to its item
+        // unclosed listing, say) goes to its item
         while !self.block_stack.is_empty() {
             self.add_last_block_to_graph(&mut asg)?;
         }
@@ -205,6 +244,7 @@ impl Parser {
         // cleanup the final tree locations and xrefs
         // the IDs of sections that weren't given one, before cross references are resolved
         asg.generate_section_ids(&self.document_attributes);
+        self.add_reference_texts(&mut asg)?;
         asg.consolidate();
         Ok(asg)
     }
@@ -214,6 +254,7 @@ impl Parser {
         let mut fresh = Self::new(PathBuf::new());
         fresh.origin_directory = std::mem::take(&mut self.origin_directory);
         fresh.resolve_targets = self.resolve_targets;
+        fresh.skip_unresolved_includes = self.skip_unresolved_includes;
         *self = fresh;
     }
 
@@ -455,10 +496,7 @@ impl Parser {
                 // we've got a match
                 if let Some(open_type) = self.open_parse_after_as_text_type {
                     if open_type == TokenType::CommentBlock {
-                        self.inline_stack.clear();
-                        self.block_stack.pop();
-                        self.force_new_block = true;
-                        self.open_parse_after_as_text_type = None;
+                        self.discard_comment_block();
                     }
                     Ok(())
                 } else {

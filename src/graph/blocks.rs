@@ -189,6 +189,14 @@ impl Block {
         }
     }
 
+    /// A delimited block's delimiter, as written, if it holds blocks
+    pub(crate) fn delimiter(&self) -> Option<&str> {
+        match self {
+            Block::ParentBlock(block) => Some(&block.delimiter),
+            _ => None,
+        }
+    }
+
     pub(crate) fn consolidate_table_info(&mut self) -> Result<(), BlockError> {
         let Block::ParentBlock(table) = self else {
             return Err(BlockError::IncorrectCall);
@@ -240,7 +248,10 @@ impl Block {
         let implicit_header = cells_in_first_row >= 2
             && first_cell_line == table.location[0].line + 1
             && first_row_end == first_cell_line
-            && next_line.is_some_and(|line| line != first_cell_line + 1)
+            // (a table that is never closed can end on its first row's line)
+            && next_line.is_some_and(|line| {
+                line != first_cell_line && line != first_cell_line + 1
+            })
             && !asks_for("noheader");
         // or one asked for: `[%header]` or `[options="header"]`
         let explicit_header = asks_for("header");
@@ -458,7 +469,15 @@ impl Block {
     pub(crate) fn id_hashes(&self) -> HashMap<String, Vec<Inline>> {
         let mut block_id_hash = HashMap::new();
         if let Some(id) = self.id() {
-            if let Some(title) = self.title() {
+            if let Some(mut title) = self.title() {
+                // the title above a delimited admonition is on the block inside it
+                if title.is_empty()
+                    && let Block::ParentBlock(admonition) = self
+                    && admonition.name == ParentBlockName::Admonition
+                    && let [Block::ParentBlock(inner)] = admonition.blocks.as_slice()
+                {
+                    title = inner.title.clone();
+                }
                 block_id_hash.insert(id, title);
             } else {
                 block_id_hash.insert(id, vec![]);

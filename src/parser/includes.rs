@@ -15,7 +15,7 @@ use crate::scanner::{Token, TokenType};
 use crate::{errors::ParserError, scanner::Scanner};
 use crate::{graph::asg::Asg, graph::metadata::target_and_attrs_from_token};
 
-use super::Parser;
+use super::{Parser, UnresolvedInclude};
 
 static RE_LINE_RANGES: Lazy<Regex> = Lazy::new(|| Regex::new(r#"([^,;]*)"#).unwrap());
 
@@ -58,7 +58,17 @@ impl Parser {
 
         // calculate target, given that it's relative; if there is something on the stack, use
         // that, else use self.origin
-        let resolved_target = self.resolve_target(token.line, &target)?;
+        let resolved_target = match self.resolve_target(token.line, &target) {
+            Ok(resolved) => resolved,
+            Err(e) if self.skip_unresolved_includes => {
+                warn!("{e}; skipping the include");
+                self.record_unresolved_include(token.line, target);
+                self.level_offset = outer_level_offset;
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
+        self.included_files.push(resolved_target.clone());
         self.file_stack.push(target.clone());
 
         let current_block_stack_len = self.block_stack.len();
@@ -74,11 +84,12 @@ impl Parser {
         // now parse the file (or skip it, if it can't be read)
         let Some(included) = open_file(resolved_target) else {
             self.file_stack.pop();
+            self.record_unresolved_include(token.line, target);
             self.level_offset = outer_level_offset;
             return Ok(());
         };
         let mut scanner = Scanner::new_with_stack(&included, self.file_stack.clone());
-        scanner.set_in_table(self.in_open_table());
+        scanner.set_table_delimiter(self.open_table_delimiter());
         for result in scanner {
             match result {
                 Ok(token) => {
@@ -144,6 +155,15 @@ impl Parser {
             self.level_offset = outer_level_offset;
         }
         Ok(())
+    }
+
+    /// Notes an include that was left out, found in the file now being parsed
+    fn record_unresolved_include(&mut self, line: usize, target: String) {
+        self.unresolved_includes.push(UnresolvedInclude {
+            target,
+            line,
+            files: self.file_stack.clone(),
+        });
     }
 
     pub(super) fn check_target(&self, token_line: usize, target: &str) -> Result<(), ParserError> {
