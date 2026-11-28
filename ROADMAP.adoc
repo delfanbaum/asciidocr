@@ -290,6 +290,9 @@ removed (with the helpers only it used, `InlineError`, and the never-created
   per area (`src/parser/`: header, includes, lists, blocks, inlines), and
   `utils` is gone (its functions moved to `graph::metadata` and the parser's
   includes)
+* [ ] The `-x` help text says that without it a missing resource fails the
+  conversion, but a missing image only logs a warning (a missing include fails)
+* [ ] `-o` can name a file the document includes, which is then overwritten
 * [ ] Spec checks against the official AsciiDoc language specification and ASG
   schema, not just the Asciidoctor docs: which blocks may carry a `title`
   (lists, description lists, paragraphs?); whether a blank line may come
@@ -447,6 +450,12 @@ track.
 * [ ] Keep formatting in the attribution line of a quoted paragraph
   (`-- _Name_`) in the HTMLBook and DOCX backends. The Asciidoctor-style backend
   goes on dropping it, as Asciidoctor does
+* [ ] A `//` line in a verse is dropped, in both forms; Asciidoctor keeps it as
+  text
+* [ ] An `include::` line in a verse is output as text, in both forms;
+  Asciidoctor includes the file
+* [ ] A `+` line that opens a verse paragraph ends up as a paragraph after the
+  verse; Asciidoctor keeps it as the verse's first line
 
 === Inlines (S each)
 
@@ -464,6 +473,10 @@ track.
 * [ ] A space at the end of a heading stays in the title
 * [ ] After a span, we curl an apostrophe (`+_Ada_'s+`) that Asciidoctor
   leaves straight
+* [ ] The dashes in `--Name`, `a-- b` and `a --b` become em dashes, and
+  Asciidoctor leaves them. *Decide* first whether that's a bug or intended (an
+  existing scanner test expects similar replacements); if intended, move it to
+  `LIMITATIONS.adoc`
 
 === DOCX (S)
 
