@@ -11,12 +11,14 @@ non-features.
   changes partway through a document, its last value counts for every section.
   The generated IDs are not part of the `json` output, as the AsciiDoc TCK
   expects
+* Inline anchors (`+Some [[id]]text+` or `+[[id,text]]+` after other text on a
+  line) are output as text, and cross references to them aren't found. An anchor
+  on its own line above a block works
 * Literal (indented) paragraphs: only the delimited form (`....`) is a literal
   block
 * `+pass:[]+` inline passthroughs work, but `+++text+++` does not (it is
   treated as a code span), and `[pass]` is not recognized as a paragraph style
-* Typographic replacements are not complete: ` -- ` becomes a plain em dash
-  (Asciidoctor adds thin spaces around it), and apostrophes inside some spans
+* Typographic replacements are not complete: apostrophes inside some spans
   (e.g., `+_don't_+`) are not replaced
 
 == Working Caveats
@@ -98,6 +100,11 @@ stylesheet. Known gaps:
 Some of these may come back if the
 https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck[AsciiDoc TCK]
 ends up requiring them.
+
+Thin spaces around em dashes:: `+ -- +` becomes a plain em dash with ordinary
+spaces, including at the end of a line, where Asciidoctor puts thin spaces
+around it (and joins the next line to it). This is on purpose: matching
+Asciidoctor exactly isn't the goal of this tool.
 
 https://docs.asciidoctor.org/asciidoc/latest/attributes/positional-and-named-attributes/#block-style-and-attribute-shorthand[Block
 style attribute shorthand]:: I'm not a fan (just use `role=` and `[[id]]`,

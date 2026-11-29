@@ -204,8 +204,6 @@ removed (with the helpers only it used, `InlineError`, and the never-created
   dropped
 * [x] In an example block with no closing delimiter, a paragraph after a `+`
   comes out ahead of the text before it
-* [ ] Including the same file twice gives its sections the same ID in the HTML
-  (the second one's)
 * [x] Every paragraph after a description list had its newlines as separate
   inlines in the ASG
 * [x] A single-column table with one cell per line (`|===`, `|a`, `|b`,
@@ -228,8 +226,6 @@ removed (with the helpers only it used, `InlineError`, and the never-created
   conversion with a panic
 * [x] A one-row table (`|===`, `|a |b`, `|===`) made that row a header;
   Asciidoctor only makes the first row a header when a blank line follows it
-* [ ] `[TIP]` (or another admonition label) above a listing or literal block
-  wraps it in an admonition; Asciidoctor ignores the label there
 * [x] A named attribute whose value is a lone quote (`+[role="]+`, also in a
   macro's brackets) panicked in `key_values_from_named_attribute`, as did
   non-ASCII text (`[aé]`); the fuzz run's mutations don't reach these. And
@@ -246,14 +242,15 @@ removed (with the helpers only it used, `InlineError`, and the never-created
   above an open block (`[aside]`) isn't made a class
 * [ ] A constrained mark followed by a hyphen (`+_semi_-formal and _casual_+`)
   doesn't close its span
-* [ ] `` `+*+` `` (a passthrough in backticks) comes out as empty code spans
 * [x] A quoted paragraph (`"text"`, then `-- Author, Title`) wasn't a quote
 * [x] A comment block with no closing delimiter was output as a listing,
   publishing the commented-out text
 * [x] Delimited verses output links, footnotes, cross references, line breaks,
   superscripts and other markup as text
-* [ ] Some highlights with a role (`+([.note]#text#)+`) in a long document are
-  left as text; not yet reduced to a small example
+* [ ] `(C)` (and the other replacements in parentheses) at the end of a line
+  isn't replaced
+* [ ] A `[NOTE]` (or another label) line directly after a line of text pulls
+  that paragraph into the admonition; Asciidoctor ends the paragraph there
 
 === Cross references and section IDs (M)
 
@@ -298,11 +295,6 @@ removed (with the helpers only it used, `InlineError`, and the never-created
 * [x] The `-x` help text says that without it a missing resource fails the
   conversion, but a missing image only logs a warning (a missing include fails)
 * [x] `-o` can name a file the document includes, which is then overwritten
-* [ ] Spec checks against the official AsciiDoc language specification and ASG
-  schema, not just the Asciidoctor docs: which blocks may carry a `title`
-  (lists, description lists, paragraphs?); whether a blank line may come
-  between a `.Title` line and its block; what two title lines in a row should
-  do. Each answer becomes a test or a `LIMITATIONS.adoc` entry
 
 === Library API (M)
 
@@ -328,9 +320,6 @@ removed (with the helpers only it used, `InlineError`, and the never-created
 * [x] Remove unused code (`TokenType::Email` stays, for email autolinks, as do
   the placeholders for planned macros, equations, literal paragraphs and callout
   lists), and put `serde_json` behind the `json` feature
-* [ ] The ASG schema's `id` on a block is never filled in: a section's `id` field
-  is always empty (IDs are in `metadata.attributes`), so all sections compare as
-  equal. `reftext` is never filled in either. Check what the TCK expects
 * [x] Docs on docs.rs good enough to use the crate without reading the source,
   with `missing_docs` on, and a library section in the README
 
@@ -461,12 +450,26 @@ track.
   Asciidoctor includes the file
 * [ ] A `+` line that opens a verse paragraph ends up as a paragraph after the
   verse; Asciidoctor keeps it as the verse's first line
+* [ ] `[TIP]` (or another admonition label) above a listing or literal block
+  wraps it in an admonition; Asciidoctor ignores the label there
+* [ ] `[NOTE]` followed by a blank line makes an empty admonition; Asciidoctor
+  gives it the next paragraph
+* [ ] `[NOTE]` above a list is dropped; Asciidoctor adds `NOTE` to the list's
+  classes
+* [ ] `[NOTE]` above a section heading leaves an empty admonition in the section
+* [ ] Of two anchors above a block, the first one's ID wins; in Asciidoctor the
+  last does
+* [ ] Including the same file twice gives its sections the same ID in the HTML
+  (the second one's)
+* [ ] A one-column table's implicit header isn't recognized
+* [ ] After a table in an included file, the next paragraph starts with a stray
+  newline
+* [ ] In an example block, a table with no closing delimiter takes the example's
+  closing delimiter as text; Asciidoctor closes the example there
 
 === Inlines (S each)
 
 * [ ] `+++text+++` inline passthroughs, and `[pass]` as a paragraph style
-* [ ] `+ -- +` with thin spaces around the em dash (`+&#8201;&#8212;&#8201;+`),
-  as Asciidoctor does
 * [ ] Email autolinks and `mailto:`
 * [ ] Apostrophes in bare URLs and link targets stay straight
   (`http://x.com/it's`); Asciidoctor curls them there too, in the `href` as well
@@ -482,6 +485,9 @@ track.
   Asciidoctor leaves them. *Decide* first whether that's a bug or intended (an
   existing scanner test expects similar replacements); if intended, move it to
   `LIMITATIONS.adoc`
+* [ ] `` `+*+` `` (a passthrough in backticks) comes out as empty code spans
+* [ ] Some highlights with a role (`+([.note]#text#)+`) in a long document are
+  left as text; not yet reduced to a small example
 
 === DOCX (S)
 
@@ -497,6 +503,19 @@ track.
   answer decides how much the next item is worth
 * [ ] Run the TCK through the `json` backend in CI, publish the pass count in
   the README, and treat a drop as a regression
+* [ ] Spec checks against the official AsciiDoc language specification and ASG
+  schema, not just the Asciidoctor docs: which blocks may carry a `title`
+  (lists, description lists, paragraphs?); whether a blank line may come
+  between a `.Title` line and its block; what two title lines in a row should
+  do. Each answer becomes a test or a `LIMITATIONS.adoc` entry
+
+The ASG schema also has an `id` and a `reftext` field on blocks, which we leave
+empty (a section's `id` is always `""`; the IDs and reference text we use are in
+`metadata.attributes`). *Parked on purpose (2026-11-28):* the fields are only
+there because the TCK's schema has them, nothing in `asciidocr` uses them, and we
+don't know what they are for. This is not a task or an open question: don't
+investigate it, move it earlier or ask about it. Revisit only if a TCK test we
+want to pass needs them.
 
 *Done when:* the Asciidoctor-style backend's section of `LIMITATIONS.adoc` lists
 only admonition icons, HTMLBook renders the header and `book` structure, and
@@ -536,6 +555,10 @@ linter already.
 
 These match "Not Currently Planned" in `LIMITATIONS.adoc`. Any of them could
 come back if the TCK requires them.
+
+Thin spaces around em dashes:: `+ -- +` becomes a plain em dash, on purpose.
+Matching Asciidoctor exactly isn't the goal of this tool; only reconsider this
+if we ever decide to aim for full parity.
 
 Block style shorthand:: `[#id.role]`. `role=` and `+[[id]]+` work fine.
 
