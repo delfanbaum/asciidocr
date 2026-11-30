@@ -1235,3 +1235,42 @@ fn test_unclosed_comment_block(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
     assert!(!common::parsed_text(adoc).contains("hidden"));
 }
+
+/// Like Asciidoctor, a heading inside a delimited block is text
+#[rstest]
+#[case::example("====\n== A\n====\n", "example(paragraph \"== A\")")]
+#[case::title("====\n= A\n====\n", "example(paragraph \"= A\")")]
+#[case::attached(
+    "****\n* a\n+\n== B\n****\n",
+    "sidebar(list(* \"a\"(paragraph \"== B\")))"
+)]
+#[case::after_it("====\na\n====\n\n== B\n", "example(paragraph \"a\") section \"B\"")]
+fn test_heading_in_delimited_block(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// An admonition's label ends the paragraph before it only as an attribute line (`[NOTE]`); a
+/// `NOTE:` that doesn't start a block is text
+#[rstest]
+#[case::label_line("a\n[NOTE]\nb\n", "paragraph \"a\" admonition(paragraph \"b\")")]
+#[case::second_label(
+    "NOTE: a\n[TIP]\nb\n",
+    "admonition(paragraph \"a\") admonition(paragraph \"b\")"
+)]
+#[case::next_line("a\nNOTE: b\n", "paragraph \"a\nNOTE: b\"")]
+#[case::mid_line("a NOTE: b\n", "paragraph \"a NOTE: b\"")]
+#[case::in_heading("== A NOTE: b\n", "section \"A NOTE: b\"")]
+#[case::attached("* a\n+\nNOTE: b\n", "list(* \"a\"(admonition(paragraph \"b\")))")]
+#[case::after_blank("a\n\nNOTE: b\n", "paragraph \"a\" admonition(paragraph \"b\")")]
+fn test_admonition_after_text(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// Named attributes can be quoted with single quotes
+#[rstest]
+#[case::role("[role='a b']\ntext\n", serde_json::json!(["a", "b"]))]
+#[case::with_others("[role='a',width='5,6']\ntext\n", serde_json::json!(["a"]))]
+fn test_single_quoted_attributes(#[case] adoc: &str, #[case] roles: serde_json::Value) {
+    let asg = common::parsed_asg(adoc);
+    assert_eq!(asg["blocks"][0]["metadata"]["roles"], roles, "{asg}");
+}

@@ -405,3 +405,10 @@ fn test_admonition_in_a_quote_block() {
         "<blockquote><div data-type=\"note\"><p>A note.</p></div></blockquote>",
     );
 }
+
+/// An unknown style above an open block is one of its classes
+#[test]
+fn open_block_style_is_a_class() {
+    let html = common::render_htmlbook_embedded_from_str("[aside,role=small]\n--\ntext\n--\n");
+    assert_html_eq(&html, "<div class=\"aside small\"><p>text</p></div>");
+}

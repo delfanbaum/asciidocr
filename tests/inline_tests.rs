@@ -459,3 +459,17 @@ fn test_open_block_delimiter_is_not_an_em_dash() {
         "paragraph open(paragraph)"
     );
 }
+
+/// In code, apostrophes and `(C)`, `(R)` and `(TM)` stay as written
+#[rstest]
+#[case::start("`(C) x`\n", "(C) x")]
+#[case::middle("`f(C) g(R) h(TM)`\n", "f(C) g(R) h(TM)")]
+#[case::unconstrained("a``f(C)``b\n", "af(C)b")]
+#[case::plus("+f(C)+\n", "f(C)")]
+#[case::nested("*bold `f(C) it's`*\n", "bold f(C) it's")]
+#[case::second_line("`a\nf(C)`\n", "a\nf(C)")]
+#[case::after_code("`a` (C)\n", "a &#169;")]
+#[case::in_bold("*(C)*\n", "&#169;")]
+fn test_symbols_stay_as_written_in_code(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(common::parsed_text(adoc), expected);
+}

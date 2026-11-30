@@ -33,6 +33,39 @@ fn escape_attr(text: &str) -> String {
     escape_text(text).replace('"', "&quot;")
 }
 
+/// The styles of an open block that Asciidoctor makes it something else, rather than a class
+const OPEN_BLOCK_STYLES: [&str; 12] = [
+    "abstract",
+    "comment",
+    "example",
+    "literal",
+    "pass",
+    "sidebar",
+    "source",
+    "listing",
+    "stem",
+    "latexmath",
+    "asciimath",
+    "normal",
+];
+
+/// The class an open block gets from a style we don't know (`[aside]`), if it has one
+fn open_block_style(block: &Value) -> Option<String> {
+    let style = block
+        .get_attr("metadata")
+        .ok()?
+        .get_attr("attributes")
+        .ok()?
+        .get_attr("positional_1")
+        .ok()?;
+    let style = style.as_str()?.trim();
+    // (the shorthand form, `[style#id.role%option]`, isn't supported)
+    let usable = !style.is_empty()
+        && !style.contains(['.', '#', '%'])
+        && !OPEN_BLOCK_STYLES.contains(&style);
+    usable.then(|| style.to_string())
+}
+
 /// Where a block starts, as a key to find it by
 fn location_key(line: usize, col: usize, files: &[String]) -> String {
     format!("{line}:{col}:{}", files.join("\u{0}"))
@@ -96,6 +129,9 @@ pub(super) fn render(
     let section_ids = section_ids_by_location(graph);
     env.add_function("section_id", move |section: Value| -> Option<String> {
         section_ids.get(&location_key_of(&section)?).cloned()
+    });
+    env.add_function("open_block_style", |block: Value| -> Option<String> {
+        open_block_style(&block)
     });
     // The parser leaves special characters in text as they were written (and makes character
     // references of replacements, which must not be escaped again), so templates escape text and

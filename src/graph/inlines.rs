@@ -469,6 +469,12 @@ impl InlineSpan {
         found
     }
 
+    /// Whether this open span is code, or has a code span open inside it
+    pub(crate) fn is_in_code(&self) -> bool {
+        self.variant == InlineSpanVariant::Code
+            || self.open_child().is_some_and(InlineSpan::is_in_code)
+    }
+
     /// Closes the span nested this deeply (see [`open_depth_of`](Self::open_depth_of)), with
     /// the closing mark's location
     pub(crate) fn close_at_depth(&mut self, depth: usize, mark_locations: Vec<Location>) {

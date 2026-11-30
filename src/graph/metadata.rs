@@ -13,7 +13,7 @@ use crate::graph::location::Location;
 use crate::scanner::{Token, TokenType};
 
 // just make this quoted, and then pull everything else out
-static RE_NAMED_QUOTED: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(\w*=".*?")"#).unwrap());
+static RE_NAMED_QUOTED: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(\w*=(?:".*?"|'.*?'))"#).unwrap());
 static RE_NAMED: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(.*?)[=|,](.*)"#).unwrap());
 
 #[derive(PartialEq, Clone, Debug)]
@@ -326,10 +326,11 @@ pub(crate) fn key_values_from_named_attribute(
         Some(captures) => {
             let (_, [named, mut values_str]) = captures.extract();
             // a quoted value loses its quotes (a quote without its pair is part of the value)
-            if let Some(unquoted) = values_str
-                .strip_prefix('"')
-                .and_then(|rest| rest.strip_suffix('"'))
-            {
+            if let Some(unquoted) = ['"', '\''].into_iter().find_map(|quote| {
+                values_str
+                    .strip_prefix(quote)
+                    .and_then(|rest| rest.strip_suffix(quote))
+            }) {
                 values_str = unquoted
             }
             Ok((

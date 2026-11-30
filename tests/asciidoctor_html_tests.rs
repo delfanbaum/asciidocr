@@ -56,6 +56,11 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::unclosed_blocks("asciidoctor-html/embedded/unclosed-blocks")]
 #[case::admonition_attributes("asciidoctor-html/embedded/admonition-attributes")]
 #[case::reference_text("asciidoctor-html/embedded/reference-text")]
+#[case::hyphenated_marks("asciidoctor-html/embedded/hyphenated-marks")]
+#[case::headings_in_blocks("asciidoctor-html/embedded/headings-in-blocks")]
+#[case::admonition_after_text("asciidoctor-html/embedded/admonition-after-text")]
+#[case::block_styles("asciidoctor-html/embedded/block-styles")]
+#[case::replacements_in_lines("asciidoctor-html/embedded/replacements-in-lines")]
 fn test_embedded(#[case] fn_pattern: &str) {
     let adoc_fn = format!("{}.adoc", fn_pattern);
     let html_fn = format!("{}.html", fn_pattern);

@@ -368,15 +368,15 @@ impl Parser {
     }
 
     pub(super) fn parse_charref(&mut self, mut token: Token) -> Result<(), ParserError> {
-        // an apostrophe in code stays as written (unlike in Asciidoctor, which curls it): a curly
-        // quote in code changes the code
-        if token.lexeme == "'"
+        // some characters stay as written in code (unlike in Asciidoctor, which replaces them):
+        // a curly quote or a copyright sign changes the code
+        if ["'", "(C)", "(R)", "(TM)"].contains(&token.lexeme.as_str())
             && let Some(Inline::InlineSpan(span)) = self
                 .inline_stack
                 .iter()
                 .rev()
                 .find(|inline| inline.is_open())
-            && span.variant == crate::graph::inlines::InlineSpanVariant::Code
+            && span.is_in_code()
         {
             token.literal = Some(token.lexeme.clone());
             return self.parse_text(token);

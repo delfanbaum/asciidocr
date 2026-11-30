@@ -274,7 +274,12 @@ impl Parser {
             self.make_text_if_not_a_continuation(&mut token, asg)?;
         }
         if token.is_text_in_table() && self.in_open_table() {
+            let scanned_as_list_item = token.token_type() == TokenType::OrderedListItem;
             token.make_text();
+            // (a cell can start with an ellipsis)
+            if scanned_as_list_item {
+                token = self.replace_leading_ellipsis(token)?;
+            }
         }
         let token_type = token.token_type();
         self.parse_token(token, asg)?;
@@ -327,24 +332,30 @@ impl Parser {
             }
         }
 
-        let token = self.as_text_if_it_cannot_interrupt(token);
+        let scanned_as_list_item = token.token_type() == TokenType::OrderedListItem;
+        let mut token = self.as_text_if_it_cannot_interrupt(token);
+        if scanned_as_list_item && token.token_type() == TokenType::Text {
+            token = self.replace_leading_ellipsis(token)?;
+        }
         // like Asciidoctor, an attribute or anchor line, or a delimiter, ends a paragraph (and a
         // list item's text, below); the attributes belong to the block after it. (Not inside a
         // verbatim block, whose text is pending until its closing delimiter)
-        if matches!(
-            token.token_type(),
-            TokenType::BlockAnchor
-                | TokenType::ElementAttributes
-                | TokenType::SidebarBlock
-                | TokenType::OpenBlock
-                | TokenType::ExampleBlock
-                | TokenType::QuoteVerseBlock
-                | TokenType::PassthroughBlock
-                | TokenType::LiteralBlock
-                | TokenType::SourceBlock
-                | TokenType::CommentBlock
-                | TokenType::Table
-        ) && self.open_parse_after_as_text_type.is_none()
+        if (token.is_admonition_label_line()
+            || matches!(
+                token.token_type(),
+                TokenType::BlockAnchor
+                    | TokenType::ElementAttributes
+                    | TokenType::SidebarBlock
+                    | TokenType::OpenBlock
+                    | TokenType::ExampleBlock
+                    | TokenType::QuoteVerseBlock
+                    | TokenType::PassthroughBlock
+                    | TokenType::LiteralBlock
+                    | TokenType::SourceBlock
+                    | TokenType::CommentBlock
+                    | TokenType::Table
+            ))
+            && self.open_parse_after_as_text_type.is_none()
             && self.lists.get(self.block_stack.len()).is_none()
             && self.in_paragraph()
         {
@@ -614,9 +625,10 @@ impl Parser {
         Ok(())
     }
 
-    /// Like Asciidoctor, a list item, a section heading or a block title can't interrupt a line of
-    /// text, so it is text if it directly follows a paragraph line. Nor can a heading interrupt a list, unless a
-    /// blank line came before it: it is text in the item (a list item can't contain a section).
+    /// Like Asciidoctor, a list item, a section heading, a block title or a `NOTE:` label can't
+    /// interrupt a line of text, so it is text if it directly follows a paragraph line. Nor can a
+    /// heading interrupt a list, unless a blank line came before it: it is text in the item (a list
+    /// item can't contain a section). Nor can a delimited block, where a heading is always text.
     fn as_text_if_it_cannot_interrupt(&self, mut token: Token) -> Token {
         let is_heading = matches!(
             token.token_type(),
@@ -632,17 +644,41 @@ impl Parser {
             TokenType::UnorderedListItem | TokenType::OrderedListItem
         );
         let is_block_title = token.token_type() == TokenType::BlockLabel;
-        if !is_heading && !is_list_item && !is_block_title {
+        // (`[NOTE]`, on a line of its own, does end a paragraph)
+        let is_label = token.is_admonition() && !token.is_admonition_label_line();
+        if !is_heading && !is_list_item && !is_block_title && !is_label {
             return token;
         }
-        let as_text = match self.lists.get(self.block_stack.len()) {
-            Some(scope) => is_heading && !scope.after_blank,
-            None => self.in_paragraph(),
+        let as_text = if is_label {
+            // a list item's text is a paragraph too
+            self.in_paragraph()
+        } else if is_heading && !self.open_delimited_block_lines.is_empty() {
+            true
+        } else {
+            match self.lists.get(self.block_stack.len()) {
+                Some(scope) => is_heading && !scope.after_blank,
+                None => self.in_paragraph(),
+            }
         };
         if as_text {
             token.make_text();
         }
         token
+    }
+
+    /// A line of a paragraph (or a table cell) that starts `...` was scanned as a list item; as
+    /// text, its ellipsis is still replaced. Parses what comes before the ellipsis and the
+    /// ellipsis itself, and returns the rest of the line's token (or the token as it was, if it
+    /// doesn't start with one)
+    fn replace_leading_ellipsis(&mut self, token: Token) -> Result<Token, ParserError> {
+        let Some((indent, ellipsis, rest)) = token.split_leading_ellipsis() else {
+            return Ok(token);
+        };
+        if let Some(indent) = indent {
+            self.parse_text(indent)?;
+        }
+        self.parse_charref(ellipsis)?;
+        Ok(rest)
     }
 
     /// A `+` line only continues a list item. Elsewhere (directly after another `+` included),

@@ -438,7 +438,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'N' => {
-                if self.peeks_ahead(5) == "OTE: " {
+                if self.starts_new_line() && self.peeks_ahead(5) == "OTE: " {
                     self.current += 5;
                     self.add_token(TokenType::NotePara, true, 0)
                 } else {
@@ -446,7 +446,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'T' => {
-                if self.peeks_ahead(4) == "IP: " {
+                if self.starts_new_line() && self.peeks_ahead(4) == "IP: " {
                     self.current += 4;
                     self.add_token(TokenType::TipPara, true, 0)
                 } else {
@@ -454,7 +454,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'I' => {
-                if self.peeks_ahead(10) == "MPORTANT: " {
+                if self.starts_new_line() && self.peeks_ahead(10) == "MPORTANT: " {
                     self.current += 10;
                     self.add_token(TokenType::ImportantPara, true, 0)
                 } else {
@@ -462,7 +462,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'C' => {
-                if self.peeks_ahead(8) == "AUTION: " {
+                if self.starts_new_line() && self.peeks_ahead(8) == "AUTION: " {
                     self.current += 8;
                     self.add_token(TokenType::CautionPara, true, 0)
                 } else {
@@ -470,7 +470,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'W' => {
-                if self.peeks_ahead(8) == "ARNING: " {
+                if self.starts_new_line() && self.peeks_ahead(8) == "ARNING: " {
                     self.current += 8;
                     self.add_token(TokenType::WarningPara, true, 0)
                 } else {
@@ -913,6 +913,7 @@ impl<'a> Scanner<'a> {
             && !self.is_at_end()
             && !self.starts_link_macro(self.current)
             && !self.starts_ellipsis(self.current)
+            && !self.starts_parens_symbol(self.current)
             && (!self.in_table() || !self.at_cell_separator())
         {
             self.current += 1;
@@ -924,6 +925,30 @@ impl<'a> Scanner<'a> {
     fn starts_ellipsis(&self, at: usize) -> bool {
         let bytes = self.source.as_bytes();
         bytes.get(at..at + 3) == Some(b"...") && (at == 0 || bytes[at - 1] != b'\\')
+    }
+
+    /// Whether the paragraph so far has a mark that can open a constrained span: one not
+    /// directly after a letter or digit, with something other than a space after it
+    fn has_earlier_opening_mark(&self, mark: char) -> bool {
+        let before = &self.source[..self.start];
+        let paragraph = &before[before.rfind("\n\n").map_or(0, |end| end + 2)..];
+        paragraph.match_indices(mark).any(|(at, _)| {
+            let previous = paragraph[..at].chars().next_back();
+            let next = self.source[self.start - paragraph.len() + at + 1..]
+                .chars()
+                .next();
+            !previous.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == mark)
+                && next.is_some_and(|c| !c.is_whitespace() && c != mark)
+        })
+    }
+
+    /// Whether `(C)`, `(R)` or `(TM)` starts here, with no backslash before it
+    fn starts_parens_symbol(&self, at: usize) -> bool {
+        let bytes = self.source.as_bytes();
+        ["(C)", "(R)", "(TM)"]
+            .iter()
+            .any(|symbol| bytes[at..].starts_with(symbol.as_bytes()))
+            && (at == 0 || bytes[at - 1] != b'\\')
     }
 
     /// Whether a `link:` macro starts here: `link:`, a target with no whitespace (which doesn't
@@ -1084,7 +1109,7 @@ impl<'a> Scanner<'a> {
             ' ', '\0', '.', ',', ';', ':', '\n', ')', '"', '!', '?', '\'', ']', '…', '“', '”', '‘',
             '’',
         ];
-        let mut beginning_of_inline_markers = vec![' ', '\n', '\0', ']', '(', '"', '['];
+        let mut beginning_of_inline_markers = vec![' ', '\n', '\0', ']', '(', '"', '[', '-'];
         end_of_inline_markers.extend_from_slice(&inline_markup_chars);
         beginning_of_inline_markers.extend_from_slice(&inline_markup_chars);
         // guard clause against dangling markup
@@ -1099,7 +1124,10 @@ impl<'a> Scanner<'a> {
         // we're at the end of a span, or are butted up against another inline marker
         else if end_of_inline_markers.contains(&self.peek()) ||
         // or we're at the beginning, or butted up against another inline marker
-        beginning_of_inline_markers.contains(&self.peek_back()) && self.peek() != c
+        beginning_of_inline_markers.contains(&self.peek_back()) && self.peek() != c ||
+        // or a hyphen follows what may close a span (`_semi_-formal`); without a mark that
+        // could have opened one, it's text (`C#-based and F#-based`)
+        self.peek() == '-' && self.has_earlier_opening_mark(c)
         {
             // (`^` and `~` mark text inside words, so they can always close)
             let can_close = matches!(c, '^' | '~') || self.mark_can_close();

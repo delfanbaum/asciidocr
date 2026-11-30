@@ -188,7 +188,7 @@ removed (with the helpers only it used, `InlineError`, and the never-created
   and an include's offset ends with the include
 * [x] A `leveloffset` that isn't a number stopped the conversion; it is now
   ignored (the offset is reset to 0, as in Asciidoctor)
-* [ ] A heading inside a delimited block is a section; Asciidoctor keeps it as
+* [x] A heading inside a delimited block is a section; Asciidoctor keeps it as
   text
 * [x] A table cell's text on a following line (`|a`, `more`, `|b`) went to the
   next cell
@@ -219,8 +219,9 @@ removed (with the helpers only it used, `InlineError`, and the never-created
   formatting; Asciidoctor keeps `_b` as text
 * [x] A constrained mark after a space or directly before a letter closed a span
   (`+*a b *c+` gave "<strong>a b </strong>c")
-* [x] *Decided*: apostrophes in code stay straight (`` `foo's` ``), where
-  Asciidoctor curls them, since a curly quote changes code (see LIMITATIONS)
+* [x] *Decided*: apostrophes in code stay straight (`` `foo's` ``), and `(C)`,
+  `(R)` and `(TM)` stay as written there, where Asciidoctor replaces them, since
+  that changes code (see LIMITATIONS)
 * [x] A bare URL stopped at `-`, `_`, `%`, `~` or `;` (`http://x.com/my-page`
   linked to `http://x.com/my`), and a URL with a non-ASCII character stopped the
   conversion with a panic
@@ -236,20 +237,20 @@ removed (with the helpers only it used, `InlineError`, and the never-created
   the blocks after it went to the top of the document (0.2.2 did this too)
 * [x] `...` was only replaced at the start of a line (and without the zero-width
   space Asciidoctor adds)
-* [ ] A line starting `... ` inside a paragraph keeps its dots
+* [x] A line starting `... ` inside a paragraph keeps its dots
 * [x] A spaced `--` at the end of a line wasn't replaced
-* [ ] `[role='x']` keeps the quotes in the class name, and an unknown style
+* [x] `[role='x']` keeps the quotes in the class name, and an unknown style
   above an open block (`[aside]`) isn't made a class
-* [ ] A constrained mark followed by a hyphen (`+_semi_-formal and _casual_+`)
+* [x] A constrained mark followed by a hyphen (`+_semi_-formal and _casual_+`)
   doesn't close its span
 * [x] A quoted paragraph (`"text"`, then `-- Author, Title`) wasn't a quote
 * [x] A comment block with no closing delimiter was output as a listing,
   publishing the commented-out text
 * [x] Delimited verses output links, footnotes, cross references, line breaks,
   superscripts and other markup as text
-* [ ] `(C)` (and the other replacements in parentheses) at the end of a line
-  isn't replaced
-* [ ] A `[NOTE]` (or another label) line directly after a line of text pulls
+* [x] `(C)` (and the other replacements in parentheses) is only replaced where it
+  starts a run of text, so not at the end of a line
+* [x] A `[NOTE]` (or another label) line directly after a line of text pulls
   that paragraph into the admonition; Asciidoctor ends the paragraph there
 
 === Cross references and section IDs (M)
@@ -466,6 +467,10 @@ track.
   newline
 * [ ] In an example block, a table with no closing delimiter takes the example's
   closing delimiter as text; Asciidoctor closes the example there
+* [ ] `[sidebar]`, `[abstract]`, `[example]` or `[source]` above an open block
+  (`--`) leaves it an open block; Asciidoctor makes it that kind of block
+* [ ] `[TIP]` (or another label) directly under a list item ends the list;
+  Asciidoctor attaches the admonition to the item
 
 === Inlines (S each)
 
@@ -486,6 +491,10 @@ track.
   existing scanner test expects similar replacements); if intended, move it to
   `LIMITATIONS.adoc`
 * [ ] `` `+*+` `` (a passthrough in backticks) comes out as empty code spans
+* [ ] `+text+` is a code span; Asciidoctor outputs it as plain text, without
+  replacements
+* [ ] A mark between a letter and a space (`b_ x`) can open a span
+* [ ] A positional attribute in single quotes (`[source,'python']`) keeps them
 * [ ] Some highlights with a role (`+([.note]#text#)+`) in a long document are
   left as text; not yet reduced to a small example
 

@@ -1,0 +1,18 @@
+Copyright (C)
+registered (R)
+trademark (TM)
+and (C)2026 a(C) (C)) in the middle (TM) of a line.
+
+A line
+... starting with an ellipsis
+...and another
+.... and a fourth dot
+
+[verse]
+____
+x (C) ... y
+____
+
+|===
+|... in a cell
+|===

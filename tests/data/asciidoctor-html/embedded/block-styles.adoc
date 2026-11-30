@@ -1,0 +1,15 @@
+[role='one two']
+A paragraph.
+
+[role='three',id='named']
+Another.
+
+[aside]
+--
+An aside.
+--
+
+[epigraph,role=small]
+--
+With a role too.
+--

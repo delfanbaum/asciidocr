@@ -171,8 +171,12 @@ loading code simple.
     {%- else -%}
         {%- set tag = "div" -%}
     {%- endif -%}
+    {%- set classes = block.metadata.roles if block.metadata and block.metadata.roles else [] -%}
+    {%- if block.name == "open" and open_block_style(block) -%}
+        {%- set classes = [open_block_style(block)] + (classes | list) -%}
+    {%- endif -%}
     <{{tag}}
-    {%- if block.metadata and block.metadata.roles %} class="{{ block.metadata.roles | join(" ") | escape_attr }}"{%- endif -%}
+    {%- if classes %} class="{{ classes | join(" ") | escape_attr }}"{%- endif -%}
     {%- if attrs.id %} id="{{ attrs.id | escape_attr }}"{%- endif -%}
     {%- if data_type %} data-type="{{ data_type }}"{%- endif -%}>
     {%- if block.title -%}

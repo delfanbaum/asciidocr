@@ -136,6 +136,48 @@ impl Token {
         )
     }
 
+    /// Whether the token is an admonition's label (`NOTE:`, or `[NOTE]`)
+    pub(crate) fn is_admonition(&self) -> bool {
+        matches!(
+            self.token_type,
+            TokenType::NotePara
+                | TokenType::TipPara
+                | TokenType::ImportantPara
+                | TokenType::CautionPara
+                | TokenType::WarningPara
+        )
+    }
+
+    /// Whether the token is an admonition's attribute line (`[NOTE]`)
+    pub(crate) fn is_admonition_label_line(&self) -> bool {
+        self.is_admonition() && self.lexeme.starts_with('[')
+    }
+
+    /// Splits a token that starts a line with `...` (perhaps after indentation) into the
+    /// indentation, if any, the ellipsis and the rest
+    pub(crate) fn split_leading_ellipsis(&self) -> Option<(Option<Token>, Token, Token)> {
+        let indent = self.lexeme.len() - self.lexeme.trim_start().len();
+        if !self.lexeme[indent..].starts_with("...") {
+            return None;
+        }
+        let part = |token_type, from: usize, to: usize| {
+            let mut part = self.clone();
+            part.token_type = token_type;
+            part.lexeme = self.lexeme[from..to].to_string();
+            part.literal = Some(part.lexeme.clone());
+            part.startcol = self.startcol + from;
+            part.endcol = (self.startcol + to).saturating_sub(1);
+            part
+        };
+        let mut ellipsis = part(TokenType::CharRef, indent, indent + 3);
+        ellipsis.validate();
+        Some((
+            (indent > 0).then(|| part(TokenType::Text, 0, indent)),
+            ellipsis,
+            part(TokenType::Text, indent + 3, self.lexeme.len()),
+        ))
+    }
+
     /// Convince function to return the [`TokenType`] for matching
     pub(crate) fn token_type(&self) -> TokenType {
         self.token_type
@@ -426,6 +468,12 @@ impl TokenType {
                 | TokenType::QuoteVerseBlock
                 | TokenType::ExampleBlock
                 | TokenType::BlockContinuation
+                // an admonition's label line (`[NOTE]`)
+                | TokenType::NotePara
+                | TokenType::TipPara
+                | TokenType::ImportantPara
+                | TokenType::CautionPara
+                | TokenType::WarningPara
                 // (only the closing delimiters of these get here: the newline after an opening
                 // one is part of the block's text)
                 | TokenType::SourceBlock
