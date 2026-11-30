@@ -4,7 +4,7 @@
 
 use std::{
     fs,
-    io::Write,
+    io::{ErrorKind, Write},
     path::Path,
     process::{Command, Output, Stdio},
 };
@@ -21,12 +21,16 @@ fn run_asciidocr(args: &[&str], input: &str) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .expect("Unable to start asciidocr");
-    child
+    // a run that fails early can exit before reading its input
+    match child
         .stdin
         .take()
         .expect("No stdin")
         .write_all(input.as_bytes())
-        .expect("Unable to write to stdin");
+    {
+        Err(e) if e.kind() != ErrorKind::BrokenPipe => panic!("Unable to write to stdin: {e}"),
+        _ => {}
+    }
     child.wait_with_output().expect("asciidocr did not finish")
 }
 
