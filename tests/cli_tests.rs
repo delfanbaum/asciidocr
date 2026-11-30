@@ -123,7 +123,10 @@ fn test_html_backends(
 #[test]
 fn test_unknown_backend_fails() {
     let output = run_asciidocr(&["-b", "nonsense", "-o", "-", "-"], DOCUMENT);
-    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // the exit code for bad arguments
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("invalid value 'nonsense'"), "{stderr}");
 }
 
 /// `-d` shows debug output whether or not `-v` is also given, since debug is the more detailed
