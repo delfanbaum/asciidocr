@@ -25,19 +25,15 @@ pub(super) enum HeaderLine {
 impl Parser {
     pub(super) fn parse_attribute(&mut self, token: Token) -> Result<(), ParserError> {
         let binding = token.text();
-        let mut attr_components: Vec<&str> = binding.split_terminator(':').collect();
-        attr_components.remove(0); // throw away initial "" in the list
-        if attr_components.is_empty() {
+        // `:name: value`, where the value is everything after the name's closing colon
+        let entry = binding.strip_prefix(':').unwrap_or(&binding);
+        let (key, value) = entry.split_once(':').unwrap_or((entry, ""));
+        if key.is_empty() {
             warn!("Empty attributes list at line: {}", token.line);
             return Ok(());
         }
-        let key = attr_components.first().unwrap();
-        // values should be trimmed
-        let mut value = attr_components.last().unwrap().trim();
-        if key == &value {
-            value = ""
-        }
-        match *key {
+        let value = value.trim();
+        match key {
             "leveloffset" => self.parse_level_offset(value),
             // unsetting it
             "leveloffset!" | "!leveloffset" => self.level_offset = 0,
@@ -101,10 +97,21 @@ impl Parser {
         Ok(())
     }
 
+    /// Whether a token is a comment, or part of a comment block, which the header skips
+    pub(super) fn is_comment(&self, token: &Token) -> bool {
+        matches!(
+            token.token_type(),
+            TokenType::Comment | TokenType::CommentBlock
+        ) || self.open_parse_after_as_text_type == Some(TokenType::CommentBlock)
+    }
+
     /// The author line and the revision line under the document title are read as they are
     /// written (not as markup), up to the end of their line. Returns whether the token was one of
     /// theirs. Attribute entries extend the header too.
     pub(super) fn read_header_line(&mut self, token: &Token) -> bool {
+        if self.is_comment(token) {
+            return false;
+        }
         let Some(header) = &mut self.document_header else {
             return false;
         };

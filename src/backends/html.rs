@@ -34,9 +34,8 @@ fn escape_attr(text: &str) -> String {
 }
 
 /// The styles of an open block that Asciidoctor makes it something else, rather than a class
-const OPEN_BLOCK_STYLES: [&str; 12] = [
+const OPEN_BLOCK_STYLES: [&str; 11] = [
     "abstract",
-    "comment",
     "example",
     "literal",
     "pass",

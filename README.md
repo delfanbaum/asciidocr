@@ -82,7 +82,7 @@ Options:
           Show debug processing output
 
   -x, --allow-unresolved-targets
-          Allow missing resources: by default, a missing include fails the conversion (a missing image only logs a warning). With this option, a missing include is skipped with a warning, and other targets aren't checked. (The docx backend doesn't support it.)
+          Allow missing resources: by default, a missing include fails the conversion (a missing image only logs a warning, except with the docx backend, which needs the file). With this option, a missing include is skipped with a warning, and other targets aren't checked. (The docx backend doesn't support it.)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -213,7 +213,9 @@ let html = render_htmlbook_embedded(&graph)?;
 ```
 
 Use `Parser::new` with a file's path to find its includes from its directory.
-The `docx` and `json` features add those backends. See
+The `docx` feature adds the DOCX backend. There's no JSON render function: the
+graph implements `serde::Serialize`, so serialize it with `serde_json` (the
+`json` feature is for the command-line tool's `json` backend). See
 [docs.rs](https://docs.rs/asciidocr) for the rest; the library API isn't stable
 yet.
 

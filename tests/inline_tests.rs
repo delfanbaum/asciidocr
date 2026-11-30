@@ -473,3 +473,45 @@ fn test_open_block_delimiter_is_not_an_em_dash() {
 fn test_symbols_stay_as_written_in_code(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(common::parsed_text(adoc), expected);
 }
+
+/// Cross references with non-ASCII IDs or text
+#[rstest]
+#[case::text("<<a,é>>\n", "href=\"#a\">é</a>")]
+#[case::id("== Café\n\n<<_café>>\n", "href=\"#_café\">Café</a>")]
+#[case::both("<<é,ü>>\n", "href=\"#é\">ü</a>")]
+fn test_non_ascii_cross_references(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}
+
+/// A bare URL doesn't take the `>` or quotation mark that closes what's around it
+#[rstest]
+#[case::angle_brackets(
+    "A <https://x.com> link.\n",
+    "&lt;<a href=\"https://x.com\" class=\"bare\">https://x.com</a>&gt; link."
+)]
+#[case::angle_brackets_and_period("<https://x.com>.\n", "https://x.com</a>&gt;.")]
+#[case::quotes(
+    "\"https://x.com/q\"\n",
+    "\"<a href=\"https://x.com/q\" class=\"bare\">https://x.com/q</a>\""
+)]
+#[case::quotes_and_comma("\"https://x.com/q\", b\n", "https://x.com/q</a>\", b")]
+fn test_bare_url_in_brackets_or_quotes(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}
+
+/// A mark after a letter and before a hyphen can only close a span, even when an earlier span of
+/// its kind has closed
+#[rstest]
+#[case::after_closed_mark(
+    "Use #this# with C#-based and F#-based code.\n",
+    "Use this with C#-based and F#-based code."
+)]
+#[case::after_closed_emphasis("An _x_ y_-z and w_-q end.\n", "An x y_-z and w_-q end.")]
+#[case::inside_another_span("*a C#-based F#-based b*\n", "a C#-based F#-based b")]
+#[case::plus("+a+ 5+-3 and 6+-2\n", "a 5+-3 and 6+-2")]
+#[case::still_closes("_semi_-formal\n", "semi-formal")]
+fn test_mark_before_hyphen_only_closes(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(parsed_text(adoc), expected);
+}

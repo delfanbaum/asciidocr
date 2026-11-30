@@ -127,6 +127,9 @@ fn run(args: Cli) -> Result<()> {
                 std::process::exit(1)
             }
         }
+
+        // (`Backends` is non-exhaustive, so a new one has to be added here too)
+        _ => bail!("the command line can't render this backend"),
     }
 }
 

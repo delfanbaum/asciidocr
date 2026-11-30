@@ -581,6 +581,7 @@ impl<'a> Scanner<'a> {
                 endcol: token_start + text.len() - 1, // to account for the start char
                 file_stack: self.file_stack.clone(),
                 can_close: true,
+                close_only: false,
             }
         } else {
             self.startcol = token_start + text.len();
@@ -593,6 +594,7 @@ impl<'a> Scanner<'a> {
                 endcol: token_start + text.len() - 1, // to account for the start char
                 file_stack: self.file_stack.clone(),
                 can_close: true,
+                close_only: false,
             }
         }
         token.validate();
@@ -762,7 +764,11 @@ impl<'a> Scanner<'a> {
     /// Adds contents into a TableCell token, regardless of other formatting (simpler to re-scan
     /// later). The cell runs to the end of the line, or to the next `|` that isn't escaped
     fn add_table_cell(&mut self) -> Result<Token, ScannerError> {
-        while !['\n', '\0'].contains(&self.peek()) && !self.at_cell_separator() {
+        // (bytes, since `peek` can't see inside a character that takes several)
+        while !self.is_at_end()
+            && self.source.as_bytes()[self.current] != b'\n'
+            && !self.at_cell_separator()
+        {
             self.current += 1
         }
         // the next cell's specifier isn't part of this one
@@ -780,12 +786,12 @@ impl<'a> Scanner<'a> {
     }
 
     /// Adds the link, consuming the target but not any attributes. Like Asciidoctor, a bare URL
-    /// runs to whitespace, a bracket or a `<`, less the punctuation at its end that belongs to
-    /// the sentence (`,`, `.`, `?`, `!`, `)`, and here `:` and `;` too) or closes formatting
-    /// around it (`*`, `_`, `` ` ``, `#`).
+    /// runs to whitespace, a bracket or an angle bracket, less the punctuation at its end that
+    /// belongs to the sentence (`,`, `.`, `?`, `!`, `)`, `"`, and here `:` and `;` too) or
+    /// closes formatting around it (`*`, `_`, `` ` ``, `#`).
     fn add_link(&mut self) -> Result<Token, ScannerError> {
         let url_length = self.source[self.current..]
-            .find(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '<'))
+            .find(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '<' | '>'))
             .unwrap_or(self.source.len() - self.current);
         self.current += url_length;
         // it's an attribute-styled link
@@ -799,7 +805,7 @@ impl<'a> Scanner<'a> {
             .take_while(|c| {
                 matches!(
                     c,
-                    ',' | '.' | '?' | '!' | ')' | ':' | ';' | '*' | '_' | '`' | '#'
+                    ',' | '.' | '?' | '!' | ')' | '"' | ':' | ';' | '*' | '_' | '`' | '#'
                 )
             })
             .count();
@@ -925,21 +931,6 @@ impl<'a> Scanner<'a> {
     fn starts_ellipsis(&self, at: usize) -> bool {
         let bytes = self.source.as_bytes();
         bytes.get(at..at + 3) == Some(b"...") && (at == 0 || bytes[at - 1] != b'\\')
-    }
-
-    /// Whether the paragraph so far has a mark that can open a constrained span: one not
-    /// directly after a letter or digit, with something other than a space after it
-    fn has_earlier_opening_mark(&self, mark: char) -> bool {
-        let before = &self.source[..self.start];
-        let paragraph = &before[before.rfind("\n\n").map_or(0, |end| end + 2)..];
-        paragraph.match_indices(mark).any(|(at, _)| {
-            let previous = paragraph[..at].chars().next_back();
-            let next = self.source[self.start - paragraph.len() + at + 1..]
-                .chars()
-                .next();
-            !previous.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == mark)
-                && next.is_some_and(|c| !c.is_whitespace() && c != mark)
-        })
     }
 
     /// Whether `(C)`, `(R)` or `(TM)` starts here, with no backslash before it
@@ -1120,22 +1111,22 @@ impl<'a> Scanner<'a> {
             // we've got an unconstrained (i.e., "**foo**bar") version
             self.current += 1;
             self.add_token(unconstrained, false, 0)
-        }
-        // we're at the end of a span, or are butted up against another inline marker
-        else if end_of_inline_markers.contains(&self.peek()) ||
-        // or we're at the beginning, or butted up against another inline marker
-        beginning_of_inline_markers.contains(&self.peek_back()) && self.peek() != c ||
-        // or a hyphen follows what may close a span (`_semi_-formal`); without a mark that
-        // could have opened one, it's text (`C#-based and F#-based`)
-        self.peek() == '-' && self.has_earlier_opening_mark(c)
-        {
+        } else {
+            // we're at the end of a span, or at the beginning, or butted up against another
+            // inline marker
+            let at_edge = end_of_inline_markers.contains(&self.peek())
+                || beginning_of_inline_markers.contains(&self.peek_back()) && self.peek() != c;
+            // or a hyphen follows what may close a span (`_semi_-formal`)
+            if !at_edge && self.peek() != '-' {
+                return self.add_text_until_next_markup();
+            }
             // (`^` and `~` mark text inside words, so they can always close)
             let can_close = matches!(c, '^' | '~') || self.mark_can_close();
             let mut token = self.add_token(constrained, false, 0)?;
             token.can_close = can_close;
+            // without a span to close, it's text (`C#-based and F#-based`)
+            token.close_only = !at_edge;
             Ok(token)
-        } else {
-            self.add_text_until_next_markup()
         }
     }
 
@@ -1229,6 +1220,7 @@ impl<'a> Scanner<'a> {
     fn peeks_ahead(&self, count: usize) -> &str {
         if self.is_at_end()
             || self.current + count > self.source.len()
+            || !self.source.is_char_boundary(self.current)
             || !self.source.is_char_boundary(self.current + count)
         {
             return "\0";
@@ -2749,6 +2741,7 @@ mod tests {
                 endcol: 9,
                 file_stack: vec![],
                 can_close: true,
+                close_only: false,
             },
             Token {
                 token_type: TokenType::Text,
@@ -2759,6 +2752,7 @@ mod tests {
                 endcol: 10,
                 file_stack: vec![],
                 can_close: true,
+                close_only: false,
             },
             Token {
                 token_type: TokenType::Text,
@@ -2769,6 +2763,7 @@ mod tests {
                 endcol: 15,
                 file_stack: vec![],
                 can_close: true,
+                close_only: false,
             },
             Token {
                 token_type: TokenType::NewLineChar,
@@ -2779,6 +2774,7 @@ mod tests {
                 endcol: 16,
                 file_stack: vec![],
                 can_close: true,
+                close_only: false,
             },
         ];
         scan_and_assert_eq(markup, expected_tokens);

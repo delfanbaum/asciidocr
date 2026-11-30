@@ -10,7 +10,7 @@ use log::warn;
 use crate::errors::{ParserError, ScannerError};
 use crate::graph::{
     asg::Asg,
-    blocks::{Block, LeafBlock, ParentBlock},
+    blocks::{Block, LeafBlock, ParentBlock, remove_commented_out},
     header::Header,
     inlines::{Inline, LineBreak},
     location::Location,
@@ -49,6 +49,11 @@ pub struct UnresolvedInclude {
 pub struct Parser {
     /// Where the parsing "starts," i.e., the adoc file passed to the script
     origin_directory: PathBuf,
+    /// that file's path (empty for a document that isn't a file)
+    origin_file: PathBuf,
+    /// the includes being parsed (each file, with the directive's attributes), outermost first,
+    /// to catch one that leads back to itself
+    active_includes: Vec<(PathBuf, String)>,
     /// allows for "what just happened" matching
     last_token_type: TokenType,
     /// optional document header
@@ -144,6 +149,8 @@ impl Parser {
         let origin_directory = origin.parent().map(PathBuf::from).unwrap_or_default();
         Parser {
             origin_directory,
+            origin_file: origin,
+            active_includes: vec![],
             last_token_type: TokenType::Eof,
             document_header: None,
             header_line: HeaderLine::Title,
@@ -219,6 +226,10 @@ impl Parser {
 
         // like Asciidoctor, a comment block that was never closed comments out the rest
         self.discard_unclosed_comment();
+        // (a header can end in such a comment)
+        if self.document_header.is_some() {
+            self.check_and_move_header(&mut asg)?;
+        }
         // add any dangling inlines
         self.add_inlines_to_block_stack()?;
         self.add_empty_admonition(&mut asg)?;
@@ -241,6 +252,8 @@ impl Parser {
             self.lists.is_empty(),
             "Lists left open inside closed blocks"
         );
+        // paragraphs and open blocks in the `comment` style are left out
+        remove_commented_out(&mut asg.blocks);
         // cleanup the final tree locations and xrefs
         // the IDs of sections that weren't given one, before cross references are resolved
         asg.generate_section_ids(&self.document_attributes);
@@ -253,6 +266,7 @@ impl Parser {
     fn reset(&mut self) {
         let mut fresh = Self::new(PathBuf::new());
         fresh.origin_directory = std::mem::take(&mut self.origin_directory);
+        fresh.origin_file = std::mem::take(&mut self.origin_file);
         fresh.resolve_targets = self.resolve_targets;
         fresh.skip_unresolved_includes = self.skip_unresolved_includes;
         *self = fresh;
@@ -266,7 +280,10 @@ impl Parser {
             return Ok(());
         }
         // if we are not starting with a document-heading acceptable token, get out
-        if self.document_header.is_some() && !token.can_be_in_document_header() {
+        if self.document_header.is_some()
+            && !token.can_be_in_document_header()
+            && !self.is_comment(&token)
+        {
             self.check_and_move_header(asg)?;
         }
         self.open_or_close_verse_paragraph(&token, asg)?;

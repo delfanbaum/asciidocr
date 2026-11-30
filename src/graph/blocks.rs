@@ -270,7 +270,7 @@ impl Block {
             .entry("cols".to_string())
             .or_insert_with(|| format!("{cells_in_first_row}"));
         // FOR NOW, make the cols an integer for easier templating.
-        metadata.simplify_cols();
+        metadata.simplify_cols(cells_in_first_row, table.location[0].line);
         Ok(())
     }
 
@@ -417,6 +417,36 @@ impl Block {
             Block::ListItem(block) => &block.blocks,
             Block::DListItem(block) => &block.blocks,
             _ => &[],
+        }
+    }
+
+    /// Whether this is a paragraph or an open block in the `comment` style, which (as in
+    /// Asciidoctor) comments it out
+    fn is_commented_out(&self) -> bool {
+        let can_be = match self {
+            Block::LeafBlock(block) => matches!(block.name, LeafBlockName::Paragraph),
+            Block::ParentBlock(block) => matches!(block.name, ParentBlockName::Open),
+            _ => false,
+        };
+        can_be
+            && self.metadata().is_some_and(|metadata| {
+                metadata
+                    .attributes
+                    .get("positional_1")
+                    .is_some_and(|style| style.trim() == "comment")
+            })
+    }
+
+    /// The blocks directly inside this one, to change them
+    fn child_blocks_mut(&mut self) -> Option<&mut Vec<Block>> {
+        match self {
+            Block::Section(block) => Some(&mut block.blocks),
+            Block::ParentBlock(block) => Some(&mut block.blocks),
+            Block::List(block) => Some(&mut block.items),
+            Block::DList(block) => Some(&mut block.items),
+            Block::ListItem(block) => Some(&mut block.blocks),
+            Block::DListItem(block) => Some(&mut block.blocks),
+            _ => None,
         }
     }
 
@@ -792,6 +822,7 @@ impl Block {
 
 /// A heading and the blocks under it
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct Section {
     name: String,
     #[serde(rename = "type")]
@@ -849,6 +880,7 @@ impl Section {
 
 /// A page break (`<<<`) or thematic break (`'''`)
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct Break {
     name: String,
     #[serde(rename = "type")]
@@ -888,6 +920,7 @@ impl Break {
 
 /// A macro on a line of its own, such as `image::target[]`
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct BlockMacro {
     /// Which macro
     pub name: BlockMacroName,
@@ -962,6 +995,7 @@ impl BlockMacro {
 
 /// A block that holds text rather than other blocks
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct LeafBlock {
     /// Which kind of block
     pub name: LeafBlockName,
@@ -1087,6 +1121,7 @@ impl LeafBlock {
 
 /// A block that holds other blocks
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct ParentBlock {
     /// Which kind of block
     pub name: ParentBlockName,
@@ -1281,6 +1316,7 @@ impl ParentBlock {
 
 /// A table cell
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct TableCell {
     /// Always `tableCell`
     pub name: String,
@@ -1321,6 +1357,15 @@ impl TableCell {
             inlines: vec![],
             metadata: None,
             location: token.locations(),
+        }
+    }
+}
+/// Takes out the blocks that are commented out, wherever they are
+pub(crate) fn remove_commented_out(blocks: &mut Vec<Block>) {
+    blocks.retain(|block| !block.is_commented_out());
+    for block in blocks {
+        if let Some(children) = block.child_blocks_mut() {
+            remove_commented_out(children);
         }
     }
 }

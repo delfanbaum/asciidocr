@@ -306,4 +306,37 @@ mod docx_tests {
         assert_eq!(paragraphs[3].style.as_deref(), Some("ListParagraph"));
         assert_eq!(paragraphs[3].numbering, paragraphs[0].numbering);
     }
+
+    /// Every row of a table is written, the last one too
+    #[rstest]
+    #[case::one_row("|===\n|x |y\n|===\n", &["x", "y"])]
+    #[case::two_rows("|===\n|x |y\n|z |w\n|===\n", &["x", "y", "z", "w"])]
+    #[case::short_last_row("[cols=\"2*\"]\n|===\n|x |y\n|z\n|===\n", &["x", "y", "z"])]
+    fn table_rows_are_all_written(#[case] adoc: &str, #[case] expected: &[&str]) {
+        let paragraphs = docx_paragraphs(adoc);
+        let texts: Vec<&str> = paragraphs.iter().map(|p| p.text.trim()).collect();
+        assert_eq!(texts, expected);
+    }
+
+    /// A link without text of its own shows its address
+    #[rstest]
+    #[case::bare("See http://x.com/a now.\n", "See http://x.com/a now.")]
+    #[case::empty_macro("See link:a.html[] now.\n", "See a.html now.")]
+    #[case::with_text("See http://x.com[it] now.\n", "See it now.")]
+    fn links_are_written(#[case] adoc: &str, #[case] expected: &str) {
+        assert_eq!(docx_paragraphs(adoc)[0].text, expected);
+    }
+
+    /// A conversion that fails leaves an existing output file alone, and says what was missing
+    #[test]
+    fn failed_conversion_keeps_the_output_file() {
+        let output = NamedTempFile::new().unwrap();
+        fs::write(output.path(), "earlier").unwrap();
+        let graph = Parser::new_no_target_resolution(PathBuf::from("a.adoc"))
+            .parse(Scanner::new("image::missing.png[]\n"))
+            .expect("Failed to parse document");
+        let error = render_docx(&graph, output.path()).expect_err("The image is missing");
+        assert!(error.to_string().contains("missing.png"), "{error}");
+        assert_eq!(fs::read_to_string(output.path()).unwrap(), "earlier");
+    }
 }

@@ -1,4 +1,4 @@
-use std::{fs::File, io::Read};
+use std::fs;
 
 use docx_rs::{
     AlignmentType, BreakType, Docx, Header, IndentLevel, LineSpacing, Numbering, NumberingId,
@@ -14,7 +14,7 @@ use crate::graph::{
         Block, BlockMacro, BlockMacroName, BreakVariant, LeafBlockName, ParentBlock,
         ParentBlockName, Section,
     },
-    inlines::{Inline, InlineSpanVariant},
+    inlines::{Inline, InlineRefVariant, InlineSpanVariant},
     lists::{DListItem, List, ListItem, ListVariant, NumeralStyle},
 };
 
@@ -66,6 +66,9 @@ pub enum DocxRenderError {
     /// Reading or writing a file failed
     #[error(transparent)]
     FileError(#[from] std::io::Error),
+    /// An image couldn't be read; holds its path and the reason
+    #[error("Docx error: unable to read image {0:?}: {1}")]
+    ImageError(String, #[source] std::io::Error),
     /// A table's column count isn't a number
     #[error("Docx error: Invalid column designation")]
     ColumnError,
@@ -436,18 +439,19 @@ impl DocxWriter {
             }
         }
         let mut rows: Vec<TableRow> = vec![];
-        let num_cells = table.blocks.len();
-        let mut current_row: Vec<TableCell> = vec![];
-        for (idx, block) in table.blocks.iter().enumerate() {
-            let mut para = Paragraph::new().style(&DocumentStyles::Table.style_id());
-            para = self.add_inlines_to_para(para, block.inlines());
-            let cell = TableCell::new().add_paragraph(para);
-            current_row.push(cell);
-            // see if we need a new row
-            if idx > 0 && (idx + 1) % cols == 0 && idx + 1 != num_cells {
-                rows.push(TableRow::new(current_row.clone()));
-                current_row.clear()
+        // the cells are in one list; the last row may be short
+        for row in table.blocks.chunks(cols.max(1)) {
+            let mut cells: Vec<TableCell> = vec![];
+            for block in row {
+                let mut para = Paragraph::new().style(&DocumentStyles::Table.style_id());
+                para = self.add_inlines_to_para(para, block.inlines());
+                cells.push(TableCell::new().add_paragraph(para));
             }
+            rows.push(TableRow::new(cells));
+        }
+        // (an empty table has nothing to write)
+        if rows.is_empty() {
+            return Ok(docx);
         }
         Ok(docx.add_table(Table::new(rows)))
     }
@@ -458,9 +462,8 @@ impl DocxWriter {
         block: &BlockMacro,
     ) -> Result<Docx, DocxRenderError> {
         if matches!(block.name, BlockMacroName::Image) {
-            let mut img = File::open(block.target.clone())?;
-            let mut buf = vec![];
-            let _ = img.read_to_end(&mut buf)?;
+            let buf = fs::read(&block.target)
+                .map_err(|e| DocxRenderError::ImageError(block.target.clone(), e))?;
             let pic = Pic::new(&buf);
             docx = docx.add_paragraph(Paragraph::new().add_run(Run::new().add_image(pic)));
         } else {
@@ -537,6 +540,11 @@ impl DocxWriter {
             }
             // for now, just append the text; we can handle the actual linking later, as that's
             // more complicated
+            Inline::InlineRef(iref)
+                if iref.inlines.is_empty() && matches!(iref.variant, InlineRefVariant::Link) =>
+            {
+                vec![styled_run(&iref.target, variants)]
+            }
             Inline::InlineRef(iref) => iref
                 .inlines
                 .iter()

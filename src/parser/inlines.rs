@@ -60,6 +60,9 @@ impl Parser {
                     last_span.close_at_depth(depth, inline.locations());
                     return Ok(());
                 }
+                if token.close_only {
+                    return self.parse_text(token);
+                }
                 // Like Asciidoctor, a newline ahead of a nested span is text in the
                 // enclosing span, so flush it before the nested span starts
                 if let Some(newline_token) = self.dangling_newline.take() {
@@ -70,6 +73,9 @@ impl Parser {
                 last_span.add_inline(inline);
                 return Ok(());
             }
+        }
+        if token.close_only {
+            return self.parse_text(token);
         }
         // handle newline tokens prior to constrained spans
         if let Some(newline_token) = self.dangling_newline.clone() {

@@ -301,6 +301,7 @@ impl Inline {
 
 /// Formatted text
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct InlineSpan {
     name: String,
     #[serde(rename = "type")]
@@ -610,6 +611,7 @@ pub enum InlineSpanForm {
 
 /// A reference to something else
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct InlineRef {
     name: String,
     #[serde(rename = "type")]
@@ -755,6 +757,7 @@ pub enum InlineRefVariant {
 
 /// A run of text
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct InlineLiteral {
     /// How the text is to be output
     pub name: InlineLiteralName,
@@ -952,6 +955,7 @@ pub enum InlineLiteralName {
 
 /// A forced line break
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct LineBreak {
     name: String,
     #[serde(rename = "type")]
@@ -990,6 +994,7 @@ mod tests {
             endcol: 1,
             file_stack: vec![],
             can_close: true,
+            close_only: false,
         };
         let inline = InlineRef::new_xref_from_token(token);
         assert_eq!(inline.variant, InlineRefVariant::Xref);

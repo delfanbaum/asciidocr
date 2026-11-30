@@ -278,9 +278,9 @@ loading code simple.
 
 {%- macro render_table(block) -%}
 {#- Collect Cells into rows; should be save to assume that all tables have a cols attr -#}
-{% set cols = block.metadata.attributes.cols | int %}
+{% set cols = block.metadata.attributes.cols | int if block.blocks else 1 %}
 {%- set body_start = 0 -%}
-{%- if "header" in block.metadata.options -%}
+{%- if block.blocks and "header" in block.metadata.options -%}
 {%- set header = true -%}
 {%- set body_start = cols -%}
 {%- endif -%}
@@ -290,6 +290,7 @@ loading code simple.
         {{- render_inline(inline) -}}
     {%- endfor -%}</caption>
     {%- endif -%}
+    {%- if block.blocks %}
     {% if header %}
     <thead>
         <tr>
@@ -315,6 +316,7 @@ loading code simple.
     {%- if not header %}</tr>
     {%- elif body_start < num_cells %}</tr>
     </tbody>{%- endif %}
+    {%- endif %}
     </table>
 {%- endmacro -%}
 

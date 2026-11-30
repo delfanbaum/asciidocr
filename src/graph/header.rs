@@ -10,6 +10,7 @@ use crate::graph::location::Location;
 
 /// Struct containing document header information
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct Header {
     /// The title's text
     pub title: Vec<Inline>,
@@ -118,6 +119,7 @@ impl Header {
 /// An author, from the author line under the document title, as the ASG schema has it (each
 /// field optional)
 #[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Author {
     /// The whole name
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -206,6 +208,7 @@ impl Author {
 /// The revision line under the author line: `v1.2, 2026-01-15: A remark`, or any of its parts
 /// (a lone `v1.0` is a number, a lone date a date)
 #[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Revision {
     /// `revnumber`, without the `v` (or `version `) before it
     pub number: String,

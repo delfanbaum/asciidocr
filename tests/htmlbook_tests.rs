@@ -412,3 +412,12 @@ fn open_block_style_is_a_class() {
     let html = common::render_htmlbook_embedded_from_str("[aside,role=small]\n--\ntext\n--\n");
     assert_html_eq(&html, "<div class=\"aside small\"><p>text</p></div>");
 }
+
+/// A table without cells is an empty table
+#[rstest]
+#[case::closed("|===\n|===\n")]
+#[case::unclosed("|===\n")]
+fn test_empty_table(#[case] adoc: &str) {
+    let html = render_htmlbook_embedded_from_str(adoc);
+    assert_html_eq(&select(&html, "table"), "<table></table>");
+}

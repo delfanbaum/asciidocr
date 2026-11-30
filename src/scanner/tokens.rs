@@ -18,6 +18,8 @@ pub struct Token {
     /// For a formatting mark, whether it can close a span (a constrained mark can't after a
     /// space, or before a letter or digit)
     pub(crate) can_close: bool,
+    /// Whether a constrained mark can only close a span: it is text if none of its kind is open
+    pub(crate) close_only: bool,
 }
 
 impl Default for Token {
@@ -32,6 +34,7 @@ impl Default for Token {
             endcol: 1,
             file_stack: vec![],
             can_close: true,
+            close_only: false,
         }
     }
 }
@@ -57,6 +60,7 @@ impl Token {
             endcol,
             file_stack,
             can_close: true,
+            close_only: false,
         }
     }
 
@@ -79,6 +83,7 @@ impl Token {
             endcol,
             file_stack: vec![],
             can_close: true,
+            close_only: false,
         }
     }
 
@@ -92,6 +97,7 @@ impl Token {
             endcol: 0,
             file_stack,
             can_close: true,
+            close_only: false,
         }
     }
 

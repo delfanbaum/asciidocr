@@ -17,6 +17,7 @@ use super::{NodeTypes, header::Header, location::Location, word_count};
 /// roughly meaning to follow the "official" schema:
 /// <https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang/-/blob/main/asg/schema.json>
 #[derive(Serialize, Debug)]
+#[non_exhaustive]
 pub struct Asg {
     /// This is always "document"
     pub name: String,

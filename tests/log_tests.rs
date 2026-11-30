@@ -250,3 +250,42 @@ fn test_unclosed_blocks_warn(#[case] adoc: &str, #[case] expected: &str) {
         "{warnings:?}"
     );
 }
+
+/// A table's `cols` that can't be read is reported
+#[test]
+fn test_unreadable_cols_warns() {
+    let mut logger = logger();
+    common::parsed_asg("[cols=\"x\"]\n|===\n|a |b\n|===\n");
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        warnings.push(record.args().to_owned());
+    }
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("Line 2: Invalid cols \"x\"")),
+        "{warnings:?}"
+    );
+}
+
+/// An include that leads back to a file being included is reported
+#[test]
+fn test_recursive_include_warns() {
+    let mut logger = logger();
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    let adoc = "include::a.adoc[]\n";
+    std::fs::write(dir.path().join("a.adoc"), adoc).expect("Unable to write a file");
+    Parser::new(dir.path().join("a.adoc"))
+        .parse(Scanner::new(adoc))
+        .expect("Failed to parse document");
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        warnings.push(record.args().to_owned());
+    }
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("Line 1: a.adoc includes itself; skipping the include")),
+        "{warnings:?}"
+    );
+}

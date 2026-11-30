@@ -1274,3 +1274,147 @@ fn test_single_quoted_attributes(#[case] adoc: &str, #[case] roles: serde_json::
     let asg = common::parsed_asg(adoc);
     assert_eq!(asg["blocks"][0]["metadata"]["roles"], roles, "{asg}");
 }
+
+/// Non-ASCII text in a table's cells, wherever it is
+#[rstest]
+#[case::word("|===\n|Café |Paris\n|===\n", "Café Paris")]
+#[case::dash("|===\n| a — b\n|===\n", "a — b")]
+#[case::quotes("|===\n|“quoted”\n|===\n", "“quoted”")]
+#[case::last_line_unclosed("|===\n|é", "é")]
+#[case::before_specifier("|===\n|é 2+|ü\n|===\n", "é ü")]
+fn test_non_ascii_table_cells(#[case] adoc: &str, #[case] expected: &str) {
+    let text = common::parsed_text(adoc);
+    let words: Vec<&str> = expected.split(' ').collect();
+    assert!(words.iter().all(|word| text.contains(word)), "{text:?}");
+    assert_eq!(block_tree(adoc).split('(').next(), Some("table"));
+}
+
+/// An attribute's value is everything after its name, colons included
+#[rstest]
+#[case::url(":a: https://example.com/a\n\n{a}\n", "https://example.com/a")]
+#[case::time(":a: 10:30\n\n{a}\n", "10:30")]
+#[case::sentence(":a: Part 1: Intro\n\n{a}\n", "Part 1: Intro")]
+#[case::same_as_name(":a: a\n\n{a}\n", "a")]
+#[case::ending_in_colon(":a: b:\n\n{a}\n", "b:")]
+#[case::empty(":a:\n\nx{a}y\n", "xy")]
+fn test_attribute_values_with_colons(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(common::parsed_text(adoc), expected);
+}
+
+/// Comments in the document header aren't the author or the revision
+#[rstest]
+#[case::above_author("= T\n// secret\nJohn Doe\nv1.0\n\n{author} {revnumber}\n")]
+#[case::above_revision("= T\nJohn Doe\n// secret\nv1.0\n\n{author} {revnumber}\n")]
+#[case::block_above_author(
+    "= T\n////\nsecret\n\nsecret\n////\nJohn Doe\nv1.0\n\n{author} {revnumber}\n"
+)]
+#[case::block_above_revision("= T\nJohn Doe\n////\nsecret\n////\nv1.0\n\n{author} {revnumber}\n")]
+#[case::before_attributes("= T\nJohn Doe\nv1.0\n// secret\n:x: y\n\n{author} {revnumber}\n")]
+fn test_comments_in_header(#[case] adoc: &str) {
+    let asg = common::parsed_asg(adoc);
+    assert!(!asg.to_string().contains("secret"), "{asg}");
+    assert_eq!(asg["header"]["authors"][0]["fullname"], "John Doe", "{asg}");
+    assert_eq!(block_outline(adoc), "paragraph \"John Doe 1.0\"");
+}
+
+/// Like Asciidoctor, a paragraph or open block in the `comment` style is left out; other blocks
+/// ignore the style
+#[rstest]
+#[case::paragraph("[comment]\nsecret\nsecret\n\nafter\n", "paragraph \"after\"")]
+#[case::open_block("[comment]\n--\nsecret\n\nsecret\n--\nafter\n", "paragraph \"after\"")]
+#[case::attached("* a\n+\n[comment]\nsecret\n", "list(* \"a\")")]
+#[case::in_block(
+    "====\n[comment]\n--\nsecret\n--\nb\n====\n",
+    "example(paragraph \"b\")"
+)]
+#[case::listing("[comment]\n----\nb\n----\n", "listing \"\nb\n\"")]
+fn test_comment_style(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// The columns of a table, from its `cols` attribute; one we can't read is the first row's cells
+#[rstest]
+#[case::count("3", "3")]
+#[case::widths("1,2,3", "3")]
+#[case::semicolons("1;1", "2")]
+#[case::multiplier("2*", "2")]
+#[case::multiplier_with_style("2*a", "2")]
+#[case::large_multiplier("10*", "10")]
+#[case::mixed("2*,1", "3")]
+#[case::style("1a", "1")]
+#[case::trailing_comma("1,", "2")]
+#[case::specifiers("<1,^.>2h,30%,~", "4")]
+#[case::unreadable("x", "2")]
+#[case::zero("0", "2")]
+#[case::too_many("999999999*", "2")]
+fn test_table_cols(#[case] cols: &str, #[case] expected: &str) {
+    let adoc = format!("[cols=\"{cols}\"]\n|===\n|a |b\n|===\n");
+    let asg = common::parsed_asg(&adoc);
+    assert_eq!(
+        asg["blocks"][0]["metadata"]["attributes"]["cols"], expected,
+        "{asg}"
+    );
+    common::render_asciidoctor_embedded_from_str(&adoc);
+    common::render_htmlbook_embedded_from_str(&adoc);
+}
+
+/// An include that leads back to a file already being included is skipped
+#[rstest]
+#[case::itself(&[("a.adoc", "a\n\ninclude::a.adoc[]\n")], "paragraph \"a\"")]
+#[case::each_other(
+    &[("a.adoc", "a\n\ninclude::b.adoc[]\n"), ("b.adoc", "b\n\ninclude::a.adoc[]\n")],
+    "paragraph \"a\" paragraph \"b\""
+)]
+#[case::twice(
+    &[("a.adoc", "a\n\ninclude::a.adoc[]\n\ninclude::a.adoc[]\n")],
+    "paragraph \"a\""
+)]
+// the same file twice, one after the other, is not a loop
+#[case::repeated(
+    &[("a.adoc", "include::b.adoc[]\n\ninclude::b.adoc[]\n"), ("b.adoc", "b\n")],
+    "paragraph \"b\" paragraph \"b\""
+)]
+fn test_recursive_include(#[case] files: &[(&str, &str)], #[case] expected: &str) {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    for (name, contents) in files {
+        fs::write(dir.path().join(name), contents).expect("Unable to write a file");
+    }
+    let main = dir.path().join(files[0].0);
+    let graph = asciidocr::parser::Parser::new(main)
+        .parse(asciidocr::scanner::Scanner::new(files[0].1))
+        .expect("Failed to parse document");
+    let paragraphs: Vec<String> = graph
+        .blocks
+        .iter()
+        .map(|block| {
+            let asg = serde_json::to_value(block).unwrap();
+            let name = asg["name"].as_str().unwrap().to_string();
+            let value = asg["inlines"][0]["value"].as_str().unwrap().to_string();
+            format!("{name} \"{value}\"")
+        })
+        .collect();
+    assert_eq!(paragraphs.join(" "), expected);
+}
+
+/// Includes can only nest so deeply
+#[test]
+fn test_deeply_nested_includes_stop() {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    for level in 1..=80 {
+        let contents = format!("p{level}\n\ninclude::f{}.adoc[]\n", level + 1);
+        fs::write(dir.path().join(format!("f{level}.adoc")), contents)
+            .expect("Unable to write a file");
+    }
+    let graph = asciidocr::parser::Parser::new(dir.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new("include::f1.adoc[]\n"))
+        .expect("Failed to parse document");
+    assert_eq!(graph.blocks.len(), 64);
+}
+
+/// A header can end in a comment block that is never closed
+#[test]
+fn test_unclosed_comment_in_header() {
+    let asg = common::parsed_asg("= T\n////\nsecret\n");
+    assert_eq!(asg["header"]["title"][0]["value"], "T", "{asg}");
+    assert!(!asg.to_string().contains("secret"), "{asg}");
+}

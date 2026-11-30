@@ -17,6 +17,9 @@ use crate::{graph::asg::Asg, graph::metadata::target_and_attrs_from_token};
 
 use super::{Parser, UnresolvedInclude};
 
+/// How deeply includes can nest (Asciidoctor's `max-include-depth`)
+const MAX_INCLUDE_DEPTH: usize = 64;
+
 static RE_LINE_RANGES: Lazy<Regex> = Lazy::new(|| Regex::new(r#"([^,;]*)"#).unwrap());
 
 impl Parser {
@@ -68,6 +71,27 @@ impl Parser {
             }
             Err(e) => return Err(e),
         };
+        // the directive's attributes, which choose the part of the file it includes
+        let attributes = token.lexeme[token.lexeme.find('[').unwrap_or(0)..].to_string();
+        let include = (resolved_target.clone(), attributes);
+        // the whole document, included from inside itself
+        let includes_document =
+            include.1 == "[]" && self.origin_file.canonicalize().ok().as_ref() == Some(&include.0);
+        let refusal = if includes_document || self.active_includes.contains(&include) {
+            Some("includes itself")
+        } else if self.active_includes.len() >= MAX_INCLUDE_DEPTH {
+            Some("is nested too deeply")
+        } else {
+            None
+        };
+        if let Some(refusal) = refusal {
+            warn!(
+                "Line {}: {target} {refusal}; skipping the include",
+                token.line
+            );
+            self.level_offset = outer_level_offset;
+            return Ok(());
+        }
         self.included_files.push(resolved_target.clone());
         self.file_stack.push(target.clone());
 
@@ -88,6 +112,7 @@ impl Parser {
             self.level_offset = outer_level_offset;
             return Ok(());
         };
+        self.active_includes.push(include);
         let mut scanner = Scanner::new_with_stack(&included, self.file_stack.clone());
         scanner.set_table_delimiter(self.open_table_delimiter());
         for result in scanner {
@@ -151,6 +176,7 @@ impl Parser {
         }
         // ...then pop the file off the stack
         self.file_stack.pop();
+        self.active_includes.pop();
         if offsets_levels {
             self.level_offset = outer_level_offset;
         }

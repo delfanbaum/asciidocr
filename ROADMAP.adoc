@@ -494,9 +494,29 @@ track.
 * [ ] `+text+` is a code span; Asciidoctor outputs it as plain text, without
   replacements
 * [ ] A mark between a letter and a space (`b_ x`) can open a span
-* [ ] A positional attribute in single quotes (`[source,'python']`) keeps them
+* [ ] Quoted positional attributes: single quotes are kept
+  (`[source,'python']`), and a comma inside quotes still splits the value
+  (`[quote, "Doe, Jane"]`, `image::a.png["Alt, text"]`)
+* [ ] Backslash escapes (`\*x*`, `\{attr}`, `\...`, `\(C)`) leave the backslash in
+  the output
+* [ ] Formatting next to typographic quotes (`“*quoted*”`, `«*y*»`) isn't
+  applied: the scanner doesn't see non-ASCII characters beside a mark
+* [ ] `xref:id[text]` is output as text, and a cross reference to another
+  document (`<<other.adoc#x>>`) links to `#other.adoc#x`
+* [ ] A URL in angle brackets (`<https://x.com>`) keeps them; Asciidoctor drops
+  them
 * [ ] Some highlights with a role (`+([.note]#text#)+`) in a long document are
   left as text; not yet reduced to a small example
+
+=== Robustness (S each)
+
+* [ ] A very large `lines=` range on an include (`lines=1..2147483647`) overflows
+  (a panic in a debug build, and nothing included in a release one), and large
+  ranges are expanded into a list of every line
+* [ ] Generating IDs for many sections with the same title is slow (quadratic)
+* [ ] `-o` naming a hard link to the input overwrites the input
+* [ ] The word count counts the period before a footnote as a word
+  (`text.footnote:[x].`)
 
 === DOCX (S)
 

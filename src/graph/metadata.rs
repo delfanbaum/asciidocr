@@ -3,7 +3,7 @@
 use std::fmt::Display;
 use std::{collections::HashMap, fmt::Debug};
 
-use log::info;
+use log::{info, warn};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::Serialize;
@@ -13,6 +13,12 @@ use crate::graph::location::Location;
 use crate::scanner::{Token, TokenType};
 
 // just make this quoted, and then pull everything else out
+/// A column in a table's `cols`: a repeat count, alignment, width and style, all optional
+static RE_COLUMN_SPEC: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"^(?:(\d+)\*)?[<^>]?(?:\.[<^>])?(?:\d+(?:\.\d+)?%?|~)?[adehlms]?$").unwrap()
+});
+/// More columns than this are taken for a mistake
+const MAX_COLUMNS: usize = 1000;
 static RE_NAMED_QUOTED: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(\w*=(?:".*?"|'.*?'))"#).unwrap());
 static RE_NAMED: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(.*?)[=|,](.*)"#).unwrap());
 
@@ -46,6 +52,7 @@ impl AttributeType {
 
 /// What an attribute list (`[...]`) or anchor (`[[id]]`) says about the element it is on
 #[derive(Serialize, PartialEq, Default, Clone, Debug)]
+#[non_exhaustive]
 pub struct ElementMetadata {
     /// Named attributes (the ID among them, as `id`) and positional ones (`positional_1`, etc.)
     pub attributes: HashMap<String, String>,
@@ -284,22 +291,46 @@ impl ElementMetadata {
         }
     }
 
-    pub(crate) fn simplify_cols(&mut self) {
-        if let Some(cols_value) = self.attributes.get("cols") {
-            if cols_value.contains(',') {
-                // cols="1,2,1"
-                self.attributes.insert(
-                    "cols".to_string(),
-                    format!("{}", cols_value.split(',').collect::<Vec<&str>>().len()),
-                );
-            } else if cols_value.len() == 2
-                && let Some(count) = cols_value.strip_suffix('*')
-            {
-                self.attributes
-                    .insert("cols".to_string(), count.to_string());
-            }
-        }
+    /// Replaces a table's `cols` with the number of columns it describes: a number, or a list
+    /// of column specifiers (`1,2`, `2*a;>1`). One that can't be read gives the first row's
+    /// cells as the columns, with a warning (`line` is the table's)
+    pub(crate) fn simplify_cols(&mut self, first_row: usize, line: usize) {
+        let Some(value) = self.attributes.get("cols") else {
+            return;
+        };
+        let value = value.trim();
+        let count = count_columns(value)
+            .filter(|count| (1..=MAX_COLUMNS).contains(count))
+            .unwrap_or_else(|| {
+                if !value.is_empty() {
+                    warn!("Line {line}: Invalid cols \"{value}\"; using the first row's cells");
+                }
+                first_row.max(1)
+            });
+        self.attributes
+            .insert("cols".to_string(), count.to_string());
     }
+}
+
+/// The number of columns a `cols` value describes, if it can be read
+fn count_columns(cols: &str) -> Option<usize> {
+    if cols.is_empty() {
+        return None;
+    }
+    // a lone number is the number of columns
+    if let Ok(count) = cols.parse() {
+        return Some(count);
+    }
+    let separator = if cols.contains(',') { ',' } else { ';' };
+    cols.split(separator).try_fold(0usize, |total, spec| {
+        let captures = RE_COLUMN_SPEC.captures(spec.trim())?;
+        // `3*` repeats a specifier
+        let repeats = match captures.get(1) {
+            Some(repeats) => repeats.as_str().parse().ok()?,
+            None => 1,
+        };
+        total.checked_add(repeats)
+    })
 }
 
 /// Splits an attribute list (`role="a b",width=50`) into its entries, keeping quoted values

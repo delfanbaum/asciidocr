@@ -40,8 +40,9 @@ pub struct Cli {
     pub debug: bool,
 
     /// Allow missing resources: by default, a missing include fails the conversion (a missing
-    /// image only logs a warning). With this option, a missing include is skipped with a
-    /// warning, and other targets aren't checked. (The docx backend doesn't support it.)
+    /// image only logs a warning, except with the docx backend, which needs the file). With this
+    /// option, a missing include is skipped with a warning, and other targets aren't checked.
+    /// (The docx backend doesn't support it.)
     #[arg(short = 'x', long = "allow-unresolved-targets")]
     pub do_not_resolve_targets: bool,
 }
@@ -83,6 +84,8 @@ pub fn read_output(args: &Cli) -> Option<PathBuf> {
                     Backends::Json => out_destination.set_extension("json"),
                     #[cfg(feature = "docx")]
                     Backends::Docx => out_destination.set_extension("docx"),
+                    // (`Backends` is non-exhaustive; `run` reports a backend it can't render)
+                    _ => false,
                 };
                 Some(out_destination)
             }

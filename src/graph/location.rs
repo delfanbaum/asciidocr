@@ -4,6 +4,7 @@ use serde::Serialize;
 
 /// A "location" pertaining to a given document object, usually the start or end of something
 #[derive(Serialize, Clone, PartialEq, Eq, Debug)]
+#[non_exhaustive]
 pub struct Location {
     /// The line, counting from 1
     pub line: usize, // 1-indexed

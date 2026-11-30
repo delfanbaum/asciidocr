@@ -8,6 +8,7 @@ use super::metadata::ElementMetadata;
 
 /// An ordered or unordered list
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct List {
     name: String,
     #[serde(rename = "type")]
@@ -138,6 +139,7 @@ pub enum ListVariant {
 
 /// An item of an ordered or unordered list
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct ListItem {
     name: String,
     #[serde(rename = "type")]
@@ -193,6 +195,7 @@ impl ListItem {
 
 /// Functions essentially the same as a list
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct DList {
     name: String,
     #[serde(rename = "type")]
@@ -242,6 +245,7 @@ impl DList {
 
 /// An item of a description list: one or more terms and their description
 #[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
 pub struct DListItem {
     name: String,
     #[serde(rename = "type")]
