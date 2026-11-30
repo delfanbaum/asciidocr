@@ -202,6 +202,10 @@ impl Block {
             return Err(BlockError::IncorrectCall);
         };
         let Some(first_cell) = table.blocks.first() else {
+            // (`cols` still has to be a number)
+            if let Some(metadata) = &mut table.metadata {
+                metadata.simplify_cols(0, table.location[0].line);
+            }
             return Ok(());
         };
         let first_cell_start = first_cell.locations().first().cloned().unwrap_or_default();
@@ -433,7 +437,11 @@ impl Block {
                 metadata
                     .attributes
                     .get("positional_1")
-                    .is_some_and(|style| style.trim() == "comment")
+                    .is_some_and(|style| {
+                        // the style ends where a shorthand ID, role or option starts
+                        let style = style.split(['#', '.', '%']).next().unwrap_or_default();
+                        style.trim() == "comment"
+                    })
             })
     }
 

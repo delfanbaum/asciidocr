@@ -214,6 +214,7 @@ impl Parser {
     {
         self.reset();
         let mut asg = Asg::new();
+        asg.base_directory = self.origin_directory.clone();
         for result in tokens {
             match result {
                 Ok(token) => {

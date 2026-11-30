@@ -1,4 +1,4 @@
-use std::fs;
+use std::{fs, path::PathBuf};
 
 use docx_rs::{
     AlignmentType, BreakType, Docx, Header, IndentLevel, LineSpacing, Numbering, NumberingId,
@@ -68,7 +68,7 @@ pub enum DocxRenderError {
     FileError(#[from] std::io::Error),
     /// An image couldn't be read; holds its path and the reason
     #[error("Docx error: unable to read image {0:?}: {1}")]
-    ImageError(String, #[source] std::io::Error),
+    ImageError(String, std::io::Error),
     /// A table's column count isn't a number
     #[error("Docx error: Invalid column designation")]
     ColumnError,
@@ -93,6 +93,8 @@ pub struct DocxWriter {
     /// how deeply the list being written is nested (0 at the top level)
     list_depth: usize,
     current_style: DocumentStyles,
+    /// the directory the document's images are found from
+    base_directory: PathBuf,
 }
 
 impl Default for DocxWriter {
@@ -111,7 +113,13 @@ impl DocxWriter {
             numbering: 0,
             list_depth: 0,
             current_style: DocumentStyles::Normal,
+            base_directory: PathBuf::new(),
         }
+    }
+
+    /// Finds the document's images from this directory
+    pub fn set_base_directory(&mut self, directory: PathBuf) {
+        self.base_directory = directory;
     }
 
     fn add_paragraph(&mut self, docx: Docx, mut para: Paragraph) -> Result<Docx, DocxRenderError> {
@@ -462,7 +470,7 @@ impl DocxWriter {
         block: &BlockMacro,
     ) -> Result<Docx, DocxRenderError> {
         if matches!(block.name, BlockMacroName::Image) {
-            let buf = fs::read(&block.target)
+            let buf = fs::read(self.base_directory.join(&block.target))
                 .map_err(|e| DocxRenderError::ImageError(block.target.clone(), e))?;
             let pic = Pic::new(&buf);
             docx = docx.add_paragraph(Paragraph::new().add_run(Run::new().add_image(pic)));

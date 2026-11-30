@@ -1328,6 +1328,10 @@ fn test_comments_in_header(#[case] adoc: &str) {
     "example(paragraph \"b\")"
 )]
 #[case::listing("[comment]\n----\nb\n----\n", "listing \"\nb\n\"")]
+#[case::role("[comment.draft]\nsecret\n\nafter\n", "paragraph \"after\"")]
+#[case::id("[comment#x]\n--\nsecret\n--\nafter\n", "paragraph \"after\"")]
+#[case::option("[comment%draft]\nsecret\n\nafter\n", "paragraph \"after\"")]
+#[case::other_style("[comments.x]\nb\n", "paragraph \"b\"")]
 fn test_comment_style(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
 }
@@ -1417,4 +1421,17 @@ fn test_unclosed_comment_in_header() {
     let asg = common::parsed_asg("= T\n////\nsecret\n");
     assert_eq!(asg["header"]["title"][0]["value"], "T", "{asg}");
     assert!(!asg.to_string().contains("secret"), "{asg}");
+}
+
+/// A table without cells converts, whatever its `cols`
+#[rstest]
+#[case::list("1,1")]
+#[case::multiplier("3*")]
+#[case::unreadable("x")]
+fn test_empty_table_with_cols(#[case] cols: &str) {
+    let adoc = format!("[cols=\"{cols}\"]\n|===\n|===\n");
+    common::render_asciidoctor_embedded_from_str(&adoc);
+    common::render_htmlbook_embedded_from_str(&adoc);
+    #[cfg(feature = "docx")]
+    common::rendered_docx_part(&adoc, "word/document.xml");
 }

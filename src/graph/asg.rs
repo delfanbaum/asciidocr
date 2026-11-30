@@ -1,6 +1,7 @@
 //! The graph of a whole document
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use serde::Serialize;
 
@@ -37,6 +38,10 @@ pub struct Asg {
     #[serde(skip)]
     /// Has of all IDs in the document, and the references they point to
     document_id_hash: HashMap<String, Vec<Inline>>,
+    #[serde(skip)]
+    /// The directory the document is in, from which backends that read its targets (images)
+    /// find them; empty, for the current directory, if the document isn't a file
+    pub(crate) base_directory: PathBuf,
     /// Document contents (none is no `blocks`, as in the AsciiDoc TCK)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<Block>,
@@ -67,6 +72,7 @@ impl Asg {
             header: None,
             document_id: "".to_string(),
             document_id_hash: HashMap::new(),
+            base_directory: PathBuf::new(),
             blocks: vec![],
             location: vec![Location::default()],
         }

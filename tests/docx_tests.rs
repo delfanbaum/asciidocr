@@ -339,4 +339,22 @@ mod docx_tests {
         assert!(error.to_string().contains("missing.png"), "{error}");
         assert_eq!(fs::read_to_string(output.path()).unwrap(), "earlier");
     }
+
+    /// Like other targets, an image is found from the document's directory, wherever the
+    /// conversion runs from
+    #[test]
+    fn images_are_found_from_the_document() {
+        let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+        fs::create_dir(dir.path().join("images")).unwrap();
+        fs::copy(
+            generate_temp_image().path(),
+            dir.path().join("images/a.png"),
+        )
+        .expect("Unable to copy the image");
+        let graph = Parser::new(dir.path().join("doc.adoc"))
+            .parse(Scanner::new("image::images/a.png[]\n"))
+            .expect("Failed to parse document");
+        let output = NamedTempFile::new().unwrap();
+        render_docx(&graph, output.path()).expect("Failed to render docx");
+    }
 }

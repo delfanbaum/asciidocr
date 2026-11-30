@@ -463,6 +463,11 @@ track.
 * [ ] Including the same file twice gives its sections the same ID in the HTML
   (the second one's)
 * [ ] A one-column table's implicit header isn't recognized
+* [ ] The `comment` style: `[style=comment]` isn't recognized, nor is the style
+  above a `NOTE:` paragraph, while `[ comment ]` (which Asciidoctor keeps) hides
+  the text
+* [ ] A `///` line in the document header is skipped as a comment; Asciidoctor
+  reads it as the author line
 * [ ] After a table in an included file, the next paragraph starts with a stray
   newline
 * [ ] In an example block, a table with no closing delimiter takes the example's
@@ -500,7 +505,13 @@ track.
 * [ ] Backslash escapes (`\*x*`, `\{attr}`, `\...`, `\(C)`) leave the backslash in
   the output
 * [ ] Formatting next to typographic quotes (`“*quoted*”`, `«*y*»`) isn't
-  applied: the scanner doesn't see non-ASCII characters beside a mark
+  applied: the scanner doesn't see non-ASCII characters beside a mark. A mark
+  left beside a quote can also open a span that runs on to a much later mark
+* [ ] A value continued with a trailing `\` (`:name: first \`, then `second`)
+  loses the following lines: the value ends with the `\`, and in the body they
+  become a paragraph
+* [ ] A bare URL stops before any `>` (`http://x.com->here` splits there), and
+  loses a quotation mark at its end (`?q="a"`)
 * [ ] `xref:id[text]` is output as text, and a cross reference to another
   document (`<<other.adoc#x>>`) links to `#other.adoc#x`
 * [ ] A URL in angle brackets (`<https://x.com>`) keeps them; Asciidoctor drops
@@ -520,6 +531,10 @@ track.
 
 === DOCX (S)
 
+* [ ] DOCX: a cross reference with no text that isn't found (`<<missing>>`) is
+  written as nothing; the HTML backends show `[missing]`
+* [ ] DOCX: an output file that can't be written is reported with the reason
+  twice
 * [ ] DOCX: a level 0 section gets a made-up "Heading 0" style, which Word
   doesn't treat as a heading
 

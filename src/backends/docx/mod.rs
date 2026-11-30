@@ -36,6 +36,7 @@ fn strip_default_normal_style(styles: Vec<u8>) -> Vec<u8> {
 /// !Experimental! Renders a Docx file. Some [`Asg`] blocks are still unsupported.
 pub fn render_docx(graph: &Asg, output_path: &Path) -> Result<(), ConversionError> {
     let mut writer = document::DocxWriter::new();
+    writer.set_base_directory(graph.base_directory.clone());
     let mut docx = document::asciidocr_default_docx();
 
     // Add document title if present

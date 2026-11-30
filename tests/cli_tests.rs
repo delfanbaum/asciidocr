@@ -343,3 +343,14 @@ fn test_count_words(#[case] document: &str, #[case] args: &[&str], #[case] expec
     assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
     assert_eq!(file_names(dir.path()), ["doc.adoc"]);
 }
+
+/// A DOCX conversion that can't read an image says why, once
+#[cfg(feature = "docx")]
+#[test]
+fn test_docx_missing_image_is_reported_once() {
+    let dir = dir_with("doc.adoc", "image::nope.png[]\n");
+    let output = run_in(dir.path(), &["-b", "docx", "doc.adoc"]);
+    assert_fails_with(&output, "unable to read image \"nope.png\"");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(stderr.matches("os error").count(), 1, "{stderr}");
+}
