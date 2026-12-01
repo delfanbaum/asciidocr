@@ -38,7 +38,6 @@ fn main() {
     SimpleLogger::new()
         .with_level(verbosity)
         .with_colors(true)
-        .without_timestamps()
         .init()
         .unwrap();
 
