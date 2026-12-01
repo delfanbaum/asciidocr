@@ -370,6 +370,9 @@ from Word and from a browser, and for documents longer than an article.
 
 * [ ] List continuations and list titles (easier once the 0.3 list work lands)
 * [ ] Headers on tables
+* [ ] Thematic break styling is correct (i.e., centered, bold)
+* [ ] Poetry (`verse`) renders correctly
+* [ ] Code (`literal` and `code`) renders correctly
 * [ ] Real footnotes instead of highlighted in-line text
 * [ ] Schema element order in the generated XML (`sz` before `rFonts`, `ind`
   before `spacing`), and `rFonts` set for more than `ascii`
@@ -379,7 +382,7 @@ from Word and from a browser, and for documents longer than an article.
   (the latest as of 0.2.1) needs `zip` 8.x, which is in the range of a critical
   advisory (a parser differential when reading archives). `docx-rs` only writes
   archives, so the risk is low, but the alert stays open until then
-* [ ] Put the 0.3 header on the manuscript title page (author, contact details,
+* [ ] CLI flag to put the 0.3 header on the manuscript title page (author, contact details,
   word count: what a publisher or literary journal expects)
 
 === Document types (M)
