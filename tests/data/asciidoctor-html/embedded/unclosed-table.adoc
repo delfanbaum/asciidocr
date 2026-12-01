@@ -1,0 +1,6 @@
+Before the table.
+
+|===
+|a |b
+
+|c |d

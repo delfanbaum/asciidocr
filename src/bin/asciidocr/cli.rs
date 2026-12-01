@@ -7,7 +7,8 @@ use std::{fs, io, path::PathBuf};
 #[derive(Parser)]
 #[command(name = "asciidocr", version, about)]
 pub struct Cli {
-    /// Asciidoc file for processing. To read from standard input (stdin), use "-".
+    /// Asciidoc file for processing (.adoc, .asciidoc or .txt). To read from standard input
+    /// (stdin), use "-".
     pub file: String,
 
     /// Optionally provide a filename for the output.
@@ -19,7 +20,8 @@ pub struct Cli {
     #[arg(value_enum, short = 'b', long = "backend", default_value = "htmlbook")]
     pub backend: Backends,
 
-    /// Print a document word count (excludes comments, markup characters, etc.).
+    /// Print the document's word count (excluding comments, markup characters, etc.) instead of
+    /// converting it.
     #[arg(short, long = "count-words")]
     pub count: bool,
 
@@ -37,9 +39,10 @@ pub struct Cli {
     #[arg(short, long)]
     pub debug: bool,
 
-    /// Run asciidocr without resolving resource targets; by default, asciidocr will fail to parse a
-    /// document if a given resource is not found. This option allows parsing to continue if the
-    /// backend supports missing targets.
+    /// Allow missing resources: by default, a missing include fails the conversion (a missing
+    /// image only logs a warning, except with the docx backend, which needs the file). With this
+    /// option, a missing include is skipped with a warning, and other targets aren't checked.
+    /// (The docx backend doesn't support it.)
     #[arg(short = 'x', long = "allow-unresolved-targets")]
     pub do_not_resolve_targets: bool,
 }
@@ -57,7 +60,8 @@ pub fn read_input(args: &Cli) -> String {
     }
 }
 
-pub fn read_output(args: Cli) -> Option<PathBuf> {
+/// Where the output goes: `None` is standard output
+pub fn read_output(args: &Cli) -> Option<PathBuf> {
     match args.output {
         Some(ref output) => {
             if output == "-" {
@@ -80,6 +84,8 @@ pub fn read_output(args: Cli) -> Option<PathBuf> {
                     Backends::Json => out_destination.set_extension("json"),
                     #[cfg(feature = "docx")]
                     Backends::Docx => out_destination.set_extension("docx"),
+                    // (`Backends` is non-exhaustive; `run` reports a backend it can't render)
+                    _ => false,
                 };
                 Some(out_destination)
             }

@@ -1,5 +1,6 @@
 use common::{
     assert_rendered_htmlbook_embedded_matches_expected, assert_rendered_htmlbook_matches_expected,
+    html::{assert_html_eq, select},
     render_htmlbook_embedded_from_str,
 };
 use rstest::rstest;
@@ -374,4 +375,49 @@ fn block_ids_and_roles() {
     let adoc_fn = format!("{}.adoc", fn_pattern);
     let html_fn = format!("{}.html", fn_pattern);
     assert_rendered_htmlbook_embedded_matches_expected(&adoc_fn, &html_fn)
+}
+
+/// Sections without an explicit id get one, as in the Asciidoctor-style backend, and an xref to
+/// it shows the section's title
+#[test]
+fn generated_section_ids_and_xrefs() {
+    let html = render_htmlbook_embedded_from_str("== My Section\n\nSee <<_my_section>>.\n");
+    assert_html_eq(
+        &select(&html, "section"),
+        "<section data-type=\"sect1\" id=\"_my_section\"><h1>My Section</h1>\
+         <p>See <a href=\"#_my_section\">My Section</a>.</p></section>",
+    );
+}
+
+/// A table with only a header has no body
+#[test]
+fn test_header_only_table() {
+    let html = common::render_htmlbook_embedded_from_str("|===\n|a |b\n\n|===\n");
+    assert!(!html.contains("<tbody>"), "{html}");
+}
+
+/// An admonition in a quote block stays inside the quote
+#[test]
+fn test_admonition_in_a_quote_block() {
+    let html = render_htmlbook_embedded_from_str("[quote]\n____\nNOTE: A note.\n____\n");
+    assert_html_eq(
+        &select(&html, "blockquote"),
+        "<blockquote><div data-type=\"note\"><p>A note.</p></div></blockquote>",
+    );
+}
+
+/// An unknown style above an open block is one of its classes
+#[test]
+fn open_block_style_is_a_class() {
+    let html = common::render_htmlbook_embedded_from_str("[aside,role=small]\n--\ntext\n--\n");
+    assert_html_eq(&html, "<div class=\"aside small\"><p>text</p></div>");
+}
+
+/// A table without cells is an empty table
+#[rstest]
+#[case::closed("|===\n|===\n")]
+#[case::unclosed("|===\n")]
+fn test_empty_table(#[case] adoc: &str) {
+    let html = render_htmlbook_embedded_from_str(adoc);
+    assert_html_eq(&select(&html, "table"), "<table></table>");
 }

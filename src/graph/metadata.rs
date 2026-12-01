@@ -1,36 +1,40 @@
+//! The attributes, roles and options of elements
+
 use std::fmt::Display;
 use std::{collections::HashMap, fmt::Debug};
 
-use log::info;
+use log::{info, warn};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::Serialize;
 
-use crate::graph::nodes::Location;
-use crate::scanner::tokens::{Token, TokenType};
-use crate::utils::{extract_attributes, key_values_from_named_attribute};
+use crate::errors::ParserError;
+use crate::graph::location::Location;
+use crate::scanner::{Token, TokenType};
 
 // just make this quoted, and then pull everything else out
-pub static RE_NAMED_QUOTED: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(\w*=".*?")"#).unwrap());
-pub static RE_NAMED: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(.*?)[=|,](.*)"#).unwrap());
+/// A column in a table's `cols`: a repeat count, alignment, width and style, all optional
+static RE_COLUMN_SPEC: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"^(?:(\d+)\*)?[<^>]?(?:\.[<^>])?(?:\d+(?:\.\d+)?%?|~)?[adehlms]?$").unwrap()
+});
+/// More columns than this are taken for a mistake
+const MAX_COLUMNS: usize = 1000;
+static RE_NAMED_QUOTED: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(\w*=(?:".*?"|'.*?'))"#).unwrap());
+static RE_NAMED: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(.*?)[=|,](.*)"#).unwrap());
 
 #[derive(PartialEq, Clone, Debug)]
-pub enum AttributeType {
-    Role,
+pub(crate) enum AttributeType {
     Quote,
     Verse,
     Source,
-    Lines,
 }
 
 impl Display for AttributeType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            AttributeType::Role => write!(f, "Role"),
             AttributeType::Quote => write!(f, "Quote"),
             AttributeType::Verse => write!(f, "Verse"),
             AttributeType::Source => write!(f, "Source"),
-            AttributeType::Lines => write!(f, "Lines"),
         }
     }
 }
@@ -38,7 +42,6 @@ impl Display for AttributeType {
 impl AttributeType {
     fn from_str(s: &str) -> Option<Self> {
         match s {
-            "role" => Some(AttributeType::Role),
             "quote" => Some(AttributeType::Quote),
             "verse" => Some(AttributeType::Verse),
             "source" => Some(AttributeType::Source),
@@ -47,19 +50,30 @@ impl AttributeType {
     }
 }
 
+/// What an attribute list (`[...]`) or anchor (`[[id]]`) says about the element it is on
 #[derive(Serialize, PartialEq, Default, Clone, Debug)]
+#[non_exhaustive]
 pub struct ElementMetadata {
+    /// Named attributes (the ID among them, as `id`) and positional ones (`positional_1`, etc.)
     pub attributes: HashMap<String, String>,
+    /// Options, such as a table's `header`
     pub options: Vec<String>,
+    /// Roles (`role=`), which become CSS classes in HTML
     pub roles: Vec<String>,
     /// this is a flag to let us know if it should be applied
     #[serde(skip)]
-    pub inline_metadata: bool,
+    pub(crate) inline_metadata: bool,
     #[serde(skip)]
-    pub declared_type: Option<AttributeType>,
+    pub(crate) declared_type: Option<AttributeType>,
+    /// the ID, or the roles, are from an admonition's label line, so a later line's replace them
+    #[serde(skip)]
+    pub(crate) id_replaceable: bool,
+    #[serde(skip)]
+    pub(crate) roles_replaceable: bool,
+    /// Where the attributes were written
     pub location: Vec<Location>,
     #[serde(skip)]
-    pub line: usize,
+    pub(crate) line: usize,
 }
 
 impl ElementMetadata {
@@ -69,59 +83,22 @@ impl ElementMetadata {
         self.attributes.is_empty() && self.options.is_empty() && self.roles.is_empty()
     }
 
-    pub fn new_with_role(role_name: String, line: usize) -> Self {
+    pub(crate) fn new_with_role(role_name: String, line: usize) -> Self {
         ElementMetadata {
             attributes: HashMap::new(),
             options: vec![],
             roles: vec![role_name],
             inline_metadata: false,
             declared_type: None,
+            id_replaceable: false,
+            roles_replaceable: false,
             location: vec![],
             line,
         }
-    }
-
-    pub fn new_with_id(id: String, line: usize) -> Self {
-        let mut attrs: HashMap<String, String> = HashMap::with_capacity(1);
-        attrs.insert("id".to_string(), id);
-        ElementMetadata {
-            attributes: attrs,
-            options: vec![],
-            roles: vec![],
-            inline_metadata: false,
-            declared_type: None,
-            location: vec![],
-            line,
-        }
-    }
-
-    pub fn new_with_id_and_roles(id: String, roles: Vec<String>, line: usize) -> Self {
-        let mut attrs: HashMap<String, String> = HashMap::with_capacity(1);
-        attrs.insert("id".to_string(), id);
-        ElementMetadata {
-            attributes: attrs,
-            options: vec![],
-            roles,
-            inline_metadata: false,
-            declared_type: None,
-            location: vec![],
-            line,
-        }
-    }
-
-    /// Metadata from ID
-    pub fn new_inline_with_id(id: String, line: usize) -> Self {
-        let mut inline_meta = Self::new_with_id(id, line);
-        inline_meta.inline_metadata = true;
-        inline_meta
-    }
-
-    pub fn element_id(&self) -> Option<String> {
-        self.attributes.get("id").cloned()
     }
 
     /// [positional, named="value inside named", positional]
-    pub fn new_inline_meta_from_token(token: Token) -> Self {
+    pub(crate) fn new_inline_meta_from_token(token: Token) -> Self {
         // Regex for parsing named attributes
         let mut new_block_metadata = ElementMetadata {
             attributes: HashMap::new(),
@@ -129,6 +106,8 @@ impl ElementMetadata {
             roles: vec![],
             inline_metadata: true,
             declared_type: None,
+            id_replaceable: false,
+            roles_replaceable: false,
             location: token.locations().clone(),
             line: token.line,
         };
@@ -144,7 +123,7 @@ impl ElementMetadata {
 
         new_block_metadata
     }
-    pub fn new_block_meta_from_token(token: Token) -> Self {
+    pub(crate) fn new_block_meta_from_token(token: Token) -> Self {
         // Regex for parsing named attributes
         let mut new_block_metadata = ElementMetadata {
             attributes: HashMap::new(),
@@ -152,32 +131,85 @@ impl ElementMetadata {
             roles: vec![],
             inline_metadata: false,
             declared_type: None,
+            id_replaceable: false,
+            roles_replaceable: false,
             location: token.locations().clone(),
             line: token.line,
         };
-        if matches!(token.token_type(), TokenType::BlockAnchor) {
-            let id = token.lexeme[2..token.lexeme.len() - 2].to_string(); // skip the "[[" and "]]"
-            new_block_metadata.attributes.insert("id".to_string(), id);
-        } else {
-            let attribute_list = token.lexeme[1..token.lexeme.len() - 1].to_string();
-            new_block_metadata.process_attributes(extract_attributes(&attribute_list));
-        }
+        new_block_metadata.add_metadata_from_token(token);
         new_block_metadata
     }
 
-    pub fn add_metadata_from_token(&mut self, token: Token) {
+    pub(crate) fn add_metadata_from_token(&mut self, token: Token) {
         if matches!(token.token_type(), TokenType::BlockAnchor) {
-            let id = token.lexeme[2..token.lexeme.len() - 2].to_string(); // skip the "[[" and "]]"
-            if !self.attributes.contains_key("id") {
-                self.attributes.insert("id".to_string(), id);
-            }
+            self.add_anchor(&token.lexeme[2..token.lexeme.len() - 2]); // skip the "[[" and "]]"
         } else {
             let attribute_list = token.lexeme[1..token.lexeme.len() - 1].to_string();
+            let earlier_roles = self.roles.len();
             self.process_attributes(extract_attributes(&attribute_list));
+            // roles replace an admonition label's
+            if self.roles_replaceable && self.roles.len() > earlier_roles {
+                self.roles.drain(..earlier_roles);
+                self.roles_replaceable = false;
+            }
         }
     }
 
-    pub fn add_metadata_from_other(&mut self, incoming: &ElementMetadata) {
+    /// The inside of an anchor: an ID, with reference text after a comma if it has any. An
+    /// element that has an ID keeps it (unless an admonition's label gave it), and an anchor's
+    /// text goes with its ID
+    fn add_anchor(&mut self, anchor: &str) {
+        let (id, reftext) = match anchor.split_once(',') {
+            Some((id, reftext)) => (id, Some(reftext.trim())),
+            None => (anchor, None),
+        };
+        if self.attributes.contains_key("id") && !self.id_replaceable {
+            return;
+        }
+        self.id_replaceable = false;
+        self.attributes.insert("id".to_string(), id.to_string());
+        if let Some(reftext) = reftext {
+            self.attributes
+                .insert("reftext".to_string(), reftext.to_string());
+        }
+    }
+
+    /// The attributes an admonition's label line gives it (`[NOTE,id=x]`): the named ones
+    /// after the label, if any
+    pub(crate) fn new_admonition_meta_from_token(token: &Token) -> Option<Self> {
+        let list = token.lexeme.strip_prefix('[')?.strip_suffix(']')?;
+        let (_label, list) = list.split_once(',')?;
+        let mut metadata = ElementMetadata {
+            location: token.locations(),
+            line: token.line,
+            ..Default::default()
+        };
+        metadata.process_attributes(
+            extract_attributes(list)
+                .iter()
+                .map(|attribute| attribute.trim().to_string())
+                .collect(),
+        );
+        // (positional attributes mean nothing here)
+        metadata
+            .attributes
+            .retain(|name, _| !name.starts_with("positional_"));
+        Some(metadata).filter(|metadata| !metadata.is_empty())
+    }
+
+    /// Adds what an admonition's label line says. It wins over the lines above it, and the
+    /// lines below it win over it
+    pub(crate) fn add_label_metadata(&mut self, label: ElementMetadata) {
+        self.id_replaceable |= label.attributes.contains_key("id");
+        self.attributes.extend(label.attributes);
+        if !label.roles.is_empty() {
+            self.roles = label.roles;
+            self.roles_replaceable = true;
+        }
+        self.options.extend(label.options);
+    }
+
+    pub(crate) fn add_metadata_from_other(&mut self, incoming: &ElementMetadata) {
         // combine attributes, deferring to incoming in the case of duplicate keys
         for (key, value) in incoming.attributes.iter() {
             if let Some(extant_key) = self.attributes.get_mut(key) {
@@ -191,7 +223,7 @@ impl ElementMetadata {
         self.roles.extend(incoming.options.clone());
     }
 
-    pub fn process_attributes(&mut self, mut attributes: Vec<String>) {
+    pub(crate) fn process_attributes(&mut self, mut attributes: Vec<String>) {
         for (idx, attribute) in attributes.iter_mut().enumerate() {
             match key_values_from_named_attribute(attribute, self.line) {
                 Ok((key, values)) => {
@@ -204,14 +236,9 @@ impl ElementMetadata {
                     }
                 }
                 Err(_) => {
-                    if idx == 0 && attribute.len() >= 2 {
-                        match &attribute[..2] {
-                            "so" | "qu" | "ve" => {
-                                self.declared_type = AttributeType::from_str(attribute);
-                                continue;
-                            }
-                            _ => self.process_attribute(idx, attribute),
-                        }
+                    // (`get`, since the second byte may be in the middle of a character)
+                    if idx == 0 && matches!(attribute.get(..2), Some("so" | "qu" | "ve")) {
+                        self.declared_type = AttributeType::from_str(attribute);
                     } else if !attribute.is_empty() {
                         self.process_attribute(idx, attribute);
                     }
@@ -250,12 +277,13 @@ impl ElementMetadata {
                     );
                 }
             }
-            Some(AttributeType::Lines) => {
-                // nothing declares this type yet, and there is nothing to do with its attributes
-            }
             _ => {
-                if attribute.starts_with('"') {
-                    *attribute = attribute[1..attribute.len() - 1].to_string()
+                // a quoted value loses its quotes (a lone `"` isn't a quoted value)
+                if let Some(unquoted) = attribute
+                    .strip_prefix('"')
+                    .and_then(|rest| rest.strip_suffix('"'))
+                {
+                    *attribute = unquoted.to_string()
                 }
                 self.attributes
                     .insert(format!("positional_{}", idx + 1), attribute.to_string());
@@ -263,20 +291,133 @@ impl ElementMetadata {
         }
     }
 
-    pub fn simplify_cols(&mut self) {
-        if let Some(cols_value) = self.attributes.get("cols") {
-            if cols_value.contains(',') {
-                // cols="1,2,1"
-                self.attributes.insert(
-                    "cols".to_string(),
-                    format!("{}", cols_value.split(',').collect::<Vec<&str>>().len()),
-                );
-            } else if cols_value.len() == 2 && cols_value[1..] == *"*" {
-                self.attributes
-                    .insert("cols".to_string(), cols_value[..1].to_string());
-            }
-        }
+    /// Replaces a table's `cols` with the number of columns it describes: a number, or a list
+    /// of column specifiers (`1,2`, `2*a;>1`). One that can't be read gives the first row's
+    /// cells as the columns, with a warning (`line` is the table's)
+    pub(crate) fn simplify_cols(&mut self, first_row: usize, line: usize) {
+        let Some(value) = self.attributes.get("cols") else {
+            return;
+        };
+        let value = value.trim();
+        let count = count_columns(value)
+            .filter(|count| (1..=MAX_COLUMNS).contains(count))
+            .unwrap_or_else(|| {
+                if !value.is_empty() {
+                    warn!("Line {line}: Invalid cols \"{value}\"; using the first row's cells");
+                }
+                first_row.max(1)
+            });
+        self.attributes
+            .insert("cols".to_string(), count.to_string());
     }
+}
+
+/// The number of columns a `cols` value describes, if it can be read
+fn count_columns(cols: &str) -> Option<usize> {
+    if cols.is_empty() {
+        return None;
+    }
+    // a lone number is the number of columns
+    if let Ok(count) = cols.parse() {
+        return Some(count);
+    }
+    let separator = if cols.contains(',') { ',' } else { ';' };
+    cols.split(separator).try_fold(0usize, |total, spec| {
+        let captures = RE_COLUMN_SPEC.captures(spec.trim())?;
+        // `3*` repeats a specifier
+        let repeats = match captures.get(1) {
+            Some(repeats) => repeats.as_str().parse().ok()?,
+            None => 1,
+        };
+        total.checked_add(repeats)
+    })
+}
+
+/// Splits an attribute list (`role="a b",width=50`) into its entries, keeping quoted values
+/// whole
+pub(crate) fn extract_attributes(attribute_list: &str) -> Vec<String> {
+    let mut attributes: Vec<String> = vec![];
+    let mut non_quoted_key_values = attribute_list.to_owned();
+    // TK "1,2,4" should be a single attribute, not "1,", 2, 4"
+    for quoted_attr in RE_NAMED_QUOTED.captures_iter(attribute_list) {
+        let (total, [_]) = quoted_attr.extract();
+        attributes.push(total.to_owned());
+        non_quoted_key_values = non_quoted_key_values.replace(total, "");
+    }
+    attributes.extend(non_quoted_key_values.split(',').map(|s| s.to_string()));
+    attributes
+}
+
+/// Splits a named attribute (`role="a b"`) into its name and its space-separated values
+pub(crate) fn key_values_from_named_attribute(
+    attribute: &str,
+    line: usize,
+) -> Result<(String, Vec<&str>), ParserError> {
+    match RE_NAMED.captures(attribute) {
+        Some(captures) => {
+            let (_, [named, mut values_str]) = captures.extract();
+            // a quoted value loses its quotes (a quote without its pair is part of the value)
+            if let Some(unquoted) = ['"', '\''].into_iter().find_map(|quote| {
+                values_str
+                    .strip_prefix(quote)
+                    .and_then(|rest| rest.strip_suffix(quote))
+            }) {
+                values_str = unquoted
+            }
+            Ok((
+                named.to_string(),
+                values_str.split(' ').collect::<Vec<&str>>(),
+            ))
+        }
+        None => Err(ParserError::AttributeError(
+            line,
+            format!("{} does not contain a named attribute", attribute),
+        )),
+    }
+}
+
+/// Given a `foo:target.foo[attributes]` token, return the target and metadata. Only image and
+/// include macro tokens have these; any other token is an error
+pub(crate) fn target_and_attrs_from_token(
+    token: &Token,
+) -> Result<(String, Option<ElementMetadata>), ParserError> {
+    let prefix = match token.token_type() {
+        TokenType::BlockImageMacro => "image::",
+        TokenType::InlineImageMacro => "image:",
+        TokenType::Include => "include::",
+        other => {
+            return Err(ParserError::InternalError(
+                token.line,
+                format!("{other:?} token has no target"),
+            ));
+        }
+    };
+    let text = token.text();
+    let target_and_attrs = text.get(prefix.len()..).unwrap_or_default();
+
+    let target: String = target_and_attrs.chars().take_while(|c| c != &'[').collect();
+    // get rid of the "[]" chars (there are none if the target runs to the end)
+    let attributes = target_and_attrs
+        .get(target.len() + 1..target_and_attrs.len().saturating_sub(1))
+        .unwrap_or_default()
+        .to_string();
+    let mut metadata: Option<ElementMetadata> = None;
+    if !attributes.is_empty() {
+        let mut token_metadata = ElementMetadata {
+            attributes: HashMap::new(),
+            options: vec![],
+            roles: vec![],
+            inline_metadata: true,
+            declared_type: None,
+            id_replaceable: false,
+            roles_replaceable: false,
+            location: vec![],
+            line: token.line,
+        };
+        token_metadata.process_attributes(extract_attributes(&attributes));
+        metadata = Some(token_metadata);
+    }
+    Ok((target, metadata))
 }
 
 #[cfg(test)]
@@ -289,6 +430,12 @@ mod tests {
             ("role".to_string(), vec!["foo", "bar"]),
             key_values_from_named_attribute("role=\"foo bar\"", 1).unwrap()
         )
+    }
+
+    #[test]
+    fn target_from_a_token_without_one_is_an_error() {
+        let token = Token::new_default(TokenType::Text, "text".to_string(), None, 1, 1, 4);
+        assert!(target_and_attrs_from_token(&token).is_err());
     }
 
     #[test]

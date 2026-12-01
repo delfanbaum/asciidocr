@@ -1,0 +1,23 @@
+== Section
+
+====
+== Not a section
+
+=== Nor this
+more text
+====
+
+--
+text
+
+== Inside an open block
+--
+
+****
+* item
+
+== Inside a sidebar
+* still text
+****
+
+== Next section

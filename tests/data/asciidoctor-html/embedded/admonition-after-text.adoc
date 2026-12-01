@@ -1,0 +1,17 @@
+A paragraph.
+[NOTE]
+A note.
+
+Another paragraph.
+NOTE: still the paragraph.
+
+Words, then NOTE: more words.
+
+* item
+TIP: still the item
+
+====
+Inside an example.
+[WARNING]
+A warning.
+====

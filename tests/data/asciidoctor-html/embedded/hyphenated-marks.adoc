@@ -1,0 +1,13 @@
+_semi_-formal and _casual_
+
+*bold*-faced, #marked#-up and `code`-like, then *more*.
+
+pre-_set_ and mid-*word*-fix and _a_-_b_.
+
+snake_case and well-known stay as written.
+
+C#-based and F#-based tools.
+
+Try 5+-3 and 6+-2, or a*-1 and b*-2.
+
+Not snake_-case or other_-case, nor file`-a and tool`-b.

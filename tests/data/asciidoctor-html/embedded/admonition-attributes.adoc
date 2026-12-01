@@ -1,0 +1,11 @@
+[NOTE,id=short,role="one two"]
+A short note.
+
+[[replaced]]
+[WARNING, id=long]
+.A title
+====
+A long warning.
+====
+
+See <<short>> and <<long>>.

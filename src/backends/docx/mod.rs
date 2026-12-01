@@ -1,17 +1,16 @@
 //! This module contains document and style-building code for the docx output
-pub mod document;
-pub mod numbering;
-pub mod styles;
-pub mod units;
+mod document;
+mod numbering;
+mod styles;
 
-use std::{fs::File, path::Path};
+use std::{fs, io::Cursor, path::Path};
 
 use docx_rs::Paragraph;
 
 use crate::errors::ConversionError;
 use crate::graph::asg::Asg;
 
-use self::document::DocxRenderError;
+pub use self::document::DocxRenderError;
 
 /// docx-rs hardcodes `useFELayout` and `balanceSingleByteDoubleByteWidth` into `settings.xml`.
 /// Word and LibreOffice treat those as East Asian layout modes and add extra space at the
@@ -36,8 +35,8 @@ fn strip_default_normal_style(styles: Vec<u8>) -> Vec<u8> {
 
 /// !Experimental! Renders a Docx file. Some [`Asg`] blocks are still unsupported.
 pub fn render_docx(graph: &Asg, output_path: &Path) -> Result<(), ConversionError> {
-    let file = File::create(output_path).unwrap();
     let mut writer = document::DocxWriter::new();
+    writer.set_base_directory(graph.base_directory.clone());
     let mut docx = document::asciidocr_default_docx();
 
     // Add document title if present
@@ -56,8 +55,12 @@ pub fn render_docx(graph: &Asg, output_path: &Path) -> Result<(), ConversionErro
     let mut xml_docx = docx.build();
     xml_docx.settings = strip_east_asian_layout_flags(xml_docx.settings);
     xml_docx.styles = strip_default_normal_style(xml_docx.styles);
-    match xml_docx.pack(file) {
-        Ok(_) => Ok(()),
-        Err(_) => Err(ConversionError::DocxRender(DocxRenderError::ZipFileError)),
-    }
+    // the file is only written once the whole document is, so that a failed conversion leaves
+    // an existing one alone
+    let mut file = Cursor::new(Vec::new());
+    xml_docx
+        .pack(&mut file)
+        .map_err(|_| ConversionError::DocxRender(DocxRenderError::ZipFileError))?;
+    fs::write(output_path, file.into_inner())
+        .map_err(|e| ConversionError::OutputFile(output_path.to_path_buf(), e))
 }
