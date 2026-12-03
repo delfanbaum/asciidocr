@@ -29,6 +29,7 @@ const ORDERS: &[(&str, &[&str])] = &[
             "w:sectPr",
         ],
     ),
+    ("w:numPr", &["w:ilvl", "w:numId"]),
     (
         "w:rPr",
         &[

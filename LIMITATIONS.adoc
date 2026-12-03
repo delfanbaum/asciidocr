@@ -72,6 +72,9 @@ stylesheet. Known gaps:
   text goes on
 * Attributes (an ID, say) above a document title that isn't on the first line
   are ignored, with a warning
+* Text with markup on a line after the header's attribute or revision lines, with
+  no blank line between, is added to the document title
+* An ID or other attributes above a page break (`<<<`) fail the document
 
 == Language Features Planned for Inclusion Later
 
@@ -162,6 +165,7 @@ The DOCX backend is experimental.
 * A table's header row is not repeated when the table runs onto another page
 * A table or sidebar inside an admonition is not indented with it
 * Inline images are left out
+* Images have to be BMP, GIF, JPEG, PNG or TIFF files (not SVG)
 * A link in a footnote is its text only, not clickable (the address is lost if
   the link has text of its own), until `docx-rs` can write links there
 * Only checked in LibreOffice so far (not in Word)

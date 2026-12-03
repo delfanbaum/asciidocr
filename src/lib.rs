@@ -49,8 +49,9 @@
 //! - [`HTMLBook`]: fairly good support; can be used as a relatively "unadorned" HTML generator
 //! - Asciidoctor-style HTML: the same classes and structure Asciidoctor produces, so Asciidoctor's
 //!   stylesheets apply (the stylesheets themselves are not included)
-//! - Docx (behind `docx` feature):  experimental and still very much in-progress; but good enough
-//!   for "simple" documents without tables, images, etc.
+//! - Docx (behind `docx` feature): a manuscript-styled document, still maturing; it writes prose,
+//!   headings, lists, tables, block images, footnotes and links (see `LIMITATIONS.adoc` for what
+//!   it leaves out)
 //!
 //! [`issue`]: https://github.com/delfanbaum/asciidocr/issues
 //! [`HTMLBook`]: https://oreillymedia.github.io/HTMLBook/

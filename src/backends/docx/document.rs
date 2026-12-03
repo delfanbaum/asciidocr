@@ -3,10 +3,11 @@ use std::{fs, path::PathBuf};
 
 use docx_rs::{
     AlignmentType, BookmarkEnd, BookmarkStart, BreakType, DocumentChild, Docx, Footnote, Header,
-    Hyperlink, HyperlinkType, Indent, IndentLevel, LineSpacing, Numbering, NumberingId, PageMargin,
-    PageNum, Paragraph, ParagraphChild, Pic, Run, RunChild, SpecialIndentType, Style, Styles,
-    Table, TableBorder, TableBorderPosition, TableBorders, TableCell, TableCellContent,
-    TableCellMargins, TableChild, TableRow, TableRowChild, Text, VertAlignType, WidthType,
+    Hyperlink, HyperlinkData, HyperlinkType, Indent, IndentLevel, LineSpacing, LineSpacingType,
+    Numbering, NumberingId, PageMargin, PageNum, Paragraph, ParagraphChild, Pic, Run, RunChild,
+    SpecialIndentType, Style, Styles, Table, TableBorder, TableBorderPosition, TableBorders,
+    TableCell, TableCellContent, TableCellMargins, TableChild, TableRow, TableRowChild, Text,
+    VertAlignType, WidthType,
 };
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -24,6 +25,7 @@ use crate::graph::{
 use super::numbering::{
     LEVELS, bullet_abstract_numbering, level_indent, ordered_abstract_numbering,
 };
+use super::picture::read_picture;
 use super::styles::{DocumentStyles, font};
 
 /// Word's standard measuring unit ("twentieths of a point") in an inch
@@ -41,6 +43,9 @@ const TEXT_HEIGHT: usize = 12480;
 
 /// The width of the text on the page: US Letter less an inch on each side
 pub(super) const TEXT_WIDTH: usize = (DXA_INCH as usize * 13) / 2;
+
+/// The narrowest a table, box or image gets, however far it is indented
+const NARROWEST: usize = DXA_INCH as usize;
 
 pub(super) fn inches(i: f32) -> u32 {
     (DXA_INCH as f32 * i) as u32
@@ -90,7 +95,8 @@ pub enum DocxRenderError {
     /// Reading or writing a file failed
     #[error(transparent)]
     FileError(#[from] std::io::Error),
-    /// An image couldn't be read; holds its path and the reason
+    /// An image couldn't be read, or isn't in a format the backend reads (BMP, GIF, JPEG, PNG
+    /// or TIFF); holds its path and the reason
     #[error("Docx error: unable to read image {0:?}: {1}")]
     ImageError(String, std::io::Error),
     /// A table's column count isn't a number
@@ -137,20 +143,6 @@ impl Piece {
             Piece::Link(_, runs) => runs,
         }
     }
-}
-
-/// Puts pieces of text at the end of a paragraph
-fn add_pieces(para: Paragraph, pieces: Vec<Piece>) -> Paragraph {
-    pieces.into_iter().fold(para, |para, piece| match piece {
-        Piece::Run(run) => para.add_run(*run),
-        Piece::Link(target, runs) => {
-            let link = match target {
-                LinkTarget::Address(address) => Hyperlink::new(address, HyperlinkType::External),
-                LinkTarget::Bookmark(name) => Hyperlink::new(name, HyperlinkType::Anchor),
-            };
-            para.add_hyperlink(runs.into_iter().fold(link, Hyperlink::add_run))
-        }
-    })
 }
 
 /// Splits a poem's text into its lines. A link that runs over a line break becomes a link on each
@@ -232,6 +224,12 @@ pub struct DocxWriter {
     targets: HashSet<String>,
     /// the number in the name of each ID's bookmark
     bookmarks: HashMap<String, usize>,
+    /// IDs of blocks that wrote nothing, whose bookmarks go on what comes next
+    waiting_bookmarks: Vec<String>,
+    // docx-rs numbers these across all the files a process writes, so we number them ourselves
+    footnote_count: usize,
+    link_count: usize,
+    picture_count: usize,
     /// the IDs whose bookmarks are in the document
     bookmarked: HashSet<String>,
     /// how many captioned images have been written, to number them
@@ -269,6 +267,10 @@ impl DocxWriter {
             line_width: TEXT_WIDTH,
             targets: HashSet::new(),
             bookmarks: HashMap::new(),
+            waiting_bookmarks: vec![],
+            footnote_count: 0,
+            link_count: 0,
+            picture_count: 0,
             bookmarked: HashSet::new(),
             figure_count: 0,
             table_count: 0,
@@ -302,13 +304,18 @@ impl DocxWriter {
         (number, format!("ref{number}"))
     }
 
-    /// Puts the bookmark for an ID at the start of what has been written since `start`
+    /// Puts the bookmark for an ID at the start of what has been written since `start`. If
+    /// that is nothing, the bookmark waits for what comes next.
     fn place_bookmark(&mut self, docx: &mut Docx, start: usize, id: Option<String>) {
-        let Some(id) = id else { return };
-        if self.bookmarked.contains(&id) {
+        if let Some(id) = id
+            && !self.bookmarked.contains(&id)
+            && !self.waiting_bookmarks.contains(&id)
+        {
+            self.waiting_bookmarks.push(id);
+        }
+        if self.waiting_bookmarks.is_empty() {
             return;
         }
-        let (number, name) = self.bookmark_name(&id);
         if let Some(para) = docx
             .document
             .children
@@ -316,6 +323,13 @@ impl DocxWriter {
             .skip(start)
             .find_map(first_paragraph)
         {
+            self.add_waiting_bookmarks(para);
+        }
+    }
+
+    fn add_waiting_bookmarks(&mut self, para: &mut Paragraph) {
+        for id in std::mem::take(&mut self.waiting_bookmarks) {
+            let (number, name) = self.bookmark_name(&id);
             para.children.splice(
                 0..0,
                 [
@@ -325,6 +339,61 @@ impl DocxWriter {
             );
             self.bookmarked.insert(id);
         }
+    }
+
+    /// Finishes the document, once all its blocks are written: bookmarks still waiting go at
+    /// its end
+    pub fn finish(&mut self, docx: &mut Docx) {
+        if self.waiting_bookmarks.is_empty() {
+            return;
+        }
+        match docx.document.children.last_mut() {
+            Some(DocumentChild::Paragraph(para)) => self.add_waiting_bookmarks(para),
+            _ => {
+                let mut para = Paragraph::new();
+                self.add_waiting_bookmarks(&mut para);
+                *docx = std::mem::take(docx).add_paragraph(para);
+            }
+        }
+    }
+
+    /// Puts pieces of text at the end of a paragraph
+    fn add_pieces(&mut self, para: Paragraph, pieces: Vec<Piece>) -> Paragraph {
+        pieces.into_iter().fold(para, |para, piece| match piece {
+            Piece::Run(run) => para.add_run(*run),
+            Piece::Link(target, runs) => {
+                let link = match target {
+                    LinkTarget::Address(address) => {
+                        self.link_count += 1;
+                        let mut link = Hyperlink::new(address, HyperlinkType::External);
+                        if let HyperlinkData::External { rid, .. } = &mut link.link {
+                            *rid = format!("rIdLink{}", self.link_count);
+                        }
+                        link
+                    }
+                    LinkTarget::Bookmark(name) => Hyperlink::new(name, HyperlinkType::Anchor),
+                };
+                para.add_hyperlink(runs.into_iter().fold(link, Hyperlink::add_run))
+            }
+        })
+    }
+
+    /// A page break goes on the paragraph that follows it, which a table doesn't have, so one
+    /// that is waiting gets a paragraph of its own, as small as can be, ahead of the table
+    fn break_page_before_table(&mut self, docx: Docx) -> Docx {
+        if !std::mem::take(&mut self.page_break_before) {
+            return docx;
+        }
+        let spacing = LineSpacing::new()
+            .line_rule(LineSpacingType::Exact)
+            .line(20)
+            .after(0);
+        docx.add_paragraph(
+            Paragraph::new()
+                .style(&DocumentStyles::NoSpacing.style_id())
+                .line_spacing(spacing)
+                .page_break_before(true),
+        )
     }
 
     fn add_paragraph(&mut self, docx: Docx, mut para: Paragraph) -> Result<Docx, DocxRenderError> {
@@ -684,7 +753,7 @@ impl DocxWriter {
         if !block.title.is_empty() {
             for inline in block.title.iter() {
                 let pieces = self.pieces_from_inline(inline, &[&InlineSpanVariant::Strong]);
-                para = add_pieces(para, pieces);
+                para = self.add_pieces(para, pieces);
             }
         } else if let Some(title) = citation.take() {
             para = para.add_run(Run::new().add_text(title).bold());
@@ -725,7 +794,7 @@ impl DocxWriter {
             .collect();
         for (i, pieces) in lines.into_iter().enumerate() {
             let stanza_goes_on = !blank[i] && blank.get(i + 1) == Some(&false);
-            let mut para = add_pieces(Paragraph::new(), pieces);
+            let mut para = self.add_pieces(Paragraph::new(), pieces);
             if stanza_goes_on {
                 para = para.keep_next(true);
             }
@@ -749,6 +818,8 @@ impl DocxWriter {
         {
             last.remove_from_end(1);
         }
+        // a line break that ended the text before this isn't one of its own
+        self.line_break_before = false;
         self.verbatim = true;
         let runs = inlines
             .iter()
@@ -767,7 +838,8 @@ impl DocxWriter {
         ) {
             return self.add_inlines_to_para(para, block.inlines());
         }
-        add_pieces(para, self.verbatim_pieces(block))
+        let pieces = self.verbatim_pieces(block);
+        self.add_pieces(para, pieces)
     }
 
     fn add_section(&mut self, mut docx: Docx, section: &Section) -> Result<Docx, DocxRenderError> {
@@ -840,12 +912,17 @@ impl DocxWriter {
                 let mut para =
                     Paragraph::new().add_run(Run::new().add_text(format!("{label}:")).bold());
                 // the label shares its line with the title, or else with the first paragraph
+                let mut merged_id = None;
                 let first_line = if !title.is_empty() {
                     Some(title.clone())
                 } else if let Some((Block::LeafBlock(first), rest)) = blocks.split_first()
                     && first.name == LeafBlockName::Paragraph
                 {
                     blocks = rest;
+                    merged_id = first
+                        .metadata
+                        .as_ref()
+                        .and_then(|metadata| metadata.attributes.get("id").cloned());
                     Some(first.inlines())
                 } else {
                     None
@@ -856,7 +933,9 @@ impl DocxWriter {
                     }
                     None => para.keep_next(true),
                 };
+                let label_start = docx.document.children.len();
                 docx = writer.add_paragraph(docx, para)?;
+                writer.place_bookmark(&mut docx, label_start, merged_id);
                 for child in blocks {
                     docx = writer.add_block_to_doc(docx, child)?
                 }
@@ -889,12 +968,16 @@ impl DocxWriter {
 
     /// Writes a sidebar as a box: a table of one cell, which can hold any kind of block
     fn add_sidebar(&mut self, docx: Docx, parent: &ParentBlock) -> Result<Docx, DocxRenderError> {
+        let docx = self.break_page_before_table(docx);
         let start = docx.document.children.len();
         // a box inside an admonition is spaced as any other box is
         let surrounding = std::mem::replace(&mut self.in_admonition, false);
         // what's in the box is placed from its sides
         let indent = std::mem::take(&mut self.block_indent);
-        let width = self.line_width - indent as usize;
+        let width = self
+            .line_width
+            .saturating_sub(indent as usize)
+            .max(NARROWEST);
         // (the box's sides take 144 each)
         let line_width = std::mem::replace(&mut self.line_width, width - 288);
         let mut docx = self.in_style(docx, DocumentStyles::SidebarText, |writer, mut docx| {
@@ -1014,15 +1097,19 @@ impl DocxWriter {
             })?;
         }
         let mut table = Table::new(rows).set_borders(table_borders());
-        if self.block_indent > 0 {
+        if self.block_indent > 0 || self.line_width < TEXT_WIDTH {
             // (the columns share what's left of the line)
-            let width = TEXT_WIDTH - self.block_indent as usize;
+            let width = self
+                .line_width
+                .saturating_sub(self.block_indent as usize)
+                .max(NARROWEST);
             let columns = cols.max(1);
             table = table
                 .indent(self.block_indent)
                 .width(width, WidthType::Dxa)
                 .set_grid(vec![width / columns; columns]);
         }
+        let docx = self.break_page_before_table(docx);
         Ok(docx.add_table(table).add_paragraph(space_after_table()))
     }
 
@@ -1035,7 +1122,13 @@ impl DocxWriter {
         }
         let buf = fs::read(self.base_directory.join(&block.target))
             .map_err(|e| DocxRenderError::ImageError(block.target.clone(), e))?;
-        let image = self.fit_to_page(Pic::new(&buf));
+        let mut image = read_picture(buf).map_err(|e| {
+            let reason = std::io::Error::new(std::io::ErrorKind::InvalidData, e);
+            DocxRenderError::ImageError(block.target.clone(), reason)
+        })?;
+        self.picture_count += 1;
+        image.id = format!("rIdImage{}", self.picture_count);
+        let image = self.fit_to_page(image);
         let docx = self.in_style(docx, DocumentStyles::Figure, |writer, docx| {
             let para = Paragraph::new().add_run(Run::new().add_image(image));
             let para = if block.caption.is_empty() {
@@ -1065,7 +1158,11 @@ impl DocxWriter {
         }
         // (image sizes are in EMUs, 635 to a twentieth of a point)
         let room = |twips: usize| twips as u64 * 635;
-        let max_width = room(self.line_width.saturating_sub(indent as usize));
+        let max_width = room(
+            self.line_width
+                .saturating_sub(indent as usize)
+                .max(NARROWEST),
+        );
         let max_height = room(TEXT_HEIGHT);
         let (mut width, mut height) = (u64::from(image.size.0), u64::from(image.size.1));
         if width > max_width {
@@ -1110,8 +1207,11 @@ impl DocxWriter {
     /// Adds inlines to a given paragraph
     pub fn add_inlines_to_para(&mut self, mut para: Paragraph, inlines: Vec<Inline>) -> Paragraph {
         for inline in inlines.iter() {
-            para = add_pieces(para, self.pieces_from_inline(inline, &[]));
+            let pieces = self.pieces_from_inline(inline, &[]);
+            para = self.add_pieces(para, pieces);
         }
+        // (a line break at the end doesn't reach into what is written next)
+        self.line_break_before = false;
         para
     }
 
@@ -1132,7 +1232,12 @@ impl DocxWriter {
         self.in_footnote = false;
         self.verbatim = verbatim;
         self.line_break_before = line_break_before;
-        Run::new().add_footnote_reference(Footnote::new().add_content(para))
+        self.footnote_count += 1;
+        let mut footnote = Footnote {
+            id: self.footnote_count,
+            ..Default::default()
+        };
+        Run::new().add_footnote_reference(footnote.add_content(para))
     }
 
     /// Creates runs and links from an inline. The `variants` slice holds the spans enclosing this inline;

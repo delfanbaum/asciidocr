@@ -128,6 +128,16 @@ fn is_footnote(inline: &Inline) -> bool {
     matches!(inline, Inline::InlineSpan(span) if span.variant == InlineSpanVariant::Footnote)
 }
 
+/// The first footnote among the inlines, however deeply it's nested
+fn first_footnote(inlines: &[Inline]) -> Option<&Inline> {
+    inlines.iter().find_map(|inline| match inline {
+        _ if is_footnote(inline) => Some(inline),
+        Inline::InlineSpan(span) => first_footnote(&span.inlines),
+        Inline::InlineRef(iref) => first_footnote(&iref.inlines),
+        _ => None,
+    })
+}
+
 /// What is left of some HTML without its tags, for places that can only hold text
 fn strip_tags(html: &str) -> String {
     static TAG: Lazy<Regex> = Lazy::new(|| Regex::new(r"<[^>]*>").unwrap());
@@ -190,9 +200,7 @@ pub(super) fn render(
     let title = graph.header.as_ref().map(|header| header.title.as_slice());
     let page_title = without_footnotes(title.unwrap_or_default());
     let title_footnote_line = title
-        .unwrap_or_default()
-        .iter()
-        .find(|inline| is_footnote(inline))
+        .and_then(first_footnote)
         .and_then(|inline| inline.locations().first().map(|location| location.line));
     Ok(tmpl.render(context!(
         graph => Serde(graph),

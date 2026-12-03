@@ -1,9 +1,6 @@
 //! The crate's error types
 
 #[cfg(feature = "docx")]
-use docx_rs::DocxError;
-
-#[cfg(feature = "docx")]
 use crate::backends::docx::DocxRenderError;
 
 /// Any of the crate's errors, for callers that don't need to tell them apart early
@@ -89,10 +86,6 @@ pub enum ConversionError {
     #[cfg(feature = "docx")]
     #[error("Unable to create {0:?}: {1}")]
     OutputFile(std::path::PathBuf, #[source] std::io::Error),
-    /// The DOCX library failed
-    #[cfg(feature = "docx")]
-    #[error(transparent)]
-    Docx(#[from] DocxError),
     /// The graph couldn't be written as DOCX
     #[cfg(feature = "docx")]
     #[error(transparent)]

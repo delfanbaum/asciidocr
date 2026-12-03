@@ -16,6 +16,8 @@ categories = ["command-line-utilities", "parser-implementations", "text-processi
 anyhow = {version="1.0.89", optional=true}
 clap = {version = "4.5.20", features=["derive"], optional=true}
 docx-rs = {version="=0.4.22", optional=true}
+# reads images for the docx backend (docx-rs uses it too, but panics on what it can't read)
+image = {version="0.25.6", default-features = false, features=["bmp", "gif", "jpeg", "png", "tiff"], optional=true}
 jiff = "1.0.3"
 log = "0.4.22"
 minijinja = {version = "3.1.0", features=["serde"]}
@@ -53,7 +55,7 @@ required-features = ["cli"]
 default = ["cli"]
 # the command-line tool; a library user can leave it out with `default-features = false`
 cli = ["dep:anyhow", "dep:clap", "dep:simple_logger"]
-docx = ["dep:docx-rs"]
+docx = ["dep:docx-rs", "dep:image"]
 json = ["dep:serde_json"]
 
 [lints.clippy]

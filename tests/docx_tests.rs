@@ -1086,6 +1086,160 @@ mod docx_tests {
         assert!(!rendered_docx_part(adoc, "word/footnotes.xml").contains("hyperlink"));
     }
 
+    /// Renders to DOCX, returning why it couldn't be
+    fn try_render(adoc: &str, base: &std::path::Path) -> Result<(), String> {
+        let graph = Parser::new(base.join("doc.adoc"))
+            .parse(Scanner::new(adoc))
+            .expect("Failed to parse document");
+        let temp_docx = NamedTempFile::new().unwrap();
+        render_docx(&graph, temp_docx.path()).map_err(|e| e.to_string())
+    }
+
+    /// Blocks indented further than the page is wide are narrow rather than a crash
+    #[rstest]
+    #[case::table("|===\n|c\n|===")]
+    #[case::sidebar("****\ns\n****")]
+    fn very_deeply_indented_boxes(#[case] block: &str) {
+        let list = "* i\n** i\n*** i\n**** i\n***** i\n. i\n.. i\n... i\n.... i\n";
+        let adoc = format!("{list}+\n====\n{list}+\n____\n{block}\n____\n====\n");
+        let document = rendered_docx_part(&adoc, "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let narrowest = doc
+            .descendants()
+            .filter(|n| matches!(n.tag_name().name(), "tcW" | "gridCol"))
+            .filter_map(|n| n.attributes().find(|a| a.name() == "w"))
+            .map(|a| a.value().parse::<i64>().unwrap())
+            .min()
+            .unwrap();
+        assert!((1..=9360).contains(&narrowest), "{narrowest}");
+    }
+
+    /// A table in a box fits the box, even when it's indented with a list item
+    #[test]
+    fn tables_in_sidebars_fit_the_box() {
+        let document =
+            rendered_docx_part("****\n* i\n+\n|===\n|c\n|===\n****\n", "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let inner = doc
+            .descendants()
+            .filter(|n| n.tag_name().name() == "tblPr")
+            .nth(1)
+            .expect("no inner table");
+        let number = |tag: &str| -> i32 { inner_attr(inner, tag, "w").unwrap().parse().unwrap() };
+        assert_eq!(number("tblW") + number("tblInd"), 9360 - 288);
+    }
+
+    /// An image that can't be read as one is an error, not a crash
+    #[rstest]
+    #[case::svg("x.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>".as_slice())]
+    #[case::cut_off_png("x.png", b"\x89PNG\r\n\x1a\n".as_slice())]
+    #[case::cut_off_jpeg("x.jpg", b"\xff\xd8\xff".as_slice())]
+    #[case::text("x.gif", b"hello".as_slice())]
+    fn unreadable_images_are_errors(#[case] name: &str, #[case] contents: &[u8]) {
+        let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+        fs::write(dir.path().join(name), contents).unwrap();
+        let error = try_render(&format!("image::{name}[]\n"), dir.path()).unwrap_err();
+        assert!(
+            error.contains("unable to read image") && error.contains(name),
+            "{error}"
+        );
+    }
+
+    /// What's converted earlier in a process doesn't change a file
+    #[test]
+    fn conversions_are_reproducible() {
+        let image = generate_temp_image();
+        let adoc = format!(
+            "= T\n\nhttp://x.com[a] http://y.com[b].footnote:[n]\n\nimage::{}[]\n\n* i\n",
+            image.path().display()
+        );
+        let parts = [
+            "word/document.xml",
+            "word/footnotes.xml",
+            "word/_rels/document.xml.rels",
+            "word/styles.xml",
+            "word/numbering.xml",
+        ];
+        assert_eq!(
+            rendered_docx_parts(&adoc, parts),
+            rendered_docx_parts(&adoc, parts)
+        );
+    }
+
+    /// Links in a poem that run over lines are links on each, each with its own relationship
+    #[test]
+    fn relationship_ids_are_not_shared() {
+        let adoc = "[verse]\nhttp://x.com[one\ntwo] http://y.com[three]\n";
+        let rels = rendered_docx_part(adoc, "word/_rels/document.xml.rels");
+        let doc = roxmltree::Document::parse(&rels).unwrap();
+        let ids: Vec<&str> = doc
+            .descendants()
+            .filter_map(|n| n.attribute("Id"))
+            .collect();
+        let unique: std::collections::HashSet<&str> = ids.iter().copied().collect();
+        assert_eq!(ids.len(), unique.len(), "{ids:?}");
+        assert_eq!(links(adoc).len(), 3);
+    }
+
+    /// A cross reference never jumps to a bookmark that isn't there
+    #[rstest]
+    #[case::admonition_paragraph("<<p,x>>\n\n[NOTE]\n====\n[[p]]\nfirst\n====\n")]
+    #[case::delimited_admonition("<<p,x>>\n\n[[p]]\n[NOTE]\n====\nfirst\n====\n")]
+    #[case::empty_open_block("<<p,x>>\n\n[[p]]\n--\n--\n")]
+    #[case::empty_table("<<p,x>>\n\n[[p]]\n|===\n|===\n")]
+    #[case::in_footnote("a.footnote:[<<p,x>>]\n\n[[p]]\n--\n--\n")]
+    fn cross_references_have_somewhere_to_go(#[case] adoc: &str) {
+        let [document, footnotes] =
+            rendered_docx_parts(adoc, ["word/document.xml", "word/footnotes.xml"]);
+        let named = |xml: &str, tag: &str, attr: &str| -> Vec<String> {
+            let doc = roxmltree::Document::parse(xml).unwrap();
+            doc.descendants()
+                .filter(|n| n.tag_name().name() == tag)
+                .filter_map(|n| n.attributes().find(|a| a.name() == attr))
+                .map(|a| a.value().to_string())
+                .collect()
+        };
+        let bookmarks = named(&document, "bookmarkStart", "name");
+        for xml in [&document, &footnotes] {
+            for anchor in named(xml, "hyperlink", "anchor") {
+                assert!(bookmarks.contains(&anchor), "{anchor} {document}");
+            }
+        }
+        assert!(document.contains(">x<") || footnotes.contains(">x<"));
+    }
+
+    /// A reference to an admonition's first paragraph still jumps there
+    #[test]
+    fn cross_references_reach_admonition_paragraphs() {
+        let adoc = "<<p,x>>\n\n[NOTE]\n====\n[[p]]\nfirst\n====\n";
+        assert_eq!(links(adoc).len(), 1);
+        assert_eq!(bookmarks(adoc)[0].1, "NOTE: first");
+    }
+
+    /// A page break before a box or a table comes before it, not inside or after it
+    #[rstest]
+    #[case::table("|===\n|c\n|===")]
+    #[case::sidebar("****\ns\n****")]
+    fn page_breaks_come_before_tables(#[case] block: &str) {
+        let adoc = format!("a\n\n<<<\n\n{block}\n\nz\n");
+        let document = rendered_docx_part(&adoc, "word/document.xml");
+        assert_eq!(document.matches("pageBreakBefore").count(), 1, "{document}");
+        assert!(
+            document.find("pageBreakBefore").unwrap() < document.find("<w:tbl>").unwrap(),
+            "{document}"
+        );
+    }
+
+    /// A line break that ends a paragraph doesn't reach into what follows
+    #[test]
+    fn closing_line_breaks_stay_in_their_paragraph() {
+        let code = "----\n\nx\n----\n";
+        let with = rendered_docx_part(&format!("a +\n\n{code}"), "word/document.xml");
+        let without = rendered_docx_part(&format!("a\n\n{code}"), "word/document.xml");
+        let breaks = |xml: &str| xml.matches("<w:br ").count();
+        assert_eq!(breaks(&with), breaks(&without) + 1, "{with}");
+    }
+
     /// The order the OOXML schema (ECMA-376) gives the children of the elements whose children we
     /// write; Word can refuse a file that breaks it
     const SCHEMA_ORDER: &[(&str, &str)] = &[
@@ -1093,6 +1247,14 @@ mod docx_tests {
             "pPr",
             "pStyle keepNext keepLines pageBreakBefore numPr spacing ind jc outlineLvl rPr",
         ),
+        ("numPr", "ilvl numId"),
+        (
+            "lvl",
+            "start numFmt lvlRestart pStyle isLgl suff lvlText lvlJc pPr rPr",
+        ),
+        ("tcPr", "tcW gridSpan vMerge tcBorders shd vAlign"),
+        ("tblBorders", "top left bottom right insideH insideV"),
+        ("tblCellMar", "top left bottom right"),
         (
             "rPr",
             "rStyle rFonts b bCs i iCs color sz szCs highlight u vertAlign",

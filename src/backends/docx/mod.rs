@@ -1,6 +1,7 @@
 //! This module contains document and style-building code for the docx output
 mod document;
 mod numbering;
+mod picture;
 mod schema;
 mod styles;
 mod title_page;
@@ -73,6 +74,19 @@ fn finish_footnotes(footnotes: Vec<u8>) -> Vec<u8> {
     }
 }
 
+/// docx-rs lists links' relationships in a random order, so we sort the relationships, to write
+/// the same file for the same document
+fn sort_relationships(rels: Vec<u8>) -> Vec<u8> {
+    const START: &str = "<Relationship ";
+    let rels = String::from_utf8_lossy(&rels);
+    let (Some(first), Some(end)) = (rels.find(START), rels.rfind("</Relationships>")) else {
+        return rels.into_owned().into_bytes();
+    };
+    let mut each: Vec<&str> = rels[first..end].split_inclusive("/>").collect();
+    each.sort_unstable();
+    format!("{}{}{}", &rels[..first], each.concat(), &rels[end..]).into_bytes()
+}
+
 /// The name the running header gives: the first author's last name, or their full name if no
 /// last name could be told apart from it
 fn running_header_name(header: &Header) -> Option<&str> {
@@ -127,10 +141,12 @@ pub fn render_docx_with(
     for block in graph.blocks.iter() {
         docx = writer.add_block_to_doc(docx, block)?
     }
+    writer.finish(&mut docx);
     let mut xml_docx = docx.build();
     xml_docx.settings = strip_east_asian_layout_flags(xml_docx.settings);
     xml_docx.styles = strip_default_normal_style(xml_docx.styles);
     xml_docx.footnotes = finish_footnotes(xml_docx.footnotes);
+    xml_docx.document_rels = sort_relationships(xml_docx.document_rels);
     // (last, as the changes above look for docx-rs's own output)
     for part in [
         &mut xml_docx.document,
