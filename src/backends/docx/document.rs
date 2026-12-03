@@ -1,10 +1,10 @@
 use std::{fs, path::PathBuf};
 
 use docx_rs::{
-    AlignmentType, BreakType, DocumentChild, Docx, Footnote, Header, IndentLevel, LineSpacing,
-    Numbering, NumberingId, PageMargin, PageNum, Paragraph, Pic, Run, RunChild, RunFonts,
-    SpecialIndentType, Style, Table, TableBorder, TableBorderPosition, TableBorders, TableCell,
-    TableCellMargins, TableRow, Text, VertAlignType, WidthType,
+    AlignmentType, BreakType, DocumentChild, Docx, Footnote, Header, Indent, IndentLevel,
+    LineSpacing, Numbering, NumberingId, PageMargin, PageNum, Paragraph, Pic, Run, RunChild,
+    RunFonts, SpecialIndentType, Style, Styles, Table, TableBorder, TableBorderPosition,
+    TableBorders, TableCell, TableCellMargins, TableRow, Text, VertAlignType, WidthType,
 };
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -29,6 +29,9 @@ const DXA_INCH: i32 = 1440;
 /// Stands for a note's own number until the file is written (see
 /// [`super::finish_footnotes`]); a character from Unicode's private use area, which no text needs
 pub const FOOTNOTE_NUMBER: &str = "\u{F8FF}\u{E000}";
+
+/// How far admonitions are indented, on each side
+pub const ADMONITION_INDENT: i32 = 720;
 
 /// The width of the text on the page: US Letter less an inch on each side
 const TEXT_WIDTH: usize = (DXA_INCH as usize * 13) / 2;
@@ -661,12 +664,14 @@ impl DocxWriter {
             })?;
         self.in_admonition = surrounding;
 
-        // lists and the like have styles of their own, but are single-spaced here too
+        // lists and the like have styles of their own, but are single-spaced and indented
+        // with the admonition here
         for child in docx.document.children.iter_mut().skip(start) {
-            if let DocumentChild::Paragraph(para) = child
-                && para.property.line_spacing.is_none()
-            {
-                para.property.line_spacing = Some(LineSpacing::new().line(240));
+            if let DocumentChild::Paragraph(para) = child {
+                if para.property.line_spacing.is_none() {
+                    para.property.line_spacing = Some(LineSpacing::new().line(240));
+                }
+                indent_with_admonition(para, &docx.styles);
             }
         }
         Ok(docx)
@@ -958,6 +963,43 @@ fn space_after_table() -> Paragraph {
     Paragraph::new()
         .style(&DocumentStyles::NoSpacing.style_id())
         .line_spacing(single_spacing())
+}
+
+/// Indents a paragraph inside an admonition by the admonition's indent, on top of the indent it
+/// already has (its own, its list level's or its style's)
+fn indent_with_admonition(para: &mut Paragraph, styles: &Styles) {
+    let style = para
+        .property
+        .style
+        .as_ref()
+        .and_then(|style| styles.find_style_by_id(&style.val));
+    // the admonition's own paragraphs have it from their style
+    let admonition_style = DocumentStyles::AdmonitionText.style_id();
+    if para.property.indent.is_none() && style.is_some_and(|s| s.style_id == admonition_style) {
+        return;
+    }
+    let level = para
+        .property
+        .numbering_property
+        .as_ref()
+        .and_then(|numbering| numbering.level.as_ref());
+    let (left, special) = match (&para.property.indent, level) {
+        (Some(own), _) => (own.start, own.special_indent),
+        // (a paragraph's indent replaces its list level's, so that is repeated here)
+        (None, Some(level)) => (
+            Some(level_indent(level.val)),
+            Some(SpecialIndentType::Hanging(360)),
+        ),
+        (None, None) => style
+            .and_then(|style| style.paragraph_property.indent.as_ref())
+            .map_or((None, None), |indent| (indent.start, indent.special_indent)),
+    };
+    para.property.indent = Some(Indent::new(
+        Some(left.unwrap_or(0) + ADMONITION_INDENT),
+        special,
+        Some(ADMONITION_INDENT),
+        None,
+    ));
 }
 
 /// 1pt black lines around a table and between its cells

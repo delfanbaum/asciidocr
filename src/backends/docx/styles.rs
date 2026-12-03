@@ -1,3 +1,4 @@
+use super::document::ADMONITION_INDENT;
 use docx_rs::{
     AlignmentType, LineSpacing, RunFonts, SpecialIndentType, Style, StyleType, VertAlignType,
 };
@@ -96,9 +97,9 @@ impl DocumentStyles {
                 .based_on("Normal")
                 .line_spacing(LineSpacing::new().line(240).after(240))
                 .indent(
-                    Some(720),
+                    Some(ADMONITION_INDENT),
                     Some(SpecialIndentType::FirstLine(0)),
-                    Some(720),
+                    Some(ADMONITION_INDENT),
                     None,
                 ),
             DocumentStyles::ExampleText => Style::new("Example Text", StyleType::Paragraph)

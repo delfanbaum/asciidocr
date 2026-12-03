@@ -716,6 +716,76 @@ mod docx_tests {
         assert_eq!(last.style.as_deref(), Some(expected));
     }
 
+    /// The left and right indents of each paragraph with text: its own, or else its style's
+    fn indents_by_paragraph(adoc: &str) -> Vec<(String, i32, i32)> {
+        let document = rendered_docx_part(adoc, "word/document.xml");
+        let styles = rendered_docx_part(adoc, "word/styles.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let styles = roxmltree::Document::parse(&styles).unwrap();
+        doc.descendants()
+            .filter(|n| n.is_element() && n.tag_name().name() == "p")
+            .filter_map(|p| {
+                let text: String = p
+                    .descendants()
+                    .filter(|n| n.tag_name().name() == "t")
+                    .filter_map(|n| n.text())
+                    .collect();
+                let style = inner_attr(p, "pStyle", "val").and_then(|id| {
+                    styles.descendants().find(|n| {
+                        n.tag_name().name() == "style" && n.attributes().any(|a| a.value() == id)
+                    })
+                });
+                let side = |name: &str| {
+                    inner_attr(p, "ind", name)
+                        .or_else(|| inner_attr(style?, "ind", name))
+                        .map_or(0, |value| value.parse().unwrap())
+                };
+                (!text.is_empty()).then(|| (text, side("left"), side("right")))
+            })
+            .collect()
+    }
+
+    /// Everything in an admonition is indented on both sides, and lists, titles and the rest
+    /// keep their own indents within that
+    #[rstest]
+    #[case::unordered("[NOTE]\n====\ntext\n\n.Title\n* a\n** b\n+\nc\n====\n", &[("Title", 720), ("a", 1440), ("b", 2160), ("c", 2160)])]
+    #[case::ordered("[NOTE]\n====\ntext\n\n. a\n====\n", &[("a", 1440)])]
+    #[case::description("[NOTE]\n====\ntext\n\nt:: a\n====\n", &[("t", 720), ("a", 1440)])]
+    #[case::code("[NOTE]\n====\ntext\n\n----\na\n----\n====\n", &[("a", 1440)])]
+    fn admonition_contents_are_indented_with_it(
+        #[case] adoc: &str,
+        #[case] expected: &[(&str, i32)],
+    ) {
+        let paragraphs = indents_by_paragraph(adoc);
+        // (the first paragraph is the label's)
+        assert_eq!(
+            (paragraphs[0].1, paragraphs[0].2),
+            (720, 720),
+            "{paragraphs:?}"
+        );
+        let rest: Vec<(&str, i32)> = paragraphs[1..]
+            .iter()
+            .map(|(text, left, _)| (text.as_str(), *left))
+            .collect();
+        assert_eq!(rest, expected);
+        assert!(paragraphs.iter().all(|p| p.2 == 720), "{paragraphs:?}");
+    }
+
+    /// List items in an admonition still hang their bullets
+    #[test]
+    fn list_items_in_admonitions_hang() {
+        let document = rendered_docx_part("[NOTE]\n====\n* a\n====\n", "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let item = doc
+            .descendants()
+            .find(|n| {
+                n.tag_name().name() == "p"
+                    && n.descendants().any(|c| c.tag_name().name() == "numPr")
+            })
+            .unwrap();
+        assert_eq!(inner_attr(item, "ind", "hanging").as_deref(), Some("360"));
+    }
+
     /// The running header's text, with `#` where the page number goes
     fn running_header(adoc: &str) -> String {
         let header = rendered_docx_part(adoc, "word/header1.xml");
