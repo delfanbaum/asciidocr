@@ -108,6 +108,30 @@ pub fn render_docx_with(
     output_path: &Path,
     options: &DocxOptions,
 ) -> Result<(), ConversionError> {
+    // the file is only written once the whole document is, so that a failed conversion leaves
+    // an existing one alone
+    let file = render_docx_to_bytes(graph, options)?;
+    fs::write(output_path, file)
+        .map_err(|e| ConversionError::OutputFile(output_path.to_path_buf(), e))
+}
+
+/// Renders a DOCX file to memory, for a caller that has somewhere other than a file to put it.
+/// The images the document names are still read from disk.
+///
+/// ```
+/// use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
+/// use asciidocr::parser::Parser;
+/// use asciidocr::scanner::Scanner;
+///
+/// let graph = Parser::default().parse(Scanner::new("= A Story\n\nIt was a dark night.\n"))?;
+/// let docx = render_docx_to_bytes(&graph, &DocxOptions::default())?;
+/// assert!(docx.starts_with(b"PK"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn render_docx_to_bytes(
+    graph: &Asg,
+    options: &DocxOptions,
+) -> Result<Vec<u8>, ConversionError> {
     let mut writer = document::DocxWriter::new();
     writer.set_base_directory(graph.base_directory.clone());
     writer.set_cross_reference_targets(&graph.blocks);
@@ -159,12 +183,9 @@ pub fn render_docx_with(
     {
         *part = schema::order_elements(std::mem::take(part));
     }
-    // the file is only written once the whole document is, so that a failed conversion leaves
-    // an existing one alone
     let mut file = Cursor::new(Vec::new());
     xml_docx
         .pack(&mut file)
         .map_err(|_| ConversionError::DocxRender(DocxRenderError::ZipFileError))?;
-    fs::write(output_path, file.into_inner())
-        .map_err(|e| ConversionError::OutputFile(output_path.to_path_buf(), e))
+    Ok(file.into_inner())
 }

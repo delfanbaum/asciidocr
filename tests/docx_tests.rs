@@ -10,8 +10,8 @@ mod docx_tests {
         assert_rendered_docx_runs_match_expected, generate_temp_image, rendered_docx_part,
         rendered_docx_parts, rendered_docx_parts_with, rendered_docx_runs,
     };
-    use asciidocr::backends::docx::DocxOptions;
     use asciidocr::backends::docx::render_docx;
+    use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes, render_docx_with};
     use asciidocr::parser::Parser;
     use asciidocr::scanner::Scanner;
     use rstest::rstest;
@@ -1143,6 +1143,20 @@ mod docx_tests {
             error.contains("unable to read image") && error.contains(name),
             "{error}"
         );
+    }
+
+    /// The bytes are the file that would be written
+    #[test]
+    fn bytes_are_the_file() {
+        let graph = Parser::default()
+            .parse(Scanner::new("= T\n\nhttp://x.com[a] b.footnote:[n]\n"))
+            .expect("Failed to parse document");
+        let mut options = DocxOptions::default();
+        options.title_page = true;
+        let file = NamedTempFile::new().unwrap();
+        render_docx_with(&graph, file.path(), &options).expect("Failed to render docx");
+        let bytes = render_docx_to_bytes(&graph, &options).expect("Failed to render docx");
+        assert!(bytes == fs::read(file.path()).unwrap(), "the two differ");
     }
 
     /// What's converted earlier in a process doesn't change a file

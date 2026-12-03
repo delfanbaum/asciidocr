@@ -217,7 +217,8 @@ let html = render_htmlbook_embedded(&graph)?;
 ```
 
 Use `Parser::new` with a file's path to find its includes from its directory.
-The `docx` feature adds the DOCX backend. There's no JSON render function: the
+The `docx` feature adds the DOCX backend, which writes a file (`render_docx`) or
+returns its bytes (`render_docx_to_bytes`). There's no JSON render function: the
 graph implements `serde::Serialize`, so serialize it with `serde_json` (the
 `json` feature is for the command-line tool's `json` backend). See
 [docs.rs](https://docs.rs/asciidocr) for the rest; the library API isn't stable
