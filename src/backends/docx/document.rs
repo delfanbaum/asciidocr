@@ -13,6 +13,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 
 use crate::backends::html::without_footnotes;
+use crate::errors::DocxRenderError;
 use crate::graph::{
     blocks::{
         Block, BlockMacro, BlockMacroName, BreakVariant, LeafBlock, LeafBlockName, ParentBlock,
@@ -86,28 +87,6 @@ pub(super) fn page_margins() -> PageMargin {
         .bottom(DXA_INCH)
         .header(720)
         .footer(720)
-}
-
-/// Why a graph couldn't be written as DOCX
-#[derive(thiserror::Error, Debug)]
-#[non_exhaustive]
-pub enum DocxRenderError {
-    /// Reading or writing a file failed
-    #[error(transparent)]
-    FileError(#[from] std::io::Error),
-    /// An image couldn't be read, or isn't in a format the backend reads (BMP, GIF, JPEG, PNG
-    /// or TIFF); holds its path and the reason
-    #[error("Docx error: unable to read image {0:?}: {1}")]
-    ImageError(String, std::io::Error),
-    /// A table's column count isn't a number
-    #[error("Docx error: Invalid column designation")]
-    ColumnError,
-    /// The DOCX file (a zip archive) couldn't be written
-    #[error("Docx error: error writing file")]
-    ZipFileError,
-    /// The graph has a block the DOCX backend can't render
-    #[error("Docx error: {0} blocks are not supported")]
-    UnsupportedBlock(String),
 }
 
 /// Where a link goes

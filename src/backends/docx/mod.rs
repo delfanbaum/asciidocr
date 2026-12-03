@@ -14,7 +14,7 @@ use log::warn;
 use crate::errors::ConversionError;
 use crate::graph::{asg::Asg, header::Header};
 
-pub use self::document::DocxRenderError;
+pub use crate::errors::DocxRenderError;
 
 /// What to put in a DOCX file besides the document itself. Start from the default and set what
 /// you want.
@@ -186,6 +186,6 @@ pub fn render_docx_to_bytes(
     let mut file = Cursor::new(Vec::new());
     xml_docx
         .pack(&mut file)
-        .map_err(|_| ConversionError::DocxRender(DocxRenderError::ZipFileError))?;
+        .map_err(|e| ConversionError::DocxRender(DocxRenderError::ZipFileError(e.into())))?;
     Ok(file.into_inner())
 }
