@@ -45,6 +45,17 @@ pub struct Cli {
     /// (The docx backend doesn't support it.)
     #[arg(short = 'x', long = "allow-unresolved-targets")]
     pub do_not_resolve_targets: bool,
+
+    /// Give a docx manuscript a title page, with contact details (the author, and the `address`,
+    /// `address2`, `address3` and `phone` attributes), the word count, the title and the byline.
+    #[cfg(feature = "docx")]
+    #[arg(long = "title-page")]
+    pub title_page: bool,
+
+    /// Round the title page's word count to the nearest hundred.
+    #[cfg(feature = "docx")]
+    #[arg(long = "round-word-count", requires = "title_page")]
+    pub round_word_count: bool,
 }
 
 pub fn read_input(args: &Cli) -> String {

@@ -3,15 +3,30 @@ mod document;
 mod numbering;
 mod schema;
 mod styles;
+mod title_page;
 
 use std::{fs, io::Cursor, path::Path};
 
-use docx_rs::Paragraph;
+use docx_rs::{Docx, PageNumType, Paragraph};
+use log::warn;
 
 use crate::errors::ConversionError;
 use crate::graph::{asg::Asg, header::Header};
 
 pub use self::document::DocxRenderError;
+
+/// What to put in a DOCX file besides the document itself. Start from the default and set what
+/// you want.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DocxOptions {
+    /// Give the manuscript a title page: contact details (the first author's name and email,
+    /// and the `address`, `address2`, `address3` and `phone` attributes), the word count, the
+    /// title and the authors. It needs a document title.
+    pub title_page: bool,
+    /// Round the title page's word count to the nearest hundred
+    pub round_word_count: bool,
+}
 
 /// docx-rs hardcodes `useFELayout` and `balanceSingleByteDoubleByteWidth` into `settings.xml`.
 /// Word and LibreOffice treat those as East Asian layout modes and add extra space at the
@@ -70,19 +85,42 @@ fn running_header_name(header: &Header) -> Option<&str> {
 
 /// !Experimental! Renders a Docx file. Some [`Asg`] blocks are still unsupported.
 pub fn render_docx(graph: &Asg, output_path: &Path) -> Result<(), ConversionError> {
+    render_docx_with(graph, output_path, &DocxOptions::default())
+}
+
+/// Like [`render_docx`], with options
+pub fn render_docx_with(
+    graph: &Asg,
+    output_path: &Path,
+    options: &DocxOptions,
+) -> Result<(), ConversionError> {
     let mut writer = document::DocxWriter::new();
     writer.set_base_directory(graph.base_directory.clone());
     writer.set_cross_reference_targets(&graph.blocks);
     let author = graph.header.as_ref().and_then(running_header_name);
     let mut docx = document::asciidocr_default_docx(author);
 
-    // Add document title if present
-    if let Some(header) = &graph.header
-        && !header.title.is_empty()
-    {
-        let mut para = Paragraph::new().style("Title");
-        para = writer.add_inlines_to_para(para, header.title());
-        docx = docx.add_paragraph(para);
+    // the title goes on its own page, or at the top of the text
+    let title = graph
+        .header
+        .as_ref()
+        .filter(|header| !header.title.is_empty());
+    match title {
+        Some(header) if options.title_page => {
+            let page = title_page::title_page(&mut writer, graph, header, options.round_word_count);
+            docx = page
+                .into_iter()
+                .fold(docx, Docx::add_paragraph)
+                .page_num_type(PageNumType::new().start(1));
+        }
+        Some(header) => {
+            let para = Paragraph::new().style("Title");
+            docx = docx.add_paragraph(writer.add_inlines_to_para(para, header.title()));
+        }
+        None if options.title_page => {
+            warn!("A title page needs a document title, so none was written");
+        }
+        None => {}
     }
 
     // Add document contents

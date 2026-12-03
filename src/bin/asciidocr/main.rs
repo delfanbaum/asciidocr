@@ -19,7 +19,7 @@ use asciidocr::{
 };
 
 #[cfg(feature = "docx")]
-use asciidocr::backends::docx::render_docx;
+use asciidocr::backends::docx::{DocxOptions, render_docx_with};
 
 use cli::{Cli, read_input, read_output};
 
@@ -54,6 +54,11 @@ fn run(args: Cli) -> Result<()> {
             "{} is not an AsciiDoc file (.adoc, .asciidoc or .txt)",
             args.file
         );
+    }
+
+    #[cfg(feature = "docx")]
+    if args.title_page && !matches!(args.backend, Backends::Docx) {
+        bail!("--title-page is only for the docx backend");
     }
 
     let output = read_output(&args);
@@ -119,7 +124,10 @@ fn run(args: Cli) -> Result<()> {
             }
 
             if let Some(output_path) = output {
-                render_docx(&graph, &output_path)?;
+                let mut options = DocxOptions::default();
+                options.title_page = args.title_page;
+                options.round_word_count = args.round_word_count;
+                render_docx_with(&graph, &output_path, &options)?;
                 Ok(())
             } else {
                 eprintln!("Error: can't send docx backend to stdout");

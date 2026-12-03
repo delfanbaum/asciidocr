@@ -8,8 +8,9 @@ mod docx_tests {
 
     use crate::common::{
         assert_rendered_docx_runs_match_expected, generate_temp_image, rendered_docx_part,
-        rendered_docx_parts, rendered_docx_runs,
+        rendered_docx_parts, rendered_docx_parts_with, rendered_docx_runs,
     };
+    use asciidocr::backends::docx::DocxOptions;
     use asciidocr::backends::docx::render_docx;
     use asciidocr::parser::Parser;
     use asciidocr::scanner::Scanner;
@@ -1192,6 +1193,102 @@ mod docx_tests {
         assert!(properties.contains(&outline), "{properties:?}");
         let name = format!("name val={}", style.to_lowercase());
         assert!(properties.contains(&name), "{properties:?}");
+    }
+
+    /// The document with a title page, and the text of each paragraph up to the end of that
+    /// page, `\t` for a tab
+    fn title_page(adoc: &str, round: bool) -> (Vec<String>, String) {
+        let mut options = DocxOptions::default();
+        options.title_page = true;
+        options.round_word_count = round;
+        let [document] = rendered_docx_parts_with(adoc, &options, ["word/document.xml"]);
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let mut lines = vec![];
+        for p in doc.descendants().filter(|n| n.tag_name().name() == "p") {
+            let text: String = p
+                .descendants()
+                .filter(|n| n.is_element())
+                .filter_map(|n| match n.tag_name().name() {
+                    "t" => n.text(),
+                    // (not the tab stops in the paragraph's properties)
+                    "tab" if n.parent().is_some_and(|r| r.tag_name().name() == "r") => Some("\t"),
+                    _ => None,
+                })
+                .collect();
+            lines.push(text);
+            // (a section ends with the paragraph that holds its properties)
+            if p.descendants().any(|n| n.tag_name().name() == "sectPr") {
+                break;
+            }
+        }
+        lines.retain(|line| !line.is_empty());
+        (lines, document)
+    }
+
+    #[rstest]
+    #[case::full(
+        "= My Story\nJane Q. Smith <jane@example.com>\n:address: 12 Elm Street\n:address2: Springfield\n:phone: 555 0100\n\nOne two three.\n",
+        &["Jane Q. Smith\t5 words", "12 Elm Street", "Springfield", "555 0100", "jane@example.com", "My Story", "by Jane Q. Smith"]
+    )]
+    #[case::two_authors(
+        "= T\nAnn Lee; Bo Day\n\nword\n",
+        &["Ann Lee\t2 words", "T", "by Ann Lee and Bo Day"]
+    )]
+    #[case::three_authors(
+        "= T\nAnn Lee; Bo Day; Cy Fox\n\nword\n",
+        &["Ann Lee\t2 words", "T", "by Ann Lee, Bo Day and Cy Fox"]
+    )]
+    #[case::no_author("= T\n\nword\n", &["\t2 words", "T"])]
+    fn title_pages(#[case] adoc: &str, #[case] expected: &[&str]) {
+        assert_eq!(title_page(adoc, false).0, expected);
+    }
+
+    #[rstest]
+    #[case::exact(3186, false, "3,187 words")]
+    #[case::rounded(3186, true, "about 3,200 words")]
+    #[case::rounded_down(1_234_548, true, "about 1,234,500 words")]
+    #[case::too_short_to_round(20, true, "21 words")]
+    #[case::one(0, false, "1 word")]
+    fn title_page_word_counts(#[case] body: usize, #[case] round: bool, #[case] expected: &str) {
+        let adoc = format!("= T\n\n{}\n", "w ".repeat(body));
+        assert_eq!(title_page(&adoc, round).0[0], format!("\t{expected}"));
+    }
+
+    /// The title page is a section of its own, without the running header; the text follows,
+    /// numbered from 1, and doesn't repeat the title
+    #[test]
+    fn title_page_is_its_own_section() {
+        let (_, document) = title_page("= T\nJane Smith\n\nbody\n", false);
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let sections: Vec<_> = doc
+            .descendants()
+            .filter(|n| n.tag_name().name() == "sectPr")
+            .collect();
+        assert_eq!(sections.len(), 2, "{document}");
+        let has =
+            |n: roxmltree::Node, tag: &str| n.descendants().any(|c| c.tag_name().name() == tag);
+        assert!(!has(sections[0], "headerReference"));
+        assert!(has(sections[0], "pgMar"));
+        assert!(has(sections[1], "headerReference"));
+        assert_eq!(
+            inner_attr(sections[1], "pgNumType", "start").as_deref(),
+            Some("1")
+        );
+        assert_eq!(document.matches(">T<").count(), 1);
+    }
+
+    /// Footnotes and links in the title work on the title page
+    #[test]
+    fn title_page_titles_keep_their_footnotes_and_links() {
+        let mut options = DocxOptions::default();
+        options.title_page = true;
+        let [footnotes, rels] = rendered_docx_parts_with(
+            "= http://x.com[T] footnote:[n]\n\nbody\n",
+            &options,
+            ["word/footnotes.xml", "word/_rels/document.xml.rels"],
+        );
+        assert!(footnotes.contains(">n<"), "{footnotes}");
+        assert!(rels.contains("http://x.com"), "{rels}");
     }
 
     /// The running header's text, with `#` where the page number goes

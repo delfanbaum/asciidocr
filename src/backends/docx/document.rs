@@ -40,9 +40,9 @@ pub const ADMONITION_INDENT: i32 = 720;
 const TEXT_HEIGHT: usize = 12480;
 
 /// The width of the text on the page: US Letter less an inch on each side
-const TEXT_WIDTH: usize = (DXA_INCH as usize * 13) / 2;
+pub(super) const TEXT_WIDTH: usize = (DXA_INCH as usize * 13) / 2;
 
-fn inches(i: f32) -> u32 {
+pub(super) fn inches(i: f32) -> u32 {
     (DXA_INCH as f32 * i) as u32
 }
 
@@ -62,20 +62,25 @@ pub fn asciidocr_default_docx(author: Option<&str>) -> Docx {
         .add_style(DocumentStyles::footnote_text())
         .add_style(DocumentStyles::footnote_reference())
         .add_style(DocumentStyles::hyperlink())
+        .add_style(DocumentStyles::contact())
+        .add_style(DocumentStyles::byline())
         // Right-justify the page number rather than placing it in a right-aligned text frame:
         // Word honors the frame, but LibreOffice ignores its alignment and puts the number on
         // the left.
         .header(Header::new().add_paragraph(page_number.add_page_num(PageNum::new())))
         .page_size(inches(8.5), inches(11.0))
-        .page_margin(
-            PageMargin::new()
-                .top(DXA_INCH)
-                .left(DXA_INCH)
-                .right(DXA_INCH)
-                .bottom(DXA_INCH)
-                .header(720)
-                .footer(720),
-        )
+        .page_margin(page_margins())
+}
+
+/// One-inch margins
+pub(super) fn page_margins() -> PageMargin {
+    PageMargin::new()
+        .top(DXA_INCH)
+        .left(DXA_INCH)
+        .right(DXA_INCH)
+        .bottom(DXA_INCH)
+        .header(720)
+        .footer(720)
 }
 
 /// Why a graph couldn't be written as DOCX

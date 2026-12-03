@@ -368,6 +368,10 @@ be offered later as an option (see "Beyond 0.6").
 | Body | 12 pt Times New Roman, double-spaced, ragged right, 0.5 in first-line
 indent
 | Title | At the top of the text, bold, left-aligned
+| Title page (`--title-page`) | A page of its own without the running header:
+contact details top left, the exact word count top right (`--round-word-count`
+rounds it to the nearest hundred), the title in bold and centered about a third
+of the way down, then "by" and the authors. The text follows, numbered from 1
 | Running header | The author's last name (the full name if there is no
 separate last name) before the page number, e.g. "Smith 1". Flags to change
 this can come later
@@ -426,7 +430,7 @@ document
   advisory (a parser differential when reading archives). `docx-rs` only writes
   archives, so the risk is low, but the alert stays open until then. It waits on
   `docx-rs`, so it can ship in any point release once they update
-* [ ] CLI flag to put the 0.3 header on the manuscript title page (author, contact details,
+* [x] CLI flag to put the 0.3 header on the manuscript title page (author, contact details,
   word count: what a publisher or literary journal expects)
 
 === Document types (M)

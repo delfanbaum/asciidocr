@@ -383,13 +383,23 @@ pub fn rendered_docx_part(adoc: &str, part: &str) -> String {
 /// document and its relationships do
 #[cfg(feature = "docx")]
 pub fn rendered_docx_parts<const N: usize>(adoc: &str, parts: [&str; N]) -> [String; N] {
+    rendered_docx_parts_with(adoc, &Default::default(), parts)
+}
+
+/// Like [`rendered_docx_parts`], with options for the DOCX file
+#[cfg(feature = "docx")]
+pub fn rendered_docx_parts_with<const N: usize>(
+    adoc: &str,
+    options: &asciidocr::backends::docx::DocxOptions,
+    parts: [&str; N],
+) -> [String; N] {
     use std::io::Read;
 
     let parsed_asg = Parser::new_no_target_resolution(PathBuf::from("tests/data/docx/inline.adoc"))
         .parse(Scanner::new(adoc))
         .expect("Failed to parse document");
     let temp_docx = NamedTempFile::new().unwrap();
-    asciidocr::backends::docx::render_docx(&parsed_asg, temp_docx.path())
+    asciidocr::backends::docx::render_docx_with(&parsed_asg, temp_docx.path(), options)
         .expect("Failed to render docx");
     let mut archive = zip::ZipArchive::new(fs::File::open(temp_docx.path()).unwrap())
         .expect("Rendered docx is not a valid zip archive");

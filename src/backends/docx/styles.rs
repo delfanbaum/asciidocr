@@ -229,6 +229,24 @@ impl DocumentStyles {
             .underline("single")
     }
 
+    /// A line of the contact details on a title page
+    pub fn contact() -> Style {
+        Style::new("Contact", StyleType::Paragraph)
+            .name("Contact")
+            .based_on("Normal")
+            .line_spacing(LineSpacing::new().line(240))
+            .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None)
+    }
+
+    /// The authors, under the title on a title page
+    pub fn byline() -> Style {
+        Style::new("Byline", StyleType::Paragraph)
+            .name("Byline")
+            .based_on("Normal")
+            .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None)
+            .align(AlignmentType::Center)
+    }
+
     // convenience functions for common styles
     pub fn normal() -> Style {
         Self::Normal.generate()

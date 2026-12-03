@@ -84,6 +84,12 @@ Options:
   -x, --allow-unresolved-targets
           Allow missing resources: by default, a missing include fails the conversion (a missing image only logs a warning, except with the docx backend, which needs the file). With this option, a missing include is skipped with a warning, and other targets aren't checked. (The docx backend doesn't support it.)
 
+      --title-page
+          Give a docx manuscript a title page, with contact details (the author, and the `address`, `address2`, `address3` and `phone` attributes), the word count, the title and the byline
+
+      --round-word-count
+          Round the title page's word count to the nearest hundred
+
   -h, --help
           Print help (see a summary with '-h')
 

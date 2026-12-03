@@ -82,6 +82,7 @@ stylesheet. Known gaps:
   puts the first author's name in the running header); HTMLBook output has no
   title heading, so a footnote in the document title is left out, with a warning
 * `:authors:` (several authors in one attribute entry); use an author line
+* Attribute values that go on to further lines (ending `\` or `+ \`)
 * https://docs.asciidoctor.org/asciidoc/latest/document/doctype/[Document types]
 * https://docs.asciidoctor.org/asciidoc/latest/sections/section-ref/[Section
   Attributes and styles]
