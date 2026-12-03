@@ -1,5 +1,6 @@
 //! Writes leaf blocks, poems among them
 
+use crate::graph::substitutions::decode_references;
 use docx_rs::{Docx, Paragraph, Run, RunChild, Text};
 
 use crate::errors::DocxRenderError;
@@ -101,7 +102,7 @@ impl DocxWriter {
                 .as_ref()
                 .and_then(|metadata| metadata.attributes.get(name))
                 .filter(|value| !value.is_empty())
-                .cloned()
+                .map(|value| decode_references(value))
         };
         let author = attribute("attribution");
         let mut citation = attribute("citation");

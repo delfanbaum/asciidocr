@@ -327,3 +327,32 @@ fn examples_are_indented_on_the_left() {
     assert!(style.contains(&"ind left=720".to_string()), "{style:?}");
     assert!(style.contains(&"ind firstLine=0".to_string()), "{style:?}");
 }
+
+/// Replacements and character references are written as the characters they stand for,
+/// wherever they are in the text
+#[rstest]
+#[case::dash("a dash--like so\n", "a dash—like so")]
+#[case::ellipsis("wait... what\n", "wait…\u{200b} what")]
+#[case::apostrophe_in_bold("*it's* here\n", "it’s here")]
+#[case::typed("&#8212; and &#x2014; and a&amp;b\n", "— and — and a&b")]
+#[case::escaped_once("&amp;#8212;\n", "&#8212;")]
+#[case::inline_code("`a--b`\n", "a—b")]
+#[case::heading("== A--B\n", "A—B")]
+#[case::quote_attribution("[quote, A&#8217;s Son]\nq\n", "q\n— A’s Son")]
+#[case::poem_author("[verse, A&#8217;s Son]\nv\n", "(A’s Son)\nv")]
+fn references_are_written_as_characters(#[case] adoc: &str, #[case] expected: &str) {
+    let texts: Vec<String> = paragraph_texts(adoc)
+        .into_iter()
+        .filter(|text| !text.is_empty())
+        .collect();
+    assert_eq!(texts.join("\n"), expected);
+}
+
+/// Code shows what was written
+#[test]
+fn code_keeps_references_as_written() {
+    assert_eq!(
+        paragraph_texts("----\na--b &#8212;\n----\n")[0],
+        "a--b &#8212;"
+    );
+}

@@ -1,5 +1,6 @@
 //! The page: its size, margins and running header
 
+use crate::graph::substitutions::decode_references;
 use docx_rs::{AlignmentType, Docx, Header, PageMargin, PageNum, Paragraph, Run};
 
 use super::styles::DocumentStyles;
@@ -24,7 +25,8 @@ pub(super) const NARROWEST: usize = DXA_INCH as usize;
 pub(super) fn asciidocr_default_docx(author: Option<&str>) -> Docx {
     let mut page_number = Paragraph::new().align(AlignmentType::Right);
     if let Some(author) = author {
-        page_number = page_number.add_run(Run::new().add_text(format!("{author} ")));
+        page_number =
+            page_number.add_run(Run::new().add_text(format!("{} ", decode_references(author))));
     }
     Docx::new()
         .add_style(DocumentStyles::normal())

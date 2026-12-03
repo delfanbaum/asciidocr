@@ -1,6 +1,7 @@
 //! The title page that can go ahead of a manuscript: contact details at the top left, the word
 //! count at the top right, and the title and byline about a third of the way down
 
+use crate::graph::substitutions::decode_references;
 use docx_rs::{
     AlignmentType, LineSpacing, PageSize, Paragraph, Run, SectionProperty, Tab, TabValueType,
 };
@@ -53,7 +54,7 @@ pub(super) fn title_page(
 
     let mut page = vec![];
     for (i, line) in contact.iter().enumerate() {
-        let mut run = Run::new().add_text(*line);
+        let mut run = Run::new().add_text(decode_references(line));
         let mut para = Paragraph::new().style("Contact");
         if i == 0 {
             para = para.add_tab(Tab::new().val(TabValueType::Right).pos(TEXT_WIDTH));
@@ -76,7 +77,7 @@ pub(super) fn title_page(
         page.push(
             Paragraph::new()
                 .style("Byline")
-                .add_run(Run::new().add_text(byline)),
+                .add_run(Run::new().add_text(decode_references(&byline))),
         );
     }
     // (docx-rs doesn't find the links in its own sections, so this one is made by hand)

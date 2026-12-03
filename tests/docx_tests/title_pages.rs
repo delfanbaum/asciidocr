@@ -130,3 +130,9 @@ fn headings_stay_with_the_next_paragraph() {
         [("One".to_string(), true), ("text".to_string(), false)]
     );
 }
+
+#[test]
+fn title_pages_write_references_as_characters() {
+    let adoc = "= T\nJane Writer\n:address: 1 O&#8217;Hare Way\n\nword\n";
+    assert_eq!(title_page(adoc, false).0[1], "1 O’Hare Way");
+}

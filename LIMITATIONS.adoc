@@ -165,6 +165,9 @@ The DOCX backend is experimental.
 * A table's header row is not repeated when the table runs onto another page
 * A table or sidebar inside an admonition is not indented with it
 * Inline images are left out
+* Only a few named character references (`&copy;`, `&mdash;`, `&lsquo;`, etc.) are
+  written as characters; others you type (`&eacute;`) appear as written. Numbered
+  ones (`&#233;`) all work
 * Images have to be BMP, GIF, JPEG, PNG or TIFF files (not SVG)
 * A link in a footnote is its text only, not clickable (the address is lost if
   the link has text of its own), until `docx-rs` can write links there

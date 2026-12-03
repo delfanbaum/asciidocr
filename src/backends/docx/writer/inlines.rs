@@ -2,6 +2,7 @@
 
 use super::verse::is_verbatim;
 use crate::graph::inlines::without_footnotes;
+use crate::graph::substitutions::decode_references;
 use docx_rs::{
     BreakType, Footnote, Hyperlink, HyperlinkData, HyperlinkType, Paragraph, Run, RunChild,
     VertAlignType,
@@ -204,7 +205,13 @@ impl DocxWriter {
     ) -> Vec<Piece> {
         match inline {
             Inline::InlineLiteral(lit) => {
-                let mut literal_text = lit.value_or_refd_char();
+                // (code shows what was written; other text has the characters that its
+                // references stand for, of which the parser makes many)
+                let mut literal_text = if self.text.verbatim {
+                    lit.value_or_refd_char()
+                } else {
+                    decode_references(&lit.value())
+                };
                 if self.text.after_line_break {
                     // (in verbatim text, the spaces that start a line are kept)
                     literal_text = if self.text.verbatim {

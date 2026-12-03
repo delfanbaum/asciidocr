@@ -8,6 +8,7 @@ mod inlines;
 mod lists;
 mod verse;
 
+use crate::graph::substitutions::decode_references;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -263,7 +264,7 @@ impl DocxWriter {
                 .filter(|credit| !credit.is_empty())
                 .collect();
             if !credits.is_empty() {
-                let attribution = format!("— {}", credits.join(", "));
+                let attribution = format!("— {}", decode_references(&credits.join(", ")));
                 let para = Paragraph::new().add_run(Run::new().add_text(attribution));
                 writer.add_paragraph(docx, para);
             }
