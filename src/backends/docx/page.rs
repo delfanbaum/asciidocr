@@ -19,10 +19,6 @@ pub(super) const TEXT_WIDTH: usize = (DXA_INCH as usize * 13) / 2;
 /// The narrowest a table, box or image gets, however far it is indented
 pub(super) const NARROWEST: usize = DXA_INCH as usize;
 
-pub(super) fn inches(i: f32) -> u32 {
-    (DXA_INCH as f32 * i) as u32
-}
-
 /// An empty document with our page setup and base styles. The running header names the author,
 /// if there is one, ahead of the page number.
 pub(super) fn asciidocr_default_docx(author: Option<&str>) -> Docx {
@@ -43,9 +39,13 @@ pub(super) fn asciidocr_default_docx(author: Option<&str>) -> Docx {
         // Word honors the frame, but LibreOffice ignores its alignment and puts the number on
         // the left.
         .header(Header::new().add_paragraph(page_number.add_page_num(PageNum::new())))
-        .page_size(inches(8.5), inches(11.0))
+        .page_size(PAGE_WIDTH, PAGE_HEIGHT)
         .page_margin(page_margins())
 }
+
+/// US Letter
+pub(super) const PAGE_WIDTH: u32 = DXA_INCH as u32 * 17 / 2;
+pub(super) const PAGE_HEIGHT: u32 = DXA_INCH as u32 * 11;
 
 /// One-inch margins
 pub(super) fn page_margins() -> PageMargin {

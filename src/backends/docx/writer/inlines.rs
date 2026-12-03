@@ -1,6 +1,7 @@
 //! Writes text: runs, links and footnotes
 
 use super::verse::is_verbatim;
+use crate::graph::inlines::without_footnotes;
 use docx_rs::{
     BreakType, Footnote, Hyperlink, HyperlinkData, HyperlinkType, Paragraph, Run, RunChild,
     VertAlignType,
@@ -8,7 +9,6 @@ use docx_rs::{
 use once_cell::sync::Lazy;
 use regex::Regex;
 
-use crate::backends::html::without_footnotes;
 use crate::graph::{
     blocks::LeafBlock,
     inlines::{Inline, InlineRef, InlineRefVariant, InlineSpanVariant},

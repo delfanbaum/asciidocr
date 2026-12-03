@@ -7,7 +7,7 @@ use docx_rs::{
 
 use crate::graph::{asg::Asg, header::Header};
 
-use super::page::{TEXT_WIDTH, inches, page_margins};
+use super::page::{PAGE_HEIGHT, PAGE_WIDTH, TEXT_WIDTH, page_margins};
 use super::writer::DocxWriter;
 
 /// The attributes that add lines of contact details, in the order the lines are written
@@ -81,7 +81,7 @@ pub(super) fn title_page(
     }
     // (docx-rs doesn't find the links in its own sections, so this one is made by hand)
     let section = SectionProperty::new()
-        .page_size(PageSize::new().size(inches(8.5), inches(11.0)))
+        .page_size(PageSize::new().size(PAGE_WIDTH, PAGE_HEIGHT))
         .page_margin(page_margins());
     if let Some(last) = page.pop() {
         page.push(last.section_property(section));

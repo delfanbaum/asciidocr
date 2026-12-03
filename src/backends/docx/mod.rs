@@ -1,7 +1,7 @@
 //! This module contains document and style-building code for the docx output
 mod numbering;
 mod page;
-mod schema;
+mod postprocess;
 mod styles;
 mod title_page;
 mod writer;
@@ -27,64 +27,6 @@ pub struct DocxOptions {
     pub title_page: bool,
     /// Round the title page's word count to the nearest hundred
     pub round_word_count: bool,
-}
-
-/// docx-rs hardcodes `useFELayout` and `balanceSingleByteDoubleByteWidth` into `settings.xml`.
-/// Word and LibreOffice treat those as East Asian layout modes and add extra space at the
-/// boundaries of bold/italic runs, which shows up as doubled spaces around emphasis. docx-rs
-/// offers no way to turn them off, so we remove them from the generated settings part.
-fn strip_east_asian_layout_flags(settings: Vec<u8>) -> Vec<u8> {
-    String::from_utf8_lossy(&settings)
-        .replace("<w:useFELayout />", "")
-        .replace("<w:balanceSingleByteDoubleByteWidth />", "")
-        .into_bytes()
-}
-
-/// docx-rs always writes its own empty `Normal` style ahead of the styles we add, so
-/// `styles.xml` ends up with two definitions. Word uses the first one (and so ignores our font,
-/// size, spacing and indent) while LibreOffice uses the last; we drop the empty one.
-fn strip_default_normal_style(styles: Vec<u8>) -> Vec<u8> {
-    const EMPTY_NORMAL: &str = r#"<w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal" /><w:rPr /><w:pPr><w:rPr /></w:pPr><w:qFormat /></w:style>"#;
-    String::from_utf8_lossy(&styles)
-        .replacen(EMPTY_NORMAL, "", 1)
-        .into_bytes()
-}
-
-/// docx-rs writes neither a note's number at the start of the note nor the two notes that draw
-/// the lines above footnotes, so we put them into the generated footnotes part
-fn finish_footnotes(footnotes: Vec<u8>) -> Vec<u8> {
-    let number = format!(
-        r#"<w:t xml:space="preserve">{}</w:t>"#,
-        writer::FOOTNOTE_NUMBER
-    );
-    let separator = |kind: &str, id: i8| {
-        format!(
-            r#"<w:footnote w:type="{kind}" w:id="{id}"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto" /></w:pPr><w:r><w:{kind} /></w:r></w:p></w:footnote>"#
-        )
-    };
-    let footnotes = String::from_utf8_lossy(&footnotes).replace(&number, "<w:footnoteRef />");
-    // a document with no footnotes has an empty part, which needs nothing
-    match footnotes.find("<w:footnote ") {
-        Some(first) => {
-            let (before, notes) = footnotes.split_at(first);
-            let separators = separator("separator", -1) + &separator("continuationSeparator", 0);
-            format!("{before}{separators}{notes}").into_bytes()
-        }
-        None => footnotes.into_bytes(),
-    }
-}
-
-/// docx-rs lists links' relationships in a random order, so we sort the relationships, to write
-/// the same file for the same document
-fn sort_relationships(rels: Vec<u8>) -> Vec<u8> {
-    const START: &str = "<Relationship ";
-    let rels = String::from_utf8_lossy(&rels);
-    let (Some(first), Some(end)) = (rels.find(START), rels.rfind("</Relationships>")) else {
-        return rels.into_owned().into_bytes();
-    };
-    let mut each: Vec<&str> = rels[first..end].split_inclusive("/>").collect();
-    each.sort_unstable();
-    format!("{}{}{}", &rels[..first], each.concat(), &rels[end..]).into_bytes()
 }
 
 /// The name the running header gives: the first author's last name, or their full name if no
@@ -167,22 +109,7 @@ pub fn render_docx_to_bytes(
     }
     writer.finish(&mut docx);
     let mut xml_docx = docx.build();
-    xml_docx.settings = strip_east_asian_layout_flags(xml_docx.settings);
-    xml_docx.styles = strip_default_normal_style(xml_docx.styles);
-    xml_docx.footnotes = finish_footnotes(xml_docx.footnotes);
-    xml_docx.document_rels = sort_relationships(xml_docx.document_rels);
-    // (last, as the changes above look for docx-rs's own output)
-    for part in [
-        &mut xml_docx.document,
-        &mut xml_docx.styles,
-        &mut xml_docx.numberings,
-        &mut xml_docx.footnotes,
-    ]
-    .into_iter()
-    .chain(&mut xml_docx.headers)
-    {
-        *part = schema::order_elements(std::mem::take(part));
-    }
+    postprocess::fix_up(&mut xml_docx);
     let mut file = Cursor::new(Vec::new());
     xml_docx
         .pack(&mut file)

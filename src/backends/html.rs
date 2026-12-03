@@ -1,5 +1,6 @@
 //! What the HTML backends share: rendering their templates, escaping and section IDs
 
+use crate::graph::inlines::{first_footnote, without_footnotes};
 use jiff::ZonedDateTime;
 use log::warn;
 use minijinja::{AutoEscape, Environment, Value, context, value::Serde};
@@ -10,7 +11,6 @@ use std::collections::HashMap;
 use crate::errors::ConversionError;
 use crate::graph::asg::Asg;
 use crate::graph::blocks::Block;
-use crate::graph::inlines::{Inline, InlineSpanVariant};
 
 /// Escapes the characters that would otherwise be read as markup when placed in HTML text.
 /// Quotation marks are left alone, as in Asciidoctor's output. Like Asciidoctor, an ampersand that
@@ -105,37 +105,6 @@ fn location_key_of(block: &Value) -> Option<String> {
         .map(|files| files.map(|file| file.to_string()).collect())
         .unwrap_or_default();
     Some(location_key(line, col, &files))
-}
-
-/// The inlines without any footnotes, however deeply they're nested
-pub(super) fn without_footnotes(inlines: &[Inline]) -> Vec<Inline> {
-    inlines
-        .iter()
-        .filter(|inline| !is_footnote(inline))
-        .cloned()
-        .map(|mut inline| {
-            match &mut inline {
-                Inline::InlineSpan(span) => span.inlines = without_footnotes(&span.inlines),
-                Inline::InlineRef(iref) => iref.inlines = without_footnotes(&iref.inlines),
-                _ => {}
-            }
-            inline
-        })
-        .collect()
-}
-
-fn is_footnote(inline: &Inline) -> bool {
-    matches!(inline, Inline::InlineSpan(span) if span.variant == InlineSpanVariant::Footnote)
-}
-
-/// The first footnote among the inlines, however deeply it's nested
-fn first_footnote(inlines: &[Inline]) -> Option<&Inline> {
-    inlines.iter().find_map(|inline| match inline {
-        _ if is_footnote(inline) => Some(inline),
-        Inline::InlineSpan(span) => first_footnote(&span.inlines),
-        Inline::InlineRef(iref) => first_footnote(&iref.inlines),
-        _ => None,
-    })
 }
 
 /// What is left of some HTML without its tags, for places that can only hold text
