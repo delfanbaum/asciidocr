@@ -326,6 +326,26 @@ pub fn render_asciidoctor_embedded_from_str(adoc: &str) -> String {
     .expect("Unable to render HTML from document")
 }
 
+/// Renders Asciidoc source to a full HTMLBook page
+pub fn render_htmlbook_from_str(adoc: &str) -> String {
+    render_htmlbook(
+        &Parser::new_no_target_resolution(env::current_dir().unwrap())
+            .parse(Scanner::new(adoc))
+            .expect("Unable to parse input"),
+    )
+    .expect("Unable to render HTML from document")
+}
+
+/// Renders Asciidoc source to a full Asciidoctor-styled page
+pub fn render_asciidoctor_from_str(adoc: &str) -> String {
+    render_asciidoctor_html(
+        &Parser::new_no_target_resolution(env::current_dir().unwrap())
+            .parse(Scanner::new(adoc))
+            .expect("Unable to parse input"),
+    )
+    .expect("Unable to render HTML from document")
+}
+
 /// Given a pattern "parent/filename" inside tests/data, assert that the filename.adoc produces the
 /// embedded Asciidoctor-styled html (i.e., the document contents only, like `asciidoctor -s`)
 /// found in filename.html, compared as it renders (see [`html::assert_html_eq`]).

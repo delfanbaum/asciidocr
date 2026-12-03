@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use crate::errors::ConversionError;
 use crate::graph::asg::Asg;
 use crate::graph::blocks::Block;
+use crate::graph::inlines::{Inline, InlineSpanVariant};
 
 /// Escapes the characters that would otherwise be read as markup when placed in HTML text.
 /// Quotation marks are left alone, as in Asciidoctor's output. Like Asciidoctor, an ampersand that
@@ -106,6 +107,33 @@ fn location_key_of(block: &Value) -> Option<String> {
     Some(location_key(line, col, &files))
 }
 
+/// The inlines without any footnotes, however deeply they're nested
+fn without_footnotes(inlines: &[Inline]) -> Vec<Inline> {
+    inlines
+        .iter()
+        .filter(|inline| !is_footnote(inline))
+        .cloned()
+        .map(|mut inline| {
+            match &mut inline {
+                Inline::InlineSpan(span) => span.inlines = without_footnotes(&span.inlines),
+                Inline::InlineRef(iref) => iref.inlines = without_footnotes(&iref.inlines),
+                _ => {}
+            }
+            inline
+        })
+        .collect()
+}
+
+fn is_footnote(inline: &Inline) -> bool {
+    matches!(inline, Inline::InlineSpan(span) if span.variant == InlineSpanVariant::Footnote)
+}
+
+/// What is left of some HTML without its tags, for places that can only hold text
+fn strip_tags(html: &str) -> String {
+    static TAG: Lazy<Regex> = Lazy::new(|| Regex::new(r"<[^>]*>").unwrap());
+    TAG.replace_all(html, "").trim().to_string()
+}
+
 /// Renders the template named `base_template` after loading all of `templates` into a fresh
 /// environment; each backend gets its own environment, so template names can repeat across them.
 /// `add_helpers` registers the functions only that backend's templates use.
@@ -137,6 +165,7 @@ pub(super) fn render(
     // attribute values themselves
     env.add_filter("escape_text", |text: String| escape_text(&text));
     env.add_filter("escape_attr", |text: String| escape_attr(&text));
+    env.add_filter("strip_tags", |html: String| strip_tags(&html));
     // what the backend's own templates need
     add_helpers(&mut env);
     for &(name, template) in templates {
@@ -156,7 +185,22 @@ pub(super) fn render(
         .header
         .as_ref()
         .and_then(|header| header.revision.clone());
-    Ok(tmpl.render(context!(graph => Serde(graph), revision => Serde(revision), ..build_ctx))?)
+    // the page's `<title>` can only hold text, so it takes the title without its footnotes (and
+    // rendering them there would register them a second time)
+    let title = graph.header.as_ref().map(|header| header.title.as_slice());
+    let page_title = without_footnotes(title.unwrap_or_default());
+    let title_footnote_line = title
+        .unwrap_or_default()
+        .iter()
+        .find(|inline| is_footnote(inline))
+        .and_then(|inline| inline.locations().first().map(|location| location.line));
+    Ok(tmpl.render(context!(
+        graph => Serde(graph),
+        revision => Serde(revision),
+        page_title => Serde(page_title),
+        title_footnote_line => title_footnote_line,
+        ..build_ctx
+    ))?)
 }
 
 #[cfg(test)]

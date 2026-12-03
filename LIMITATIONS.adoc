@@ -79,7 +79,8 @@ stylesheet. Known gaps:
   don't want to have to wrap everything in `[verse]`) 
 * The document header in the HTMLBook and DOCX backends (authors, revision and
   metadata are parsed, and the Asciidoctor-style backend renders them; DOCX only
-  puts the first author's name in the running header)
+  puts the first author's name in the running header); HTMLBook output has no
+  title heading, so a footnote in the document title is left out, with a warning
 * `:authors:` (several authors in one attribute entry); use an author line
 * https://docs.asciidoctor.org/asciidoc/latest/document/doctype/[Document types]
 * https://docs.asciidoctor.org/asciidoc/latest/sections/section-ref/[Section

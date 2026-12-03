@@ -3,6 +3,7 @@ pub mod common;
 use common::{
     assert_rendered_asciidoctor_embedded_matches_expected,
     assert_rendered_asciidoctor_html_matches_expected, render_asciidoctor_embedded_from_str,
+    render_asciidoctor_from_str,
 };
 use rstest::rstest;
 
@@ -137,4 +138,15 @@ fn test_inline_passthrough_is_not_escaped() {
 fn test_text_after_bare_url(#[case] adoc: &str, #[case] expected: &str) {
     let html = render_asciidoctor_embedded_from_str(adoc);
     assert!(html.contains(expected), "{html}");
+}
+
+/// The page's `<title>` is plain text, and a footnote in the title is only registered once
+#[test]
+fn test_footnote_in_the_document_title() {
+    let html =
+        render_asciidoctor_from_str("= My *Title* footnote:[A note.]\n\nbody.footnote:[Two.]\n");
+    assert!(html.contains("<title>My Title</title>"), "{html}");
+    assert!(html.contains(r##"href="#_footnotedef_1""##), "{html}");
+    assert_eq!(html.matches("A note.").count(), 1, "{html}");
+    assert!(!html.contains("_footnotedef_3"), "{html}");
 }

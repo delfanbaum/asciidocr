@@ -1,7 +1,7 @@
 use common::{
     assert_rendered_htmlbook_embedded_matches_expected, assert_rendered_htmlbook_matches_expected,
     html::{assert_html_eq, select},
-    render_htmlbook_embedded_from_str,
+    render_htmlbook_embedded_from_str, render_htmlbook_from_str,
 };
 use rstest::rstest;
 
@@ -420,4 +420,11 @@ fn open_block_style_is_a_class() {
 fn test_empty_table(#[case] adoc: &str) {
     let html = render_htmlbook_embedded_from_str(adoc);
     assert_html_eq(&select(&html, "table"), "<table></table>");
+}
+
+/// The page's `<title>` is plain text
+#[test]
+fn test_markup_in_the_page_title() {
+    let html = render_htmlbook_from_str("= My *Title* footnote:[A note.]\n\nbody\n");
+    assert!(html.contains("<title>My Title</title>"), "{html}");
 }

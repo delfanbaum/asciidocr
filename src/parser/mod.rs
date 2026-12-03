@@ -281,10 +281,9 @@ impl Parser {
             return Ok(());
         }
         // if we are not starting with a document-heading acceptable token, get out
-        if self.document_header.is_some()
-            && !token.can_be_in_document_header()
-            && !self.is_comment(&token)
-        {
+        let fits_header = token.can_be_in_document_header()
+            || (self.header_line == HeaderLine::Title && token.can_be_in_document_title());
+        if self.document_header.is_some() && !fits_header && !self.is_comment(&token) {
             self.check_and_move_header(asg)?;
         }
         self.open_or_close_verse_paragraph(&token, asg)?;

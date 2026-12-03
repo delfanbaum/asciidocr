@@ -807,6 +807,7 @@ mod docx_tests {
 
     #[rstest]
     #[case::paragraph("a.footnote:[One.] b.footnote:[Two _more_.]\n", &["^ One.", "^ Two more."])]
+    #[case::title("= T footnote:[In the title.]\n\na\n", &["^ In the title."])]
     #[case::heading("== H footnote:[In a heading.]\n\na\n", &["^ In a heading."])]
     #[case::table("|===\n|a footnote:[In a table.]\n|===\n", &["^ In a table."])]
     #[case::sidebar("****\na footnote:[In a box.]\n****\n", &["^ In a box."])]

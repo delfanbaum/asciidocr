@@ -285,3 +285,20 @@ fn test_recursive_include_warns() {
         "{warnings:?}"
     );
 }
+
+/// HTMLBook output has no title heading, so a footnote in the title has nowhere to go
+#[test]
+fn test_htmlbook_title_footnote_warns() {
+    let mut logger = logger();
+    common::render_htmlbook_from_str("= T footnote:[A note.]\n\nbody\n");
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        warnings.push(record.args().to_owned());
+    }
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("Line 1") && w.contains("footnote in the document title")),
+        "{warnings:?}"
+    );
+}

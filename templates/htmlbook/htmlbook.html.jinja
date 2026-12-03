@@ -8,9 +8,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>
     {%- if graph.header -%}
-    {%- for inline in graph.header.title -%}
+    {%- set title -%}
+    {%- for inline in page_title -%}
     {{- render_inline(inline) -}}
     {%- endfor -%}
+    {%- endset -%}
+    {{- title | strip_tags -}}
+    {%- endif -%}
+    {%- if title_footnote_line -%}
+    {{- warn("Line " ~ title_footnote_line ~ ": HTMLBook output has no title heading, so the footnote in the document title is left out") -}}
     {%- endif -%}
     </title>
 </head>

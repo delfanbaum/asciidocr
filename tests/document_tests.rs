@@ -230,3 +230,42 @@ fn test_word_count(#[case] adoc: &str, #[case] expected: usize) {
         .expect("Unable to parse");
     assert_eq!(graph.word_count(), expected);
 }
+
+/// Markup in the document title stays in the title, and the author line under it is still read
+#[rstest]
+#[case::footnote("T footnote:[A note.]")]
+#[case::footnote_then_text("T footnote:[A note.] and more")]
+#[case::footnote_first("footnote:[A note.] T")]
+#[case::link_macro("T link:a.html[a link]")]
+#[case::url("T http://example.com[a link]")]
+#[case::bare_url("T at http://example.com")]
+#[case::cross_reference("T <<somewhere,there>>")]
+#[case::image("T image:a.png[alt]")]
+#[case::passthrough("T pass:[<b>p</b>]")]
+#[case::code("T `code`")]
+#[case::unconstrained_code("T``co``de")]
+#[case::superscript("T^up^")]
+#[case::subscript("T~down~")]
+#[case::curly_quotes("\"`T`\" and '`U`'")]
+fn test_markup_in_the_title(#[case] title: &str) {
+    let adoc = format!("= {title}\nJane Smith\n\nbody\n");
+    let graph = Parser::new_no_target_resolution(PathBuf::from("a.adoc"))
+        .parse(Scanner::new(&adoc))
+        .expect("Unable to parse");
+    let header = graph.header.as_ref().expect("No header");
+    let authors = header.authors.as_ref().expect("No authors");
+    assert_eq!(authors[0].fullname, "Jane Smith");
+    assert_eq!(common::top_level_block_names(&adoc), ["paragraph"]);
+    assert_eq!(graph.blocks[0].inlines().len(), 1);
+}
+
+/// After the title, markup on a line of its own still ends the header, as the first of the body
+#[test]
+fn test_markup_after_the_header_lines_is_body_text() {
+    let adoc = "= T\nJane Smith\nv1\nlink:a.html[a link]\n";
+    let graph = Parser::new_no_target_resolution(PathBuf::from("a.adoc"))
+        .parse(Scanner::new(adoc))
+        .expect("Unable to parse");
+    assert_eq!(graph.header.as_ref().expect("No header").title.len(), 1);
+    assert_eq!(common::top_level_block_names(adoc), ["paragraph"]);
+}

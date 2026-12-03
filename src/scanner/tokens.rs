@@ -261,6 +261,20 @@ impl Token {
             )
     }
 
+    /// Whether the token can be part of the document title, which takes any inline markup. (The
+    /// lines below the title take less: markup there starts the body.)
+    pub(crate) fn can_be_in_document_title(&self) -> bool {
+        self.is_markup_in_verse()
+            || matches!(
+                self.token_type(),
+                TokenType::PassthroughInlineMacro
+                    | TokenType::OpenDoubleQuote
+                    | TokenType::CloseDoubleQuote
+                    | TokenType::OpenSingleQuote
+                    | TokenType::CloseSingleQuote
+            )
+    }
+
     pub(crate) fn can_be_in_document_header(&self) -> bool {
         matches!(
             self.token_type(),
