@@ -16,6 +16,7 @@ use crate::graph::{
     lists::{DList, DListItem, List, ListItem},
     location::Location,
     metadata::ElementMetadata,
+    sections::SectionKind,
 };
 use crate::scanner::{Token, TokenType};
 
@@ -446,7 +447,7 @@ impl Block {
     }
 
     /// The blocks directly inside this one, to change them
-    fn child_blocks_mut(&mut self) -> Option<&mut Vec<Block>> {
+    pub(super) fn child_blocks_mut(&mut self) -> Option<&mut Vec<Block>> {
         match self {
             Block::Section(block) => Some(&mut block.blocks),
             Block::ParentBlock(block) => Some(&mut block.blocks),
@@ -850,6 +851,12 @@ pub struct Section {
     pub level: usize,
     /// The blocks in the section, subsections included
     pub blocks: Vec<Block>,
+    /// What the section is in its document (not part of the JSON (TCK) output)
+    #[serde(skip)]
+    pub kind: SectionKind,
+    /// the label that goes before the title (see [`Section::caption`])
+    #[serde(skip)]
+    pub(crate) caption: Option<String>,
     location: Vec<Location>,
     /// the ID generated for a section that wasn't given one (see [`crate::graph::ids`]); not part
     /// of the JSON (TCK) output
@@ -875,9 +882,30 @@ impl Section {
             metadata: None,
             level,
             blocks: vec![],
+            kind: SectionKind::default(),
+            caption: None,
             location: vec![first_location],
             generated_id: None,
         }
+    }
+
+    /// The label that goes before the title, such as an appendix's `Appendix A: `, if the
+    /// section has one
+    pub fn caption(&self) -> Option<&str> {
+        self.caption.as_deref()
+    }
+
+    /// The style in the attribute list above the heading (`[appendix]`), if there is one
+    pub(crate) fn style(&self) -> Option<&str> {
+        let style = self.metadata.as_ref()?.attributes.get("positional_1")?;
+        // the style ends where a shorthand ID, role or option starts
+        let style = style.split(['#', '.', '%']).next().unwrap_or_default();
+        Some(style.trim()).filter(|style| !style.is_empty())
+    }
+
+    /// The line of the heading
+    pub(crate) fn line(&self) -> usize {
+        self.location.first().map_or(0, |location| location.line)
     }
 
     /// The heading's text

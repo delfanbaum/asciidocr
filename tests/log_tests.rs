@@ -337,3 +337,22 @@ fn test_late_book_doctype_still_reports_parts() {
         "{warnings:?}"
     );
 }
+
+/// Like Asciidoctor, a part with no chapter (or other section) in it is reported
+#[test]
+fn test_empty_part_warns() {
+    let mut logger = logger();
+    common::parsed_asg("= Book\n:doctype: book\n\n= One\n\ntext\n\n= Two\n\n== C\n\n= Three\n");
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        warnings.push(record.args().to_owned());
+    }
+    let parts: Vec<_> = warnings.iter().filter(|w| w.contains("A part")).collect();
+    assert_eq!(
+        parts,
+        [
+            "Line 4: A part must have at least one section",
+            "Line 12: A part must have at least one section"
+        ]
+    );
+}

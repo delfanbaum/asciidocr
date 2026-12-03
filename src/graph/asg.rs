@@ -12,6 +12,7 @@ use crate::scanner::Scanner;
 use super::blocks::Block;
 use super::ids::IdSettings;
 use super::inlines::Inline;
+use super::sections;
 use super::{NodeTypes, header::Header, location::Location, word_count};
 
 /// The kind of document, as the header's `:doctype:` entry says
@@ -114,7 +115,9 @@ impl Asg {
     pub(crate) fn push_block(&mut self, mut block: Block) -> Result<(), AsgError> {
         block.consolidate_locations();
         self.document_id_hash.extend(block.id_hashes());
-        if block.is_section() {
+        if sections::demote_special_part(&mut block, self.doctype) {
+            self.blocks.push(block);
+        } else if block.is_section() {
             if let Some(possible_section) = self.blocks.last_mut() {
                 // only a (higher-level) section can contain this section; other blocks that take
                 // children (sidebars, examples, tables, etc.) are complete once they get here
@@ -130,6 +133,11 @@ impl Asg {
             self.blocks.push(block)
         }
         Ok(())
+    }
+
+    /// Says what each section is in the document (see [`sections`])
+    pub(crate) fn classify_sections(&mut self, attributes: &HashMap<String, String>) {
+        sections::classify(&mut self.blocks, self.doctype, attributes);
     }
 
     /// Generates IDs for the sections that weren't given one, as the document's attributes

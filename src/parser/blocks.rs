@@ -135,7 +135,7 @@ impl Parser {
     ) -> Result<(), ParserError> {
         let level = self.get_heading_level(&token)?;
         // like Asciidoctor, report it and carry on (only a book may have these, as parts)
-        if level == 0 && self.doctype != Doctype::Book {
+        if level == 0 && asg.doctype != Doctype::Book {
             warn!(
                 "Line {}: Level 0 headings are only allowed at the top of a document",
                 token.line

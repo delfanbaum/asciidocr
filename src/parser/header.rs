@@ -23,7 +23,11 @@ pub(super) enum HeaderLine {
 }
 
 impl Parser {
-    pub(super) fn parse_attribute(&mut self, token: Token, asg: &Asg) -> Result<(), ParserError> {
+    pub(super) fn parse_attribute(
+        &mut self,
+        token: Token,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
         let binding = token.text();
         // `:name: value`, where the value is everything after the name's closing colon
         let entry = binding.strip_prefix(':').unwrap_or(&binding);
@@ -35,7 +39,7 @@ impl Parser {
         let value = value.trim();
         // as in Asciidoctor, only the header can say what kind of document this is
         if matches!(key, "doctype" | "doctype!" | "!doctype") && self.in_header(asg) {
-            self.doctype = self.parse_doctype(if key == "doctype" { value } else { "" });
+            asg.doctype = self.parse_doctype(if key == "doctype" { value } else { "" });
         }
         match key {
             "leveloffset" => self.parse_level_offset(value),

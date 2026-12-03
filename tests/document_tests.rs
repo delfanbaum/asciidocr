@@ -1,7 +1,10 @@
 use std::{fs, path::PathBuf};
 
 use asciidocr::{
-    graph::asg::{Asg, Doctype},
+    graph::{
+        asg::{Asg, Doctype},
+        blocks::Block,
+    },
     parser::Parser,
     scanner::Scanner,
 };
@@ -308,4 +311,100 @@ fn document_type_is_each_documents_own() {
         let graph = parser.parse(Scanner::new(adoc)).expect("Failed to parse");
         assert_eq!(graph.doctype, expected);
     }
+}
+
+/// Each section's kind, level, generated ID and label, in document order, with its subsections
+/// in parentheses
+fn sections(adoc: &str) -> String {
+    fn outline(blocks: &[Block]) -> String {
+        blocks
+            .iter()
+            .filter_map(|block| {
+                let Block::Section(section) = block else {
+                    return None;
+                };
+                let mut text = format!(
+                    "{:?}{} {}",
+                    section.kind,
+                    section.level,
+                    block.section_id().unwrap_or_default()
+                );
+                if let Some(caption) = section.caption() {
+                    text.push_str(&format!(" {caption:?}"));
+                }
+                let inner = outline(&section.blocks);
+                if !inner.is_empty() {
+                    text.push_str(&format!(" ({inner})"));
+                }
+                Some(text)
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+    let graph: Asg = adoc.parse().expect("Failed to parse document");
+    outline(&graph.blocks)
+}
+
+/// Sections are classified as Asciidoctor classifies them
+#[rstest]
+#[case::article("== A\n\n=== B\n", "Section1 _a (Section2 _b)")]
+#[case::parts_and_chapters(
+    "= Book\n:doctype: book\n\n= P\n\n== C\n\n=== S\n\n= Q\n\n== D\n",
+    "Part0 _p (Chapter1 _c (Section2 _s)), Part0 _q (Chapter1 _d)"
+)]
+#[case::chapters_alone(":doctype: book\n\n== C\n\n== D\n", "Chapter1 _c, Chapter1 _d")]
+#[case::special_sections(
+    ":doctype: book\n\n[preface]\n== A\n\n[dedication]\n== B\n\n[glossary]\n== C\n\n[bibliography]\n== D\n\n[index]\n== E\n\n[colophon]\n== F\n\n[acknowledgments]\n== G\n",
+    "Preface1 _a, Dedication1 _b, Glossary1 _c, Bibliography1 _d, Index1 _e, Colophon1 _f, Acknowledgments1 _g"
+)]
+#[case::other_styles(
+    ":doctype: book\n\n[abstract]\n== A\n\n[mystery]\n== B\n\n[discrete]\n== C\n",
+    "Chapter1 _a, Chapter1 _b, Section1 _c"
+)]
+#[case::style_with_shorthand_or_more(
+    ":doctype: book\n\n[preface%opt]\n== A\n\n[preface,foo=bar]\n== B\n",
+    "Preface1 _a, Preface1 _b"
+)]
+#[case::level_zero_special_sections(
+    "= Book\n:doctype: book\n\n[preface]\n= A\n\np\n\n=== Sub\n\n== B\n\n= P\n\n== C\n\n[appendix]\n= D\n\n== E\n",
+    "Preface1 _a (Section2 _sub), Chapter1 _b, Part0 _p (Chapter1 _c), Appendix1 _d \"Appendix A: \", Chapter1 _e"
+)]
+#[case::level_zero_abstract("= Book\n:doctype: book\n\n[abstract]\n= A\n", "Chapter1 _a")]
+#[case::appendixes(
+    "= Book\n:doctype: book\n\n= P\n\n[appendix]\n== A\n\n=== S\n\n[appendix]\n== B\n",
+    "Part0 _p (Appendix1 _a \"Appendix A: \" (Section2 _s), Appendix1 _b \"Appendix B: \")"
+)]
+#[case::appendix_in_an_article(
+    "[appendix]\n== A\n\n[appendix]\n=== B\n",
+    "Appendix1 _a \"Appendix A: \" (Appendix2 _b \"Appendix B: \")"
+)]
+#[case::appendix_caption(
+    "= T\n:appendix-caption: Annex\n\n[appendix]\n== A\n",
+    "Appendix1 _a \"Annex A: \""
+)]
+#[case::no_appendix_caption(
+    "= T\n:appendix-caption!:\n\n[appendix]\n== A\n",
+    "Appendix1 _a \"A. \""
+)]
+#[case::empty_appendix_caption(
+    "= T\n:appendix-caption:\n\n[appendix]\n== A\n",
+    "Appendix1 _a \"A. \""
+)]
+#[case::level_offset(
+    ":doctype: book\n:leveloffset: -1\n\n== P\n\n=== C\n",
+    "Part0 _p (Chapter1 _c)"
+)]
+fn section_kinds(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(sections(adoc), expected);
+}
+
+/// Appendix letters carry on past Z
+#[test]
+fn many_appendixes() {
+    let adoc: String = (0..28)
+        .map(|n| format!("[appendix]\n== A{n}\n\n"))
+        .collect();
+    let outline = sections(&adoc);
+    assert!(outline.contains("_a25 \"Appendix Z: \""), "{outline}");
+    assert!(outline.ends_with("_a27 \"Appendix AB: \""), "{outline}");
 }
