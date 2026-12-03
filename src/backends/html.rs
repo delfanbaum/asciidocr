@@ -1,6 +1,6 @@
 //! What the HTML backends share: rendering their templates, escaping and section IDs
 
-use chrono::Local;
+use jiff::ZonedDateTime;
 use log::warn;
 use minijinja::{AutoEscape, Environment, Value, context, value::Serde};
 use once_cell::sync::Lazy;
@@ -145,7 +145,7 @@ pub(super) fn render(
     }
     // set up context
     let build_ctx =
-        context!(current_time => Local::now().format("%Y-%m-%d %H:%M:%S %z").to_string());
+        context!(current_time => ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S %z").to_string());
     let tmpl = env
         .get_template(base_template)
         .expect("Error finding base template.");
