@@ -368,12 +368,12 @@ mod docx_tests {
     #[rstest]
     #[case::delimited(
         "[verse]\n____\nRoses,\n  indented\n\nsecond\n____\n",
-        &[("Roses,", true), ("  indented", false), ("", false), ("second", false)]
+        &[("Roses,", true), ("  indented", false), ("", false), ("second", false), ("", false)]
     )]
-    #[case::paragraph("[verse]\none\n  two\n", &[("one", true), ("  two", false)])]
-    #[case::formatted("[verse]\n____\n_one_\ntwo\n____\n", &[("one", true), ("two", false)])]
-    #[case::hard_break("[verse]\n____\none +\ntwo\n____\n", &[("one ", true), ("two", false)])]
-    #[case::heading("[verse, Ann]\n____\none\n____\n", &[("(Ann)", true), ("one", false)])]
+    #[case::paragraph("[verse]\none\n  two\n", &[("one", true), ("  two", false), ("", false)])]
+    #[case::formatted("[verse]\n____\n_one_\ntwo\n____\n", &[("one", true), ("two", false), ("", false)])]
+    #[case::hard_break("[verse]\n____\none +\ntwo\n____\n", &[("one ", true), ("two", false), ("", false)])]
+    #[case::heading("[verse, Ann]\n____\none\n____\n", &[("(Ann)", true), ("one", false), ("", false)])]
     fn verse_lines_are_paragraphs(#[case] adoc: &str, #[case] expected: &[(&str, bool)]) {
         let lines = lines_and_keeps(adoc);
         let lines: Vec<(&str, bool)> = lines.iter().map(|(t, k)| (t.as_str(), *k)).collect();
@@ -533,6 +533,126 @@ mod docx_tests {
         let space = table.next_sibling_element().unwrap();
         assert!(!space.descendants().any(|n| n.tag_name().name() == "t"));
         assert_eq!(inner_attr(space, "spacing", "line").as_deref(), Some("240"));
+    }
+
+    /// The running header's text, with `#` where the page number goes
+    fn running_header(adoc: &str) -> String {
+        let header = rendered_docx_part(adoc, "word/header1.xml");
+        let doc = roxmltree::Document::parse(&header).unwrap();
+        let text: String = doc
+            .descendants()
+            .filter(|n| n.is_element())
+            .filter_map(|n| match n.tag_name().name() {
+                "t" => n.text(),
+                "instrText" => Some("#"),
+                _ => None,
+            })
+            .collect();
+        // (the page field holds a "1" until a word processor fills it in)
+        text.trim_end_matches('1').to_string()
+    }
+
+    /// The author's last name goes ahead of the page number, or the full name if there's no
+    /// last name apart from it
+    #[rstest]
+    #[case::first_and_last("= T\nJane Smith\n\ntext\n", "Smith #")]
+    #[case::middle_name("= T\nJane Q. Smith <j@example.com>\n\ntext\n", "Smith #")]
+    #[case::one_name("= T\nHomer\n\ntext\n", "Homer #")]
+    #[case::many_names("= T\nAna de la Cruz Diaz\n\ntext\n", "Ana de la Cruz Diaz #")]
+    #[case::first_author("= T\nJane Smith; Sam Lee\n\ntext\n", "Smith #")]
+    #[case::no_author("= T\n\ntext\n", "#")]
+    #[case::no_header("text\n", "#")]
+    fn running_header_names_the_author(#[case] adoc: &str, #[case] expected: &str) {
+        assert_eq!(running_header(adoc), expected);
+    }
+
+    #[test]
+    fn headings_stay_with_the_next_paragraph() {
+        let lines = lines_and_keeps("== One\n\ntext\n");
+        assert_eq!(
+            lines,
+            [("One".to_string(), true), ("text".to_string(), false)]
+        );
+    }
+
+    /// A style's definition, as a list of `element attribute=value`
+    fn style_properties(adoc: &str, style_id: &str) -> Vec<String> {
+        let styles = rendered_docx_part(adoc, "word/styles.xml");
+        let doc = roxmltree::Document::parse(&styles).unwrap();
+        let style = doc
+            .descendants()
+            .find(|n| {
+                n.is_element()
+                    && n.tag_name().name() == "style"
+                    && n.attributes().any(|a| a.value() == style_id)
+            })
+            .unwrap_or_else(|| panic!("no style {style_id}: {styles}"));
+        style
+            .descendants()
+            .filter(|n| n.is_element())
+            .flat_map(|n| {
+                let tag = n.tag_name().name();
+                let mut properties = vec![tag.to_string()];
+                properties.extend(
+                    n.attributes()
+                        .map(|a| format!("{tag} {}={}", a.name(), a.value())),
+                );
+                properties
+            })
+            .collect()
+    }
+
+    /// Block quotes are double-spaced and indented on the left only, in upright type
+    #[test]
+    fn block_quotes_are_indented_on_the_left() {
+        let style = style_properties("____\nq\n____\n", "Quote");
+        assert!(style.contains(&"ind left=720".to_string()), "{style:?}");
+        assert!(
+            style.contains(&"basedOn val=Normal".to_string()),
+            "{style:?}"
+        );
+        assert!(style.contains(&"ind right=0".to_string()), "{style:?}");
+        assert!(!style.contains(&"i".to_string()), "{style:?}");
+    }
+
+    #[rstest]
+    #[case::author("[quote, Ann]", "— Ann")]
+    #[case::author_and_citation("[quote, Ann, A Book]", "— Ann, A Book")]
+    #[case::citation("[quote, , A Book]", "— A Book")]
+    fn quote_attributions_follow_the_quote(#[case] attributes: &str, #[case] expected: &str) {
+        let paragraphs = docx_paragraphs(&format!("{attributes}\n____\nq\n____\n"));
+        let texts: Vec<&str> = paragraphs.iter().map(|p| p.text.as_str()).collect();
+        assert_eq!(texts, ["q", expected]);
+    }
+
+    /// Code is 10 point, single-spaced and indented, with space after it
+    #[test]
+    fn code_style() {
+        let style = style_properties("----\na\n----\n", "Monospace");
+        for property in [
+            "sz val=20",
+            "spacing line=240",
+            "spacing after=240",
+            "ind left=720",
+        ] {
+            assert!(
+                style.contains(&property.to_string()),
+                "{property}: {style:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn table_cells_are_single_spaced() {
+        let style = style_properties("|===\n|a\n|===\n", "Table");
+        assert!(style.contains(&"spacing line=240".to_string()), "{style:?}");
+    }
+
+    #[test]
+    fn poems_have_space_below() {
+        let lines = lines_and_keeps("[verse]\none\n\nafter\n");
+        let texts: Vec<&str> = lines.iter().map(|(text, _)| text.as_str()).collect();
+        assert_eq!(texts, ["one", "", "after"]);
     }
 
     /// A conversion that fails leaves an existing output file alone, and says what was missing

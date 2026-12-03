@@ -78,7 +78,8 @@ stylesheet. Known gaps:
 * Hardbreaks-option attribute (which we shall include for our poet friends who
   don't want to have to wrap everything in `[verse]`) 
 * The document header in the HTMLBook and DOCX backends (authors, revision and
-  metadata are parsed, and the Asciidoctor-style backend renders them)
+  metadata are parsed, and the Asciidoctor-style backend renders them; DOCX only
+  puts the first author's name in the running header)
 * `:authors:` (several authors in one attribute entry); use an author line
 * https://docs.asciidoctor.org/asciidoc/latest/document/doctype/[Document types]
 * https://docs.asciidoctor.org/asciidoc/latest/sections/section-ref/[Section

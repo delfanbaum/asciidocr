@@ -394,7 +394,7 @@ all-capitals label (`NOTE:`, `WARNING:`)
 | Lists | The word processor's ordinary bullets and numbering, double-spaced
 | Description lists | The term in bold, the description on the next line,
 indented one tab
-| Tables | 1 pt black borders and bold header rows; the title above, numbered
+| Tables | 1 pt black borders, bold header rows and single-spaced cells; the title above, numbered
 ("Table 1. Title"), and at least 12 pt of space below
 | Figures | The caption below, single-spaced ("Figure 1. Title")
 | Footnotes | Real footnotes: a superscript number, the note at the bottom of the
@@ -407,8 +407,8 @@ document
 
 * [ ] List continuations and list titles (easier once the 0.3 list work lands)
 * [ ] Headers on tables, table borders and table titles
-* [ ] Thematic break styling is correct (i.e., centered)
-* [ ] Styles for the body, title, running header, headings, quotes, verse and
+* [x] Thematic break styling is correct (i.e., centered)
+* [x] Styles for the body, title, running header, headings, quotes, verse and
   code, as in the table above
 * [ ] Admonitions, sidebars, examples, description lists and block titles
 * [ ] Figure captions, and clickable links and cross references

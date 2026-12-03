@@ -32,7 +32,13 @@ fn inches(i: f32) -> u32 {
 
 static RE_WHITESPACE_NEWLINE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"\s*\n"#).unwrap());
 
-pub fn asciidocr_default_docx() -> Docx {
+/// An empty document with our page setup and base styles. The running header names the author,
+/// if there is one, ahead of the page number.
+pub fn asciidocr_default_docx(author: Option<&str>) -> Docx {
+    let mut page_number = Paragraph::new().align(AlignmentType::Right);
+    if let Some(author) = author {
+        page_number = page_number.add_run(Run::new().add_text(format!("{author} ")));
+    }
     Docx::new()
         .add_style(DocumentStyles::normal())
         .add_style(DocumentStyles::no_spacing())
@@ -40,13 +46,7 @@ pub fn asciidocr_default_docx() -> Docx {
         // Right-justify the page number rather than placing it in a right-aligned text frame:
         // Word honors the frame, but LibreOffice ignores its alignment and puts the number on
         // the left.
-        .header(
-            Header::new().add_paragraph(
-                Paragraph::new()
-                    .align(AlignmentType::Right)
-                    .add_page_num(PageNum::new()),
-            ),
-        )
+        .header(Header::new().add_paragraph(page_number.add_page_num(PageNum::new())))
         .page_size(inches(8.5), inches(11.0))
         .page_margin(
             PageMargin::new()
@@ -481,7 +481,8 @@ impl DocxWriter {
             }
             docx = self.add_paragraph(docx, para)?;
         }
-        Ok(docx)
+        // an empty line, so that what follows doesn't sit against the poem
+        self.add_paragraph(docx, Paragraph::new())
     }
 
     /// The runs of a verbatim block's text, with its line breaks
@@ -524,7 +525,7 @@ impl DocxWriter {
     fn add_section(&mut self, mut docx: Docx, section: &Section) -> Result<Docx, DocxRenderError> {
         if !section.title().is_empty() {
             docx = self.set_style(docx, DocumentStyles::Heading(section.level))?;
-            let mut para = Paragraph::new();
+            let mut para = Paragraph::new().keep_next(true);
             para = self.add_inlines_to_para(para, section.title());
             docx = self.add_paragraph(docx, para)?;
             // to ensure we go back
@@ -566,22 +567,26 @@ impl DocxWriter {
         Ok(docx)
     }
 
-    fn add_quote(&mut self, mut docx: Docx, parent: &ParentBlock) -> Result<Docx, DocxRenderError> {
-        docx = self.set_style(docx, DocumentStyles::Quote)?;
-        for child in parent.blocks.iter() {
-            docx = self.add_block_to_doc(docx, child)?
-        }
-        if let Some(metadata) = &parent.metadata
-            && let Some(attribution) = metadata.attributes.get("attribution")
-        {
-            let para = Paragraph::new()
-                .line_spacing(LineSpacing::new().after(480))
-                .add_run(Run::new().add_text(format!("— {}\n", attribution)));
-
-            docx = self.add_paragraph(docx, para)?
-        }
-        self.reset_style();
-        Ok(docx)
+    fn add_quote(&mut self, docx: Docx, parent: &ParentBlock) -> Result<Docx, DocxRenderError> {
+        self.in_style(docx, DocumentStyles::Quote, |writer, mut docx| {
+            for child in parent.blocks.iter() {
+                docx = writer.add_block_to_doc(docx, child)?
+            }
+            let credits: Vec<&str> = ["attribution", "citation"]
+                .into_iter()
+                .filter_map(|name| parent.metadata.as_ref()?.attributes.get(name))
+                .map(String::as_str)
+                .filter(|credit| !credit.is_empty())
+                .collect();
+            if credits.is_empty() {
+                return Ok(docx);
+            }
+            let attribution = format!("— {}", credits.join(", "));
+            writer.add_paragraph(
+                docx,
+                Paragraph::new().add_run(Run::new().add_text(attribution)),
+            )
+        })
     }
 
     fn add_table(&mut self, mut docx: Docx, table: &ParentBlock) -> Result<Docx, DocxRenderError> {

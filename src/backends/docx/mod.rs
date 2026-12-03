@@ -8,7 +8,7 @@ use std::{fs, io::Cursor, path::Path};
 use docx_rs::Paragraph;
 
 use crate::errors::ConversionError;
-use crate::graph::asg::Asg;
+use crate::graph::{asg::Asg, header::Header};
 
 pub use self::document::DocxRenderError;
 
@@ -33,11 +33,22 @@ fn strip_default_normal_style(styles: Vec<u8>) -> Vec<u8> {
         .into_bytes()
 }
 
+/// The name the running header gives: the first author's last name, or their full name if no
+/// last name could be told apart from it
+fn running_header_name(header: &Header) -> Option<&str> {
+    let author = header.authors.as_ref()?.first()?;
+    [&author.lastname, &author.fullname]
+        .into_iter()
+        .map(String::as_str)
+        .find(|name| !name.is_empty())
+}
+
 /// !Experimental! Renders a Docx file. Some [`Asg`] blocks are still unsupported.
 pub fn render_docx(graph: &Asg, output_path: &Path) -> Result<(), ConversionError> {
     let mut writer = document::DocxWriter::new();
     writer.set_base_directory(graph.base_directory.clone());
-    let mut docx = document::asciidocr_default_docx();
+    let author = graph.header.as_ref().and_then(running_header_name);
+    let mut docx = document::asciidocr_default_docx(author);
 
     // Add document title if present
     if let Some(header) = &graph.header

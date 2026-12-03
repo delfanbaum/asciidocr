@@ -59,9 +59,10 @@ impl DocumentStyles {
                 .indent(None, Some(SpecialIndentType::FirstLine(720)), None, None),
             DocumentStyles::Monospace => Style::new("Monospace", StyleType::Paragraph)
                 .name("Monospace")
-                .size(24)
+                .size(20)
                 .fonts(RunFonts::new().ascii("Courier New"))
-                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+                .line_spacing(LineSpacing::new().line(240).after(240))
+                .indent(Some(720), Some(SpecialIndentType::FirstLine(0)), None, None),
             DocumentStyles::Title => Style::new("Title", StyleType::Paragraph)
                 .name("Title")
                 .based_on("Normal")
@@ -97,15 +98,9 @@ impl DocumentStyles {
             }
             DocumentStyles::Quote => Style::new("Quote", StyleType::Paragraph)
                 .name("Quote")
-                .based_on("No Spacing")
-                .italic()
+                .based_on("Normal")
                 .next("Normal")
-                .indent(
-                    Some(720),
-                    Some(SpecialIndentType::FirstLine(0)),
-                    Some(720),
-                    None,
-                ),
+                .indent(Some(720), Some(SpecialIndentType::FirstLine(0)), None, None),
             DocumentStyles::Verse => Style::new("Verse", StyleType::Paragraph)
                 .name("Verse")
                 .based_on("No Spacing")
@@ -153,6 +148,7 @@ impl DocumentStyles {
             DocumentStyles::Table => Style::new("Table", StyleType::Paragraph)
                 .name("Table")
                 .based_on("Normal")
+                .line_spacing(LineSpacing::new().line(240))
                 .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
         }
     }
