@@ -407,7 +407,7 @@ document
 
 ==== Tasks
 
-* [ ] List continuations and list titles (easier once the 0.3 list work lands)
+* [x] List continuations and list titles (easier once the 0.3 list work lands)
 * [x] Headers on tables, table borders and table titles
 * [x] Thematic break styling is correct (i.e., centered)
 * [x] Styles for the body, title, running header, headings, quotes, verse and

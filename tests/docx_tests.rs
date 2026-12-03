@@ -338,7 +338,6 @@ mod docx_tests {
     #[case::listing("----\nfn a() {\n    b();\n\n}\n----\n", "fn a() {\n    b();\n\n}")]
     #[case::literal("....\none   two\n  three\n....\n", "one   two\n  three")]
     #[case::attached_listing("* a\n+\n----\nb\n  c\n----\n", "b\n  c")]
-    #[case::attached_verse("* a\n+\n[verse]\n____\nb\n  c\n____\n", "b\n  c")]
     fn verbatim_blocks_keep_their_lines(#[case] adoc: &str, #[case] expected: &str) {
         let paragraphs = docx_paragraphs(adoc);
         assert_eq!(paragraphs.last().unwrap().text, expected);
@@ -512,13 +511,11 @@ mod docx_tests {
     #[case::listing("* a\n+\n----\nb\n----\n")]
     #[case::verse("* a\n+\n[verse]\nb\n")]
     fn attached_verbatim_blocks_are_single_spaced(#[case] adoc: &str) {
-        let document = rendered_docx_part(adoc, "word/document.xml");
-        let doc = roxmltree::Document::parse(&document).unwrap();
-        let para = doc
-            .descendants()
-            .rfind(|n| n.is_element() && n.tag_name().name() == "p")
-            .unwrap();
-        assert_eq!(inner_attr(para, "spacing", "line").as_deref(), Some("240"));
+        let paragraphs = spacing_by_paragraph(adoc);
+        assert_eq!(
+            paragraphs.last().unwrap(),
+            &("b".to_string(), "240".to_string())
+        );
     }
 
     /// A table is followed by an empty line, at least 12pt of space
@@ -784,6 +781,94 @@ mod docx_tests {
             })
             .unwrap();
         assert_eq!(inner_attr(item, "ind", "hanging").as_deref(), Some("360"));
+    }
+
+    /// A block attached to a list item looks as it does elsewhere, indented to the item's text
+    #[rstest]
+    #[case::listing("* a\n+\n----\nc\n----\n", &[("c", 1440)])]
+    #[case::nested("* a\n** b\n+\n----\nc\n----\n", &[("b", 0), ("c", 2160)])]
+    #[case::admonition("* a\n+\nNOTE: n\n", &[("NOTE: n", 1440)])]
+    #[case::admonition_with_list("* a\n+\n[NOTE]\n====\nn\n\n- l\n====\n", &[("NOTE: n", 1440), ("l", 2160)])]
+    #[case::quote("* a\n+\n[quote, Someone]\n____\nq\n____\n", &[("q", 1440), ("— Someone", 1440)])]
+    #[case::example("* a\n+\n.T\n====\ne\n\n- l\n====\n", &[("T", 720), ("e", 1440), ("l", 1440)])]
+    #[case::open("* a\n+\n.T\n--\no\n--\n", &[("T", 720), ("o", 720)])]
+    #[case::poem("* a\n+\n.P\n[verse]\nv\n", &[("P", 1440), ("v", 1440)])]
+    #[case::in_a_definition("t:: d\n+\n----\nc\n----\n", &[("d", 0), ("c", 1440)])]
+    #[case::admonition_in_a_definition("t:: d\n+\nNOTE: n\n", &[("d", 0), ("NOTE: n", 1440)])]
+    fn attached_blocks_are_indented_to_the_item(
+        #[case] adoc: &str,
+        #[case] expected: &[(&str, i32)],
+    ) {
+        // (list items take their indent from their numbering, and the term from its style)
+        let paragraphs = indents_by_paragraph(adoc);
+        let found: Vec<(&str, i32)> = paragraphs[1..]
+            .iter()
+            .map(|(text, left, _)| {
+                let left = if text == "d" { 0 } else { *left };
+                (text.as_str(), left)
+            })
+            .collect();
+        assert_eq!(found, expected);
+    }
+
+    #[rstest]
+    #[case::admonition("* a\n+\n[NOTE]\n====\nn\n====\n", "NOTE: n", "Admonition Text")]
+    #[case::quote("* a\n+\n____\nn\n____\n", "n", "Quote")]
+    #[case::example("* a\n+\n====\nn\n====\n", "n", "Example Text")]
+    #[case::listing("* a\n+\n----\nn\n----\n", "n", "Monospace")]
+    #[case::poem("* a\n+\n[verse]\nn\n", "n", "Verse")]
+    #[case::definition("t:: d\n+\nn\n", "n", "ListParagraphContinue")]
+    fn attached_blocks_keep_their_styles(
+        #[case] adoc: &str,
+        #[case] text: &str,
+        #[case] style: &str,
+    ) {
+        let paragraph = docx_paragraphs(adoc)
+            .into_iter()
+            .find(|p| p.text == text)
+            .unwrap_or_else(|| panic!("no paragraph {text}: {:?}", paragraph_texts(adoc)));
+        assert_eq!(paragraph.style.as_deref(), Some(style));
+    }
+
+    /// An attached poem is a paragraph a line, as any other poem is
+    #[test]
+    fn attached_poems_keep_their_lines() {
+        let adoc = "* a\n+\n[verse]\n____\nb\n  c\n____\n";
+        assert_eq!(paragraph_texts(adoc), ["a", "b", "  c"]);
+    }
+
+    /// A poem attached to an item still hangs its wrapped lines
+    #[test]
+    fn attached_poems_hang() {
+        let document = rendered_docx_part("* a\n+\n[verse]\nv\n", "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let line = doc
+            .descendants()
+            .find(|n| n.tag_name().name() == "p" && n.descendants().any(|t| t.text() == Some("v")))
+            .unwrap();
+        assert_eq!(inner_attr(line, "ind", "hanging").as_deref(), Some("720"));
+    }
+
+    /// An attached table or sidebar starts at the item's text and ends at the right margin
+    #[rstest]
+    #[case::table("* a\n+\n|===\n|x |y\n|===\n")]
+    #[case::sidebar("* a\n+\n****\nx\n****\n")]
+    #[case::in_an_example("* a\n+\n====\n|===\n|x\n|===\n====\n")]
+    fn attached_tables_are_indented(#[case] adoc: &str) {
+        let document = rendered_docx_part(adoc, "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let table = doc
+            .descendants()
+            .find(|n| n.tag_name().name() == "tbl")
+            .expect("no table");
+        assert_eq!(inner_attr(table, "tblInd", "w").as_deref(), Some("720"));
+        let width: i32 = table
+            .descendants()
+            .filter(|n| n.tag_name().name() == "gridCol")
+            .map(|n| n.attributes().find(|a| a.name() == "w").unwrap().value())
+            .map(|w| w.parse::<i32>().unwrap())
+            .sum();
+        assert_eq!(width, 9360 - 720);
     }
 
     /// The running header's text, with `#` where the page number goes

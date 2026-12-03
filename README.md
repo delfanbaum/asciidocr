@@ -96,8 +96,7 @@ Options:
 
 `asciidocr` currently produces "Htmlbook"-style or Asciidoctor-style HTML for
 all handled blocks/inlines, and has _experimental_ support for producing `docx`
-files: prose, headings, lists, tables, images and footnotes work, but blocks
-attached to list items are written as plain paragraphs.
+files: prose, headings, lists, tables, images and footnotes work.
 The output has only been mostly checked in LibreOffice. *Fair warning*: content may
 be dropped while creating `docx` files until that feature stabilizes a little
 more. It should, however, be good to go for your next great short story.

@@ -102,6 +102,9 @@ pub struct DocxWriter {
     in_footnote: bool,
     /// whether the blocks being written are an admonition's
     in_admonition: bool,
+    /// how far the blocks being written are indented, as blocks attached to a list item are;
+    /// tables need to know this when they're written
+    block_indent: i32,
     /// how many titled tables have been written, to number them
     table_count: usize,
     /// the id for the next numbering definition (docx-rs writes a default one with id 1)
@@ -131,6 +134,7 @@ impl DocxWriter {
             verbatim: false,
             in_footnote: false,
             in_admonition: false,
+            block_indent: 0,
             table_count: 0,
             next_numbering_id: 2,
             bullet_numbering: None,
@@ -322,56 +326,75 @@ impl DocxWriter {
         self.list_depth.min(LEVELS - 1)
     }
 
-    /// Writes a block attached to a list item: a list nests one level deeper, and anything else
-    /// (for now) becomes paragraphs of its text, indented to the item's text
+    /// Writes a block attached to a list item, indented to the item's text: a list nests one
+    /// level deeper, a paragraph continues the item, and any other block looks as it does
+    /// elsewhere
     fn add_block_to_list_item(
         &mut self,
         docx: &mut Docx,
         block: &Block,
     ) -> Result<(), DocxRenderError> {
+        let indent = level_indent(self.list_level());
         match block {
             Block::List(_) | Block::DList(_) => {
                 self.list_depth += 1;
                 self.write_block(docx, block)?;
                 self.list_depth -= 1;
             }
-            Block::ParentBlock(parent) if parent.name != ParentBlockName::Table => {
+            // an open block only groups its contents
+            Block::ParentBlock(parent) if parent.name == ParentBlockName::Open => {
+                Self::update(docx, |d| self.add_title(d, &parent.title, Some(indent)))?;
                 for child in parent.blocks.iter() {
                     self.add_block_to_list_item(docx, child)?
                 }
             }
-            _ => Self::update(docx, |d| {
-                let d = match block {
-                    Block::LeafBlock(leaf) if leaf.name != LeafBlockName::Verse => {
-                        self.add_title(d, &leaf.title, Some(level_indent(self.list_level())))?
-                    }
-                    _ => d,
-                };
-                let d = self.set_style(d, DocumentStyles::ListParagraphContinue)?;
-                let d = match block {
-                    Block::LeafBlock(leaf) if leaf.name == LeafBlockName::Verse => {
-                        self.add_verse_heading(d, leaf)?
-                    }
-                    _ => d,
-                };
-                let mut para = Paragraph::new().indent(
-                    Some(level_indent(self.list_level())),
-                    Some(SpecialIndentType::FirstLine(0)),
-                    None,
-                    None,
-                );
-                if let Block::LeafBlock(leaf) = block
-                    && leaf.name != LeafBlockName::Paragraph
-                {
-                    // code and poems stay single-spaced
-                    para = para.line_spacing(single_spacing());
-                }
-                para = match block {
-                    Block::LeafBlock(leaf) => self.add_leaf_inlines(para, leaf),
-                    _ => self.add_inlines_to_para(para, block.inlines()),
-                };
-                self.add_paragraph(d, para)
-            })?,
+            Block::LeafBlock(leaf)
+                if !matches!(
+                    leaf.name,
+                    LeafBlockName::Verse | LeafBlockName::Listing | LeafBlockName::Literal
+                ) =>
+            {
+                Self::update(docx, |d| {
+                    let d = self.add_title(d, &leaf.title, Some(indent))?;
+                    let d = self.set_style(d, DocumentStyles::ListParagraphContinue)?;
+                    let para = Paragraph::new().indent(
+                        Some(indent),
+                        Some(SpecialIndentType::FirstLine(0)),
+                        None,
+                        None,
+                    );
+                    let para = self.add_leaf_inlines(para, leaf);
+                    self.add_paragraph(d, para)
+                })?
+            }
+            _ => self.add_indented_block(docx, block, indent)?,
+        }
+        Ok(())
+    }
+
+    /// Writes a block as it would be written outside any list, then moves it all to the right
+    fn add_indented_block(
+        &mut self,
+        docx: &mut Docx,
+        block: &Block,
+        indent: i32,
+    ) -> Result<(), DocxRenderError> {
+        let start = docx.document.children.len();
+        let style = std::mem::replace(&mut self.current_style, DocumentStyles::Normal);
+        let list_depth = std::mem::take(&mut self.list_depth);
+        let numbering = self.numbering;
+        self.block_indent += indent;
+        let result = self.write_block(docx, block);
+        self.block_indent -= indent;
+        self.numbering = numbering;
+        self.list_depth = list_depth;
+        self.current_style = style;
+        result?;
+
+        for child in docx.document.children.iter_mut().skip(start) {
+            if let DocumentChild::Paragraph(para) = child {
+                shift_paragraph(para, &docx.styles, indent, None);
+            }
         }
         Ok(())
     }
@@ -409,16 +432,9 @@ impl DocxWriter {
             self.add_paragraph(d, para)
         })?;
 
-        // add any children -- TODO style them as list continues
+        // attached blocks are indented to the definition's text, and a list past it
         for block in item.blocks.iter() {
-            // a list in a definition is indented past the definition's text
-            if let Block::List(_) | Block::DList(_) = block {
-                self.list_depth += 1;
-                self.write_block(docx, block)?;
-                self.list_depth -= 1;
-            } else {
-                self.write_block(docx, block)?
-            }
+            self.add_block_to_list_item(docx, block)?
         }
         Ok(())
     }
@@ -692,6 +708,9 @@ impl DocxWriter {
         let start = docx.document.children.len();
         // a box inside an admonition is spaced as any other box is
         let surrounding = std::mem::replace(&mut self.in_admonition, false);
+        // what's in the box is placed from its sides
+        let indent = std::mem::take(&mut self.block_indent);
+        let width = TEXT_WIDTH - indent as usize;
         let mut docx = self.in_style(docx, DocumentStyles::SidebarText, |writer, mut docx| {
             if !parent.title.is_empty() {
                 docx = writer.in_style(docx, DocumentStyles::SidebarTitle, |writer, docx| {
@@ -706,9 +725,10 @@ impl DocxWriter {
             Ok(docx)
         })?;
         self.in_admonition = surrounding;
+        self.block_indent = indent;
 
         // what was just written moves into the box
-        let mut cell = TableCell::new().width(TEXT_WIDTH, WidthType::Dxa);
+        let mut cell = TableCell::new().width(width, WidthType::Dxa);
         let mut ends_with_paragraph = false;
         for child in docx.document.children.split_off(start) {
             match child {
@@ -728,7 +748,8 @@ impl DocxWriter {
             cell = cell.add_paragraph(Paragraph::new());
         }
         let table = Table::new(vec![TableRow::new(vec![cell])])
-            .set_grid(vec![TEXT_WIDTH])
+            .indent(indent)
+            .set_grid(vec![width])
             .set_borders(box_borders())
             // 6pt above the text and 7pt beside it; its last paragraph leaves space below
             .margins(TableCellMargins::new().margin(120, 144, 0, 144));
@@ -805,9 +826,17 @@ impl DocxWriter {
                 writer.add_paragraph(docx, title)
             })?;
         }
-        Ok(docx
-            .add_table(Table::new(rows).set_borders(table_borders()))
-            .add_paragraph(space_after_table()))
+        let mut table = Table::new(rows).set_borders(table_borders());
+        if self.block_indent > 0 {
+            // (the columns share what's left of the line)
+            let width = TEXT_WIDTH - self.block_indent as usize;
+            let columns = cols.max(1);
+            table = table
+                .indent(self.block_indent)
+                .width(width, WidthType::Dxa)
+                .set_grid(vec![width / columns; columns]);
+        }
+        Ok(docx.add_table(table).add_paragraph(space_after_table()))
     }
 
     fn add_block_macro(
@@ -965,39 +994,59 @@ fn space_after_table() -> Paragraph {
         .line_spacing(single_spacing())
 }
 
-/// Indents a paragraph inside an admonition by the admonition's indent, on top of the indent it
-/// already has (its own, its list level's or its style's)
+/// Indents a paragraph inside an admonition by the admonition's indent, on both sides
 fn indent_with_admonition(para: &mut Paragraph, styles: &Styles) {
+    // the admonition's own paragraphs have it from their style
+    let admonition_style = DocumentStyles::AdmonitionText.style_id();
+    if para.property.indent.is_none()
+        && para
+            .property
+            .style
+            .as_ref()
+            .is_some_and(|style| style.val == admonition_style)
+    {
+        return;
+    }
+    shift_paragraph(para, styles, ADMONITION_INDENT, Some(ADMONITION_INDENT));
+}
+
+/// Moves a paragraph to the right of where it is (by its own indent, its list level's or its
+/// style's), and sets its right indent if one is given
+fn shift_paragraph(para: &mut Paragraph, styles: &Styles, by: i32, right: Option<i32>) {
     let style = para
         .property
         .style
         .as_ref()
         .and_then(|style| styles.find_style_by_id(&style.val));
-    // the admonition's own paragraphs have it from their style
-    let admonition_style = DocumentStyles::AdmonitionText.style_id();
-    if para.property.indent.is_none() && style.is_some_and(|s| s.style_id == admonition_style) {
-        return;
-    }
     let level = para
         .property
         .numbering_property
         .as_ref()
         .and_then(|numbering| numbering.level.as_ref());
-    let (left, special) = match (&para.property.indent, level) {
-        (Some(own), _) => (own.start, own.special_indent),
+    let (left, special, end) = match (&para.property.indent, level) {
+        (Some(own), _) => (own.start, own.special_indent, own.end),
         // (a paragraph's indent replaces its list level's, so that is repeated here)
         (None, Some(level)) => (
             Some(level_indent(level.val)),
             Some(SpecialIndentType::Hanging(360)),
+            None,
         ),
-        (None, None) => style
-            .and_then(|style| style.paragraph_property.indent.as_ref())
-            .map_or((None, None), |indent| (indent.start, indent.special_indent)),
+        (None, None) => match style {
+            Some(style) => style
+                .paragraph_property
+                .indent
+                .as_ref()
+                .map_or((None, None, None), |indent| {
+                    (indent.start, indent.special_indent, indent.end)
+                }),
+            // (an image, say, which shouldn't take the body's first-line indent here)
+            None => (None, Some(SpecialIndentType::FirstLine(0)), None),
+        },
     };
     para.property.indent = Some(Indent::new(
-        Some(left.unwrap_or(0) + ADMONITION_INDENT),
+        Some(left.unwrap_or(0) + by),
         special,
-        Some(ADMONITION_INDENT),
+        right.or(end),
         None,
     ));
 }

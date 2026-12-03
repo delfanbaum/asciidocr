@@ -67,6 +67,7 @@ impl DocumentStyles {
                 .name("No Spacing")
                 .size(24)
                 .fonts(RunFonts::new().ascii("Times New Roman"))
+                .line_spacing(LineSpacing::new().line(240))
                 .indent(None, Some(SpecialIndentType::FirstLine(720)), None, None),
             DocumentStyles::Monospace => Style::new("Monospace", StyleType::Paragraph)
                 .name("Monospace")
