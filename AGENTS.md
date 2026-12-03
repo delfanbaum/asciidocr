@@ -199,7 +199,9 @@ cargo clippy --all-features --all-targets
   | list, description list | kept in the ASG, not rendered; a `warn!` is logged | rendered |
   | paragraph | not supported: dropped with a warning (the paragraph is kept) | same |
 
-  The DOCX backend renders none of the list titles.
+  The DOCX backend writes list, listing, literal, example
+  and quote titles in italics above the block, a sidebar's inside its box, a table's above it
+  (numbered), a verse's in its heading and an admonition's after its label.
 - HTMLBook block macros live in one file (`templates/htmlbook/block.html.jinja`) so they can
   recurse through `render_block`. minijinja filters take positional args (`join(" ")`, not
   `join(sep=" ")`), and attribute access on a missing `metadata` errors, so guard it first.

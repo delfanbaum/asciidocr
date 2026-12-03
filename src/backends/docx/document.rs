@@ -1,9 +1,10 @@
 use std::{fs, path::PathBuf};
 
 use docx_rs::{
-    AlignmentType, BreakType, Docx, Header, IndentLevel, LineSpacing, Numbering, NumberingId,
-    PageMargin, PageNum, Paragraph, Pic, Run, RunChild, RunFonts, SpecialIndentType, Style, Table,
-    TableCell, TableRow, Text, VertAlignType,
+    AlignmentType, BreakType, DocumentChild, Docx, Header, IndentLevel, LineSpacing, Numbering,
+    NumberingId, PageMargin, PageNum, Paragraph, Pic, Run, RunChild, RunFonts, SpecialIndentType,
+    Style, Table, TableBorder, TableBorderPosition, TableBorders, TableCell, TableCellMargins,
+    TableRow, Text, VertAlignType, WidthType,
 };
 use log::warn;
 use once_cell::sync::Lazy;
@@ -25,6 +26,9 @@ use super::styles::DocumentStyles;
 
 /// Word's standard measuring unit ("twentieths of a point") in an inch
 const DXA_INCH: i32 = 1440;
+
+/// The width of the text on the page: US Letter less an inch on each side
+const TEXT_WIDTH: usize = (DXA_INCH as usize * 13) / 2;
 
 fn inches(i: f32) -> u32 {
     (DXA_INCH as f32 * i) as u32
@@ -164,11 +168,15 @@ impl DocxWriter {
     fn write_block(&mut self, docx: &mut Docx, block: &Block) -> Result<(), DocxRenderError> {
         match block {
             Block::Section(section) => Self::update(docx, |d| self.add_section(d, section))?,
-            Block::List(list) => self.add_list(docx, list)?,
+            Block::List(list) => {
+                Self::update(docx, |d| self.add_title(d, &list.title, None))?;
+                self.add_list(docx, list)?
+            }
             Block::ListItem(item) => {
                 self.add_list_item(docx, item, DocumentStyles::ListParagraph)?
             }
             Block::DList(list) => {
+                Self::update(docx, |d| self.add_title(d, &list.title, None))?;
                 for item in list.items.iter() {
                     self.write_block(docx, item)?
                 }
@@ -187,15 +195,12 @@ impl DocxWriter {
             Block::LeafBlock(block) => Self::update(docx, |d| self.add_leaf_block(d, block))?,
             Block::ParentBlock(parent) => match parent.name {
                 ParentBlockName::Admonition => {
-                    Self::update(docx, |d| self.add_parent_block(d, parent, "Admonition"))?
+                    Self::update(docx, |d| self.add_admonition(d, parent))?
                 }
-                ParentBlockName::Example => {
-                    Self::update(docx, |d| self.add_parent_block(d, parent, "Example"))?
-                }
-                ParentBlockName::Sidebar => {
-                    Self::update(docx, |d| self.add_parent_block(d, parent, "Sidebar"))?
-                }
+                ParentBlockName::Example => Self::update(docx, |d| self.add_example(d, parent))?,
+                ParentBlockName::Sidebar => Self::update(docx, |d| self.add_sidebar(d, parent))?,
                 ParentBlockName::Open => {
+                    Self::update(docx, |d| self.add_title(d, &parent.title, None))?;
                     for child in parent.blocks.iter() {
                         self.write_block(docx, child)?
                     }
@@ -305,6 +310,12 @@ impl DocxWriter {
                 }
             }
             _ => Self::update(docx, |d| {
+                let d = match block {
+                    Block::LeafBlock(leaf) if leaf.name != LeafBlockName::Verse => {
+                        self.add_title(d, &leaf.title, Some(level_indent(self.list_level())))?
+                    }
+                    _ => d,
+                };
                 let d = self.set_style(d, DocumentStyles::ListParagraphContinue)?;
                 let d = match block {
                     Block::LeafBlock(leaf) if leaf.name == LeafBlockName::Verse => {
@@ -390,6 +401,12 @@ impl DocxWriter {
                 let para = self.add_leaf_inlines(Paragraph::new(), block);
                 return self.add_paragraph(docx, para);
             }
+        };
+        // (a poem's title is part of its heading)
+        let docx = if block.name == LeafBlockName::Verse {
+            docx
+        } else {
+            self.add_title(docx, &block.title, None)?
         };
         self.in_style(docx, style, |writer, mut docx| {
             if block.name == LeafBlockName::Verse {
@@ -538,36 +555,138 @@ impl DocxWriter {
         Ok(docx)
     }
 
-    fn add_parent_block(
+    /// Writes a block title above its block, if there is one. `indent` is for a block that is
+    /// indented, such as one attached to a list item.
+    fn add_title(
         &mut self,
-        mut docx: Docx,
-        parent: &ParentBlock,
-        name: &str,
+        docx: Docx,
+        title: &[Inline],
+        indent: Option<i32>,
     ) -> Result<Docx, DocxRenderError> {
-        // admonitions
-        if let Some(variant) = &parent.variant {
-            docx = self.set_style(docx, DocumentStyles::SectionTitle(name.into()))?;
-            docx = self.add_paragraph(
-                docx,
-                Paragraph::new().add_run(Run::new().add_text(variant.to_string())),
-            )?
+        if title.is_empty() {
+            return Ok(docx);
         }
-        // examples and sidebars
-        if !parent.title.is_empty() {
-            docx = self.set_style(docx, DocumentStyles::SectionTitle(name.into()))?;
-            let mut title = Paragraph::new();
-            title = self.add_inlines_to_para(title, parent.title.clone());
-            docx = self.add_paragraph(docx, title)?;
+        self.in_style(docx, DocumentStyles::BlockTitle, |writer, docx| {
+            let mut para = Paragraph::new().keep_next(true);
+            if let Some(left) = indent {
+                para = para.indent(
+                    Some(left),
+                    Some(SpecialIndentType::FirstLine(0)),
+                    None,
+                    None,
+                );
+            }
+            para = writer.add_inlines_to_para(para, title.to_vec());
+            writer.add_paragraph(docx, para)
+        })
+    }
+
+    /// Writes an admonition, whose first line starts with its label
+    fn add_admonition(
+        &mut self,
+        docx: Docx,
+        parent: &ParentBlock,
+    ) -> Result<Docx, DocxRenderError> {
+        // the content of a delimited admonition is wrapped in an example block
+        let (mut title, mut blocks) = (&parent.title, &parent.blocks[..]);
+        if let [Block::ParentBlock(wrapper)] = blocks
+            && wrapper.name == ParentBlockName::Example
+        {
+            if title.is_empty() {
+                title = &wrapper.title;
+            }
+            blocks = &wrapper.blocks;
         }
-        docx = self.set_style(docx, DocumentStyles::SectionText(name.into()))?;
-        for child in parent.blocks.iter() {
-            docx = self.add_block_to_doc(docx, child)?
+        let label = parent
+            .variant
+            .as_ref()
+            .map_or_else(String::new, |variant| variant.to_string().to_uppercase());
+
+        self.in_style(docx, DocumentStyles::AdmonitionText, |writer, mut docx| {
+            let mut para =
+                Paragraph::new().add_run(Run::new().add_text(format!("{label}:")).bold());
+            // the label shares its line with the title, or else with the first paragraph
+            let first_line = if !title.is_empty() {
+                Some(title.clone())
+            } else if let Some((Block::LeafBlock(first), rest)) = blocks.split_first()
+                && first.name == LeafBlockName::Paragraph
+            {
+                blocks = rest;
+                Some(first.inlines())
+            } else {
+                None
+            };
+            para = match first_line {
+                Some(inlines) => {
+                    writer.add_inlines_to_para(para.add_run(Run::new().add_text(" ")), inlines)
+                }
+                None => para.keep_next(true),
+            };
+            docx = writer.add_paragraph(docx, para)?;
+            for child in blocks {
+                docx = writer.add_block_to_doc(docx, child)?
+            }
+            Ok(docx)
+        })
+    }
+
+    fn add_example(&mut self, docx: Docx, parent: &ParentBlock) -> Result<Docx, DocxRenderError> {
+        let docx = self.add_title(docx, &parent.title, None)?;
+        self.in_style(docx, DocumentStyles::ExampleText, |writer, mut docx| {
+            for child in parent.blocks.iter() {
+                docx = writer.add_block_to_doc(docx, child)?
+            }
+            Ok(docx)
+        })
+    }
+
+    /// Writes a sidebar as a box: a table of one cell, which can hold any kind of block
+    fn add_sidebar(&mut self, docx: Docx, parent: &ParentBlock) -> Result<Docx, DocxRenderError> {
+        let start = docx.document.children.len();
+        let mut docx = self.in_style(docx, DocumentStyles::SidebarText, |writer, mut docx| {
+            if !parent.title.is_empty() {
+                docx = writer.in_style(docx, DocumentStyles::SidebarTitle, |writer, docx| {
+                    let para = Paragraph::new().keep_next(true);
+                    let para = writer.add_inlines_to_para(para, parent.title.clone());
+                    writer.add_paragraph(docx, para)
+                })?;
+            }
+            for child in parent.blocks.iter() {
+                docx = writer.add_block_to_doc(docx, child)?
+            }
+            Ok(docx)
+        })?;
+
+        // what was just written moves into the box
+        let mut cell = TableCell::new().width(TEXT_WIDTH, WidthType::Dxa);
+        let mut ends_with_paragraph = false;
+        for child in docx.document.children.split_off(start) {
+            match child {
+                DocumentChild::Paragraph(para) => {
+                    cell = cell.add_paragraph(*para);
+                    ends_with_paragraph = true;
+                }
+                DocumentChild::Table(table) => {
+                    cell = cell.add_table(*table);
+                    ends_with_paragraph = false;
+                }
+                other => docx.document.children.push(other),
+            }
         }
-        self.reset_style();
-        Ok(docx)
+        // (a cell has to end with a paragraph)
+        if !ends_with_paragraph {
+            cell = cell.add_paragraph(Paragraph::new());
+        }
+        let table = Table::new(vec![TableRow::new(vec![cell])])
+            .set_grid(vec![TEXT_WIDTH])
+            .set_borders(box_borders())
+            // 6pt above the text and 7pt beside it; its last paragraph leaves space below
+            .margins(TableCellMargins::new().margin(120, 144, 0, 144));
+        Ok(docx.add_table(table).add_paragraph(space_after_table()))
     }
 
     fn add_quote(&mut self, docx: Docx, parent: &ParentBlock) -> Result<Docx, DocxRenderError> {
+        let docx = self.add_title(docx, &parent.title, None)?;
         self.in_style(docx, DocumentStyles::Quote, |writer, mut docx| {
             for child in parent.blocks.iter() {
                 docx = writer.add_block_to_doc(docx, child)?
@@ -623,11 +742,9 @@ impl DocxWriter {
             title = self.add_inlines_to_para(title, table.title.clone());
             docx = self.add_paragraph(docx, title)?;
         }
-        // an empty line, so that what follows doesn't sit against the table
-        let space = Paragraph::new()
-            .style(&DocumentStyles::NoSpacing.style_id())
-            .line_spacing(single_spacing());
-        Ok(docx.add_table(Table::new(rows)).add_paragraph(space))
+        Ok(docx
+            .add_table(Table::new(rows))
+            .add_paragraph(space_after_table()))
     }
 
     fn add_block_macro(
@@ -759,6 +876,28 @@ impl DocxWriter {
                 .collect(),
         }
     }
+}
+
+/// An empty line, so that what follows a table doesn't sit against it
+fn space_after_table() -> Paragraph {
+    Paragraph::new()
+        .style(&DocumentStyles::NoSpacing.style_id())
+        .line_spacing(single_spacing())
+}
+
+/// A 1pt black line around a table of one cell
+fn box_borders() -> TableBorders {
+    [
+        TableBorderPosition::Top,
+        TableBorderPosition::Left,
+        TableBorderPosition::Bottom,
+        TableBorderPosition::Right,
+    ]
+    .into_iter()
+    // (border widths are in eighths of a point)
+    .fold(TableBorders::new(), |borders, position| {
+        borders.set(TableBorder::new(position).size(8))
+    })
 }
 
 /// Single line spacing, with nothing added after the paragraph

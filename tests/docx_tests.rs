@@ -8,6 +8,7 @@ mod docx_tests {
 
     use crate::common::{
         assert_rendered_docx_runs_match_expected, generate_temp_image, rendered_docx_part,
+        rendered_docx_runs,
     };
     use asciidocr::backends::docx::render_docx;
     use asciidocr::parser::Parser;
@@ -653,6 +654,125 @@ mod docx_tests {
         let lines = lines_and_keeps("[verse]\none\n\nafter\n");
         let texts: Vec<&str> = lines.iter().map(|(text, _)| text.as_str()).collect();
         assert_eq!(texts, ["one", "", "after"]);
+    }
+
+    fn paragraph_texts(adoc: &str) -> Vec<String> {
+        docx_paragraphs(adoc).into_iter().map(|p| p.text).collect()
+    }
+
+    /// An admonition starts with its label in bold capitals, on the line of its first text
+    #[rstest]
+    #[case::paragraph_form("NOTE: text\n", &["NOTE: text"])]
+    #[case::block_form("[WARNING]\n====\none\n\ntwo\n====\n", &["WARNING: one", "two"])]
+    #[case::titled(".Mind\n[TIP]\n====\none\n====\n", &["TIP: Mind", "one"])]
+    #[case::list_first("[NOTE]\n====\n* a\n====\n", &["NOTE:", "a"])]
+    fn admonitions_start_with_their_label(#[case] adoc: &str, #[case] expected: &[&str]) {
+        assert_eq!(paragraph_texts(adoc), expected);
+        let first_run = &rendered_docx_runs(adoc)[0][0];
+        assert!(
+            first_run.bold && first_run.text.starts_with(char::is_uppercase),
+            "{first_run:?}"
+        );
+    }
+
+    #[test]
+    fn admonitions_are_single_spaced_and_indented() {
+        let style = style_properties("NOTE: a\n", "Admonition Text");
+        for property in [
+            "spacing line=240",
+            "ind left=720",
+            "ind right=720",
+            "ind firstLine=0",
+        ] {
+            assert!(
+                style.contains(&property.to_string()),
+                "{property}: {style:?}"
+            );
+        }
+    }
+
+    /// A sidebar is a table of one cell with a 1pt border, holding its centered, bold title and
+    /// everything in it
+    #[test]
+    fn sidebars_are_boxed() {
+        let adoc = ".Side\n****\none\n\n* a\n\n|===\n|x\n|===\n****\n\nafter\n";
+        let document = rendered_docx_part(adoc, "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let body = doc
+            .descendants()
+            .find(|n| n.is_element() && n.tag_name().name() == "body")
+            .unwrap();
+        let boxed = body.first_element_child().unwrap();
+        assert_eq!(boxed.tag_name().name(), "tbl", "{document}");
+        let text: String = boxed
+            .descendants()
+            .filter(|n| n.is_element() && n.tag_name().name() == "t")
+            .filter_map(|n| n.text())
+            .collect();
+        assert_eq!(text, "Sideoneax");
+        assert_eq!(inner_attr(boxed, "top", "sz").as_deref(), Some("8"));
+        // the text doesn't sit against the top of the box
+        let margins = boxed
+            .descendants()
+            .find(|n| n.is_element() && n.tag_name().name() == "tblCellMar")
+            .expect("no cell margins");
+        assert_eq!(inner_attr(margins, "top", "w").as_deref(), Some("120"));
+        let title = boxed
+            .descendants()
+            .find(|n| n.is_element() && n.tag_name().name() == "p")
+            .unwrap();
+        assert_eq!(
+            inner_attr(title, "pStyle", "val").as_deref(),
+            Some("Sidebar Title")
+        );
+        let style = style_properties(adoc, "Sidebar Title");
+        assert!(style.contains(&"jc val=center".to_string()), "{style:?}");
+        assert!(style.contains(&"b".to_string()), "{style:?}");
+        assert_eq!(
+            docx_paragraphs(adoc).last().unwrap().style.as_deref(),
+            Some("Normal")
+        );
+    }
+
+    #[test]
+    fn empty_sidebars_can_be_written() {
+        assert!(paragraph_texts("****\n****\n").is_empty());
+    }
+
+    /// List, code, example and quote titles go above their blocks, in italics
+    #[rstest]
+    #[case::list(".T\n* a\n", &["T", "a"])]
+    #[case::ordered_list(".T\n. a\n", &["T", "a"])]
+    #[case::description_list(".T\nx:: a\n", &["T", "x", "a"])]
+    #[case::listing(".T\n----\na\n----\n", &["T", "a"])]
+    #[case::literal(".T\n....\na\n....\n", &["T", "a"])]
+    #[case::example(".T\n====\na\n====\n", &["T", "a"])]
+    #[case::quote(".T\n____\na\n____\n", &["T", "a"])]
+    #[case::attached_listing("* i\n+\n.T\n----\na\n----\n", &["i", "T", "a"])]
+    fn block_titles_are_italic_above(#[case] adoc: &str, #[case] expected: &[&str]) {
+        assert_eq!(paragraph_texts(adoc), expected);
+        let title = docx_paragraphs(adoc)
+            .into_iter()
+            .find(|p| p.text == "T")
+            .unwrap();
+        assert_eq!(title.style.as_deref(), Some("Block Title"));
+        assert!(style_properties(adoc, "Block Title").contains(&"i".to_string()));
+    }
+
+    #[test]
+    fn examples_are_indented_on_the_left() {
+        let style = style_properties("====\na\n====\n", "Example Text");
+        assert!(style.contains(&"ind left=720".to_string()), "{style:?}");
+        assert!(style.contains(&"ind firstLine=0".to_string()), "{style:?}");
+    }
+
+    /// A description list's term is bold, with the description a tab in on the next line
+    #[test]
+    fn description_lists() {
+        let paragraphs = docx_paragraphs("x:: a\n");
+        assert_eq!(paragraphs[0].style.as_deref(), Some("Definition Term"));
+        assert!(style_properties("x:: a\n", "Definition Term").contains(&"b".to_string()));
+        assert!(style_properties("x:: a\n", "Definition").contains(&"ind left=720".to_string()));
     }
 
     /// A conversion that fails leaves an existing output file alone, and says what was missing

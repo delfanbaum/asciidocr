@@ -33,8 +33,8 @@ blocks are parsed but not rendered.
 
 Titles on lists:: A block title above a list (`.Title` then `* item`) is
 parsed and kept in the ASG, and is rendered by the Asciidoctor-style HTML
-backend. It is intentionally not rendered by the HTMLBook backend (or the DOCX
-backend) yet; the HTMLBook backend logs a warning instead.
+and DOCX backends. It is intentionally not rendered by the HTMLBook backend yet,
+which logs a warning instead.
 
 Titles on paragraphs:: Not supported, and not planned. The paragraph is kept,
 and the title is dropped with a warning.
@@ -159,7 +159,6 @@ The DOCX backend is experimental.
 
 * Blocks attached to list items (with `+`) are written as indented paragraphs
   of plain text, so an attached listing loses its monospace font, for example
-* Titles on lists
 * Headers on tables
 * Footnotes are included in-line and highlighted, not as footnotes
 * Only checked in LibreOffice so far (not in Word)

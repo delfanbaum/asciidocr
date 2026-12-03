@@ -7,8 +7,11 @@ pub enum DocumentStyles {
     Monospace,
     Title,
     Heading(usize),
-    SectionTitle(String),
-    SectionText(String),
+    BlockTitle,
+    AdmonitionText,
+    ExampleText,
+    SidebarTitle,
+    SidebarText,
     Quote,
     Verse,
     ListParagraph,
@@ -28,8 +31,11 @@ impl DocumentStyles {
             DocumentStyles::Monospace => "Monospace".into(),
             DocumentStyles::Title => "Title".into(),
             DocumentStyles::Heading(level) => format!("Heading {}", level),
-            DocumentStyles::SectionTitle(section_name) => format!("{} Title", section_name),
-            DocumentStyles::SectionText(section_name) => format!("{} Text", section_name),
+            DocumentStyles::BlockTitle => "Block Title".into(),
+            DocumentStyles::AdmonitionText => "Admonition Text".into(),
+            DocumentStyles::ExampleText => "Example Text".into(),
+            DocumentStyles::SidebarTitle => "Sidebar Title".into(),
+            DocumentStyles::SidebarText => "Sidebar Text".into(),
             DocumentStyles::Quote => "Quote".into(),
             DocumentStyles::Verse => "Verse".into(),
             DocumentStyles::ListParagraph => "ListParagraph".into(),
@@ -76,26 +82,37 @@ impl DocumentStyles {
                     .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None)
                     .bold()
             }
-            DocumentStyles::SectionTitle(section_name) => {
-                let style_name = format!("{} Title", section_name);
-                Style::new(&style_name, StyleType::Paragraph)
-                    .name(&style_name)
-                    .based_on("Title")
-                    .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None)
-                    .bold()
-            }
-            DocumentStyles::SectionText(section_name) => {
-                let style_name = format!("{} Text", section_name);
-                Style::new(&style_name, StyleType::Paragraph)
-                    .name(&style_name)
-                    .based_on("Normal")
-                    .indent(
-                        Some(720),
-                        Some(SpecialIndentType::FirstLine(360)),
-                        Some(720),
-                        None,
-                    )
-            }
+            DocumentStyles::BlockTitle => Style::new("Block Title", StyleType::Paragraph)
+                .name("Block Title")
+                .based_on("Normal")
+                .italic()
+                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+            DocumentStyles::AdmonitionText => Style::new("Admonition Text", StyleType::Paragraph)
+                .name("Admonition Text")
+                .based_on("Normal")
+                .line_spacing(LineSpacing::new().line(240).after(240))
+                .indent(
+                    Some(720),
+                    Some(SpecialIndentType::FirstLine(0)),
+                    Some(720),
+                    None,
+                ),
+            DocumentStyles::ExampleText => Style::new("Example Text", StyleType::Paragraph)
+                .name("Example Text")
+                .based_on("Normal")
+                .indent(Some(720), Some(SpecialIndentType::FirstLine(0)), None, None),
+            DocumentStyles::SidebarTitle => Style::new("Sidebar Title", StyleType::Paragraph)
+                .name("Sidebar Title")
+                .based_on("Normal")
+                .bold()
+                .align(AlignmentType::Center)
+                .line_spacing(LineSpacing::new().line(240).after(240))
+                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+            DocumentStyles::SidebarText => Style::new("Sidebar Text", StyleType::Paragraph)
+                .name("Sidebar Text")
+                .based_on("Normal")
+                .line_spacing(LineSpacing::new().line(240).after(240))
+                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
             DocumentStyles::Quote => Style::new("Quote", StyleType::Paragraph)
                 .name("Quote")
                 .based_on("Normal")

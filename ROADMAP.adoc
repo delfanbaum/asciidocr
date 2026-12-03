@@ -410,7 +410,7 @@ document
 * [x] Thematic break styling is correct (i.e., centered)
 * [x] Styles for the body, title, running header, headings, quotes, verse and
   code, as in the table above
-* [ ] Admonitions, sidebars, examples, description lists and block titles
+* [x] Admonitions, sidebars, examples, description lists and block titles
 * [ ] Figure captions, and clickable links and cross references
 * [ ] Poetry (`verse`) renders correctly
 * [ ] Code (`literal` and `code`) renders correctly
