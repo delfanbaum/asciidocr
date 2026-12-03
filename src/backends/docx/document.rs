@@ -4,8 +4,8 @@ use std::{fs, path::PathBuf};
 use docx_rs::{
     AlignmentType, BookmarkEnd, BookmarkStart, BreakType, DocumentChild, Docx, Footnote, Header,
     Hyperlink, HyperlinkType, Indent, IndentLevel, LineSpacing, Numbering, NumberingId, PageMargin,
-    PageNum, Paragraph, ParagraphChild, Pic, Run, RunChild, RunFonts, SpecialIndentType, Style,
-    Styles, Table, TableBorder, TableBorderPosition, TableBorders, TableCell, TableCellContent,
+    PageNum, Paragraph, ParagraphChild, Pic, Run, RunChild, SpecialIndentType, Style, Styles,
+    Table, TableBorder, TableBorderPosition, TableBorders, TableCell, TableCellContent,
     TableCellMargins, TableChild, TableRow, TableRowChild, Text, VertAlignType, WidthType,
 };
 use once_cell::sync::Lazy;
@@ -24,7 +24,7 @@ use crate::graph::{
 use super::numbering::{
     LEVELS, bullet_abstract_numbering, level_indent, ordered_abstract_numbering,
 };
-use super::styles::DocumentStyles;
+use super::styles::{DocumentStyles, font};
 
 /// Word's standard measuring unit ("twentieths of a point") in an inch
 const DXA_INCH: i32 = 1440;
@@ -1361,7 +1361,7 @@ fn styled_run(text: &str, variants: &[&InlineSpanVariant]) -> Run {
         run = match variant {
             InlineSpanVariant::Strong => run.bold(),
             InlineSpanVariant::Emphasis => run.italic(),
-            InlineSpanVariant::Code => run.fonts(RunFonts::new().ascii("Courier New")),
+            InlineSpanVariant::Code => run.fonts(font("Courier New")),
             InlineSpanVariant::Mark => run.highlight("yellow"),
             InlineSpanVariant::Subscript => {
                 run.run_property = run.run_property.vert_align(VertAlignType::SubScript);

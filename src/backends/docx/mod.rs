@@ -1,6 +1,7 @@
 //! This module contains document and style-building code for the docx output
 mod document;
 mod numbering;
+mod schema;
 mod styles;
 
 use std::{fs, io::Cursor, path::Path};
@@ -92,6 +93,18 @@ pub fn render_docx(graph: &Asg, output_path: &Path) -> Result<(), ConversionErro
     xml_docx.settings = strip_east_asian_layout_flags(xml_docx.settings);
     xml_docx.styles = strip_default_normal_style(xml_docx.styles);
     xml_docx.footnotes = finish_footnotes(xml_docx.footnotes);
+    // (last, as the changes above look for docx-rs's own output)
+    for part in [
+        &mut xml_docx.document,
+        &mut xml_docx.styles,
+        &mut xml_docx.numberings,
+        &mut xml_docx.footnotes,
+    ]
+    .into_iter()
+    .chain(&mut xml_docx.headers)
+    {
+        *part = schema::order_elements(std::mem::take(part));
+    }
     // the file is only written once the whole document is, so that a failed conversion leaves
     // an existing one alone
     let mut file = Cursor::new(Vec::new());

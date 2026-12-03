@@ -1085,6 +1085,115 @@ mod docx_tests {
         assert!(!rendered_docx_part(adoc, "word/footnotes.xml").contains("hyperlink"));
     }
 
+    /// The order the OOXML schema (ECMA-376) gives the children of the elements whose children we
+    /// write; Word can refuse a file that breaks it
+    const SCHEMA_ORDER: &[(&str, &str)] = &[
+        (
+            "pPr",
+            "pStyle keepNext keepLines pageBreakBefore numPr spacing ind jc outlineLvl rPr",
+        ),
+        (
+            "rPr",
+            "rStyle rFonts b bCs i iCs color sz szCs highlight u vertAlign",
+        ),
+        ("style", "name basedOn next qFormat pPr rPr"),
+        (
+            "tblPr",
+            "tblStyle tblW jc tblInd tblBorders tblLayout tblCellMar",
+        ),
+        (
+            "sectPr",
+            "headerReference footerReference pgSz pgMar cols docGrid",
+        ),
+    ];
+
+    #[test]
+    fn xml_is_in_schema_order() {
+        let adoc = "= T\nA\n\n== H\n\n*_`a`_* #m# ^s^ http://x.com[l].footnote:[*n*]\n\n\
+                    <<<\n\n.L\n. one\n+\n|===\n|c\n|===\n\n.S\n****\nb\n****\n\n\
+                    NOTE: n\n\n[verse]\nv\n\n'''\n";
+        let parts = rendered_docx_parts(
+            adoc,
+            [
+                "word/document.xml",
+                "word/styles.xml",
+                "word/numbering.xml",
+                "word/footnotes.xml",
+                "word/header1.xml",
+            ],
+        );
+        let mut problems = vec![];
+        for xml in &parts {
+            let doc = roxmltree::Document::parse(xml).expect("not XML");
+            for element in doc.descendants().filter(|n| n.is_element()) {
+                let name = element.tag_name().name();
+                let Some((_, order)) = SCHEMA_ORDER.iter().find(|(n, _)| *n == name) else {
+                    continue;
+                };
+                let children: Vec<&str> = element
+                    .children()
+                    .filter(|n| n.is_element())
+                    .map(|n| n.tag_name().name())
+                    .collect();
+                let order: Vec<&str> = order.split_whitespace().collect();
+                let places: Vec<usize> = children
+                    .iter()
+                    .map(|child| {
+                        order
+                            .iter()
+                            .position(|o| o == child)
+                            .unwrap_or_else(|| panic!("no place for {child} in {name}"))
+                    })
+                    .collect();
+                if !places.is_sorted() {
+                    problems.push(format!("{name}: {children:?}"));
+                }
+            }
+        }
+        problems.sort();
+        problems.dedup();
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    /// Putting elements in order leaves the text alone
+    #[test]
+    fn reordering_keeps_text() {
+        let adoc = "a < b > c & \"d\"  é 詩\n";
+        assert_eq!(paragraph_texts(adoc), ["a < b > c & \"d\"  é 詩"]);
+    }
+
+    /// Fonts are set for more than the ASCII characters, so that accented letters and
+    /// right-to-left or complex scripts don't fall back to another font
+    #[rstest]
+    #[case::body("a\n", "Normal", "Times New Roman")]
+    #[case::code("----\na\n----\n", "Monospace", "Courier New")]
+    #[case::poem("[verse]\na\n", "No Spacing", "Times New Roman")]
+    fn fonts_cover_more_than_ascii(#[case] adoc: &str, #[case] style: &str, #[case] font: &str) {
+        let properties = style_properties(adoc, style);
+        for script in ["ascii", "hAnsi", "cs"] {
+            let property = format!("rFonts {script}={font}");
+            assert!(properties.contains(&property), "{property}: {properties:?}");
+        }
+    }
+
+    #[test]
+    fn inline_code_fonts_cover_more_than_ascii() {
+        let document = rendered_docx_part("`é`\n", "word/document.xml");
+        assert!(document.contains(r#"w:hAnsi="Courier New""#), "{document}");
+    }
+
+    /// Headings have outline levels, which the navigator and tables of contents go by
+    #[rstest]
+    #[case::first("== A\n", "Heading 1", "0")]
+    #[case::third("== A\n\n=== B\n\n==== C\n", "Heading 3", "2")]
+    fn headings_have_outline_levels(#[case] adoc: &str, #[case] style: &str, #[case] level: &str) {
+        let properties = style_properties(adoc, style);
+        let outline = format!("outlineLvl val={level}");
+        assert!(properties.contains(&outline), "{properties:?}");
+        let name = format!("name val={}", style.to_lowercase());
+        assert!(properties.contains(&name), "{properties:?}");
+    }
+
     /// The running header's text, with `#` where the page number goes
     fn running_header(adoc: &str) -> String {
         let header = rendered_docx_part(adoc, "word/header1.xml");

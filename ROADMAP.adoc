@@ -414,10 +414,10 @@ document
   code, as in the table above
 * [x] Admonitions, sidebars, examples, description lists and block titles
 * [x] Figure captions, and clickable links and cross references
-* [ ] Poetry (`verse`) renders correctly
-* [ ] Code (`literal` and `code`) renders correctly
+* [x] Poetry (`verse`) renders correctly
+* [x] Code (`literal` and `code`) renders correctly
 * [x] Real footnotes instead of highlighted in-line text
-* [ ] Schema element order in the generated XML (`sz` before `rFonts`, `ind`
+* [x] Schema element order in the generated XML (`sz` before `rFonts`, `ind`
   before `spacing`), and `rFonts` set for more than `ascii`
 * [ ] Check the output in Word, not only LibreOffice, and fix what Word
   complains about

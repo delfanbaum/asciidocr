@@ -3,6 +3,11 @@ use docx_rs::{
     AlignmentType, LineSpacing, RunFonts, SpecialIndentType, Style, StyleType, VertAlignType,
 };
 
+/// A font for all the text but East Asian scripts, which keep the word processor's choice
+pub fn font(name: &str) -> RunFonts {
+    RunFonts::new().ascii(name).hi_ansi(name).cs(name)
+}
+
 #[derive(Debug, Clone)]
 pub enum DocumentStyles {
     Normal,
@@ -64,19 +69,19 @@ impl DocumentStyles {
             DocumentStyles::Normal => Style::new("Normal", StyleType::Paragraph)
                 .name("Normal")
                 .size(24)
-                .fonts(RunFonts::new().ascii("Times New Roman"))
+                .fonts(font("Times New Roman"))
                 .line_spacing(LineSpacing::new().line(480))
                 .indent(None, Some(SpecialIndentType::FirstLine(720)), None, None),
             DocumentStyles::NoSpacing => Style::new("No Spacing", StyleType::Paragraph)
                 .name("No Spacing")
                 .size(24)
-                .fonts(RunFonts::new().ascii("Times New Roman"))
+                .fonts(font("Times New Roman"))
                 .line_spacing(LineSpacing::new().line(240))
                 .indent(None, Some(SpecialIndentType::FirstLine(720)), None, None),
             DocumentStyles::Monospace => Style::new("Monospace", StyleType::Paragraph)
                 .name("Monospace")
                 .size(20)
-                .fonts(RunFonts::new().ascii("Courier New"))
+                .fonts(font("Courier New"))
                 .line_spacing(LineSpacing::new().line(240).after(240))
                 .indent(Some(720), Some(SpecialIndentType::FirstLine(0)), None, None),
             DocumentStyles::Title => Style::new("Title", StyleType::Paragraph)
@@ -86,8 +91,11 @@ impl DocumentStyles {
                 .bold(),
             DocumentStyles::Heading(level) => {
                 let heading_style_name = format!("Heading {}", level);
+                // (Word knows its own headings by their lowercase names)
                 Style::new(&heading_style_name, StyleType::Paragraph)
-                    .name(&heading_style_name)
+                    .name(heading_style_name.to_lowercase())
+                    // (outline levels count from 0, and Word has nine)
+                    .outline_lvl(level.saturating_sub(1).min(8))
                     .based_on("Normal")
                     .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None)
                     .bold()
