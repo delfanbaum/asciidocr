@@ -15,6 +15,7 @@ use rstest::rstest;
 #[case::code("asciidoctor-html/blocks-code")]
 #[case::open("asciidoctor-html/blocks-open")]
 #[case::header_details("asciidoctor-html/header-details")]
+#[case::book("asciidoctor-html/book")]
 fn test_full_documents(#[case] fn_pattern: &str) {
     let adoc_fn = format!("{}.adoc", fn_pattern);
     let html_fn = format!("{}.html", fn_pattern);
@@ -58,6 +59,13 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::admonition_attributes("asciidoctor-html/embedded/admonition-attributes")]
 #[case::reference_text("asciidoctor-html/embedded/reference-text")]
 #[case::hyphenated_marks("asciidoctor-html/embedded/hyphenated-marks")]
+#[case::book_structure("asciidoctor-html/embedded/book-structure")]
+#[case::book_part_intros("asciidoctor-html/embedded/book-part-intros")]
+#[case::book_untitled("asciidoctor-html/embedded/book-untitled")]
+#[case::book_without_sections("asciidoctor-html/embedded/book-without-sections")]
+#[case::bibliography("asciidoctor-html/embedded/bibliography")]
+#[case::appendix_caption("asciidoctor-html/embedded/appendix-caption")]
+#[case::no_appendix_caption("asciidoctor-html/embedded/no-appendix-caption")]
 #[case::headings_in_blocks("asciidoctor-html/embedded/headings-in-blocks")]
 #[case::admonition_after_text("asciidoctor-html/embedded/admonition-after-text")]
 #[case::block_styles("asciidoctor-html/embedded/block-styles")]

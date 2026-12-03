@@ -1,0 +1,68 @@
+= A Book
+:doctype: book
+
+= One Paragraph
+
+A single paragraph
+on two lines.
+
+== C1
+
+= A Marked-Up Paragraph
+
+[[intro]]
+[role="lead"]
+Introduced.
+
+== C2
+
+= Two Paragraphs
+
+First.
+
+Second.
+
+== C3
+
+= A List
+
+* item
+
+== C4
+
+= An Admonition
+
+NOTE: Mind this.
+
+== C5
+
+= An Open Block
+
+--
+Inside.
+--
+
+== C6
+
+= A Marked Paragraph
+
+[partintro]
+Marked.
+
+== C7
+
+= A Marked Block
+
+[partintro]
+.About This Part
+--
+First.
+
+Second.
+--
+
+== C8
+
+= Nothing
+
+== C9

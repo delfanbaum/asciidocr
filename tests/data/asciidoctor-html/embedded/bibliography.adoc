@@ -1,0 +1,31 @@
+= T
+
+[bibliography]
+== References
+
+* one
+* two
+** nested
+
+.Titled
+* three
+
+// between
+
+Text.
+
+. numbered
+
+== Elsewhere
+
+[bibliography]
+* five
+
+[appendix]
+== Extra
+
+text
+
+=== Deeper
+
+text

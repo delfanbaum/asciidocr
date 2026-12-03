@@ -1,0 +1,6 @@
+= A Book
+:doctype: book
+
+== First Chapter
+
+Some text.

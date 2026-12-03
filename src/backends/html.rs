@@ -67,7 +67,7 @@ fn open_block_style(block: &Value) -> Option<String> {
 }
 
 /// Where a block starts, as a key to find it by
-fn location_key(line: usize, col: usize, files: &[String]) -> String {
+pub(super) fn location_key(line: usize, col: usize, files: &[String]) -> String {
     format!("{line}:{col}:{}", files.join("\u{0}"))
 }
 
@@ -90,7 +90,7 @@ fn section_ids_by_location(graph: &Asg) -> HashMap<String, String> {
 }
 
 /// The `location_key` of a block, as the templates see it
-fn location_key_of(block: &Value) -> Option<String> {
+pub(super) fn location_key_of(block: &Value) -> Option<String> {
     let start = block
         .get_attr("location")
         .ok()?

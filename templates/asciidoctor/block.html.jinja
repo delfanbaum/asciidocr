@@ -59,16 +59,60 @@ HTMLBook's.
 </div>
 {%- endmacro -%}
 
+{#- What a book part has ahead of its first section is its introduction, which Asciidoctor wraps
+    in a "partintro" open block. A lone paragraph becomes that block itself (taking its id, roles
+    and title), and so does an open block marked `[partintro]`, which is then all of it -#}
+{%- macro render_part_contents(block) %}
+{%- set found = namespace(at=block.blocks | length) %}
+{%- for child in block.blocks %}
+    {%- if child.name == "section" and loop.index0 < found.at %}
+        {%- set found.at = loop.index0 %}
+    {%- endif %}
+{%- endfor %}
+{%- set intro = block.blocks[:found.at] %}
+{%- set rest = block.blocks[found.at:] %}
+{%- set marked = intro and intro[0].name == "open" and open_block_style(intro[0]) == "partintro" %}
+{%- if intro | length == 1 and intro[0].name == "paragraph" %}
+<div{{ wrapper_attrs(intro[0], "openblock partintro") }}>
+{{- render_title(intro[0]) }}
+<div class="content">
+{{ render_inlines(intro[0].inlines) }}
+</div>
+</div>
+{%- elif intro and not marked %}
+<div class="openblock partintro">
+<div class="content">
+{%- for child in intro %}
+{{ render_block(child) }}
+{%- endfor %}
+</div>
+</div>
+{%- else %}
+{%- for child in intro %}
+{{ render_block(child) }}
+{%- endfor %}
+{%- endif %}
+{%- for child in rest %}
+{{ render_block(child) }}
+{%- endfor %}
+{%- endmacro -%}
+
 {#- Asciidoctor wraps the contents of top-level sections (only) in a "sectionbody". A level 0
     section has no wrapper at all: its contents follow its heading -#}
 {%- macro render_section(block) %}
-{%- set title_html = render_inlines(block.title) %}
+{%- set caption = section_caption(block) %}
+{%- set title_html = (caption | escape_text if caption else "") ~ render_inlines(block.title) %}
 {%- set id = section_id(block) %}
+{%- set kind = section_kind(block) %}
 {%- if block.level == 0 %}
 <h1{% if id %} id="{{ id | escape_attr }}"{% endif %}{{ wrapper_attrs(block, "sect0", false) }}>{{ title_html }}</h1>
+{%- if kind == "part" %}
+{{- render_part_contents(block) }}
+{%- else %}
 {%- for child in block.blocks %}
 {{ render_block(child) }}
-{%- endfor -%}
+{%- endfor %}
+{%- endif -%}
 {%- else %}
 <div{{ wrapper_attrs(block, "sect" ~ block.level, false) }}>
 <h{{ block.level + 1 }}{% if id %} id="{{ id | escape_attr }}"{% endif %}>{{ title_html }}</h{{ block.level + 1 }}>
@@ -76,7 +120,11 @@ HTMLBook's.
 <div class="sectionbody">
 {%- endif -%}
 {%- for child in block.blocks %}
+{%- if kind == "bibliography" and child.name == "list" %}
+{{ render_list(child, true) }}
+{%- else %}
 {{ render_block(child) }}
+{%- endif %}
 {%- endfor -%}
 {%- if block.level == 1 %}
 </div>
@@ -86,17 +134,21 @@ HTMLBook's.
 {%- endmacro -%}
 
 {#- Like Asciidoctor, an ordered list is numbered by its marker, not by its depth -#}
-{%- macro render_list(block) %}
+{%- macro render_list(block, in_bibliography=false) %}
 {%- set ordered = block.variant == "ordered" -%}
+{#- a bibliography is an unordered list marked as one, or one without a style directly in a
+    bibliography section -#}
+{%- set style = block.metadata.attributes.positional_1 if block.metadata and block.metadata.attributes else none %}
+{%- set bibliography = not ordered and (style == "bibliography" or (in_bibliography and (not style or style[:1] in ["#", ".", "%"]))) %}
 {%- set numeral_style = numeral_style(block.marker) -%}
 {#- Asciidoctor adds a `type` only for the dot markers (`..`), not the lettered ones (`a.`) -#}
 {%- set numeral_type = {"loweralpha": "a", "lowerroman": "i", "upperalpha": "A", "upperroman": "I"}[numeral_style] if block.marker[:1] == "." -%}
-<div{{ wrapper_attrs(block, 'olist ' ~ numeral_style if ordered else 'ulist') }}>
+<div{{ wrapper_attrs(block, 'olist ' ~ numeral_style if ordered else ('ulist bibliography' if bibliography else 'ulist')) }}>
 {{- render_title(block) }}
 {%- if ordered %}
 <ol class="{{ numeral_style }}"{% if numeral_type %} type="{{ numeral_type }}"{% endif %}>
 {%- else %}
-<ul>
+<ul{% if bibliography %} class="bibliography"{% endif %}>
 {%- endif -%}
 {%- for item in block.items %}
 <li>
@@ -344,7 +396,9 @@ HTMLBook's.
     section, Asciidoctor wraps that content in a "preamble". -#}
 {%- macro render_document_blocks(graph) -%}
 {%- set has_sections = graph.blocks | selectattr("name", "equalto", "section") | list | length > 0 -%}
-{%- set preamble = graph.header and has_sections and graph.blocks and graph.blocks[0].name != "section" -%}
+{#- (a book has one with or without a title or sections) -#}
+{%- set leading = graph.blocks and graph.blocks[0].name != "section" -%}
+{%- set preamble = leading and (doctype() == "book" or (graph.header and has_sections)) -%}
 {%- set state = namespace(open=preamble) -%}
 {%- if preamble %}
 <div id="preamble">
@@ -358,4 +412,9 @@ HTMLBook's.
     {%- endif %}
 {{ render_block(block) }}
 {%- endfor -%}
+{#- (a book's preamble may be all there is) #}
+{%- if state.open %}
+</div>
+</div>
+{%- endif -%}
 {%- endmacro -%}

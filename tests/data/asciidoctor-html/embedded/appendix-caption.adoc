@@ -1,0 +1,9 @@
+= A Book
+:doctype: book
+:appendix-caption: Annex
+
+[appendix]
+== One
+
+[appendix]
+== Two

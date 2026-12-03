@@ -170,7 +170,7 @@ cargo clippy --all-features --all-targets
   with its own block and inline templates.
 - The Asciidoctor-style templates copy Asciidoctor's markup, and Asciidoctor itself (2.0.17) is the
   oracle: fixtures in `tests/data/asciidoctor-html/embedded/` are `asciidoctor -s -o - name.adoc`
-  output (embedded mode, i.e., document contents only), and the five full-document fixtures in
+  output (embedded mode, i.e., document contents only), and the full-document fixtures in
   `tests/data/asciidoctor-html/` cover the shell (header, content, footer). Numbering
   ("Figure 1."), section ids, footnotes and image alt text need per-render state or helpers, so
   they are template functions registered in `src/backends/asciidoctor.rs` (`next_number`,
@@ -178,8 +178,10 @@ cargo clippy --all-features --all-targets
   (`section_id`, `warn`). `section_id(block)` returns the section's ID:
   its explicit one, or the one the parser generated (`src/graph/ids.rs`, which follows
   Asciidoctor's algorithm). Generated IDs are kept out of the JSON output (a `#[serde(skip)]`
-  field), because the TCK's expected ASG has none. Those tests compare whitespace as it renders
-  (see `assert_html_eq`).
+  field), because the TCK's expected ASG has none. So are the document type and each section's
+  kind and label (`src/graph/sections.rs`), which the Asciidoctor-style templates ask for with
+  `doctype()`, `section_kind(block)` and `section_caption(block)`. Those tests compare whitespace
+  as it renders (see `assert_html_eq`).
 - minijinja environments (set up in `src/backends/html.rs`) have autoescape turned off, because the parser
   makes character references (`&#8217;`, `&amp;`) of replacements and of references the author
   wrote, and those must not be escaped again. Templates escape the rest themselves, with the

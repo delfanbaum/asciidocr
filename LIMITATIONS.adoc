@@ -88,9 +88,10 @@ stylesheet. Known gaps:
 * Attribute values that go on to further lines (ending `\` or `+ \`)
 * https://docs.asciidoctor.org/asciidoc/latest/document/doctype/[Document types]:
   `article` and `book` are recognized, and so are a book's parts, chapters and
-  special sections, but the backends don't lay out a book as one yet (appendixes
-  aren't labelled, say). `manpage` and `inline` are treated as `article`, with a
-  warning
+  special sections, but only the Asciidoctor-style backend renders them as
+  Asciidoctor does (labelling appendixes, say). `manpage` and `inline` are
+  treated as `article`, with a warning
+* Bibliography anchors (`[[[label]]]`) stay as text
 * https://docs.asciidoctor.org/asciidoc/latest/sections/section-ref/[Section
   Attributes and styles]
 * Paragraph alignment and indented blocks 
