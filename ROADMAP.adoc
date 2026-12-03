@@ -350,9 +350,68 @@ from Python, and for documents longer than an article.
 
 === DOCX out of "experimental" (M–L)
 
+==== Default format
+
+An academic-like default for literary manuscripts, with our own choices where
+they differ from the references. Turabian's
+https://www.chicagomanualofstyle.org/turabian/Student-Tip-Sheets.html[tip sheets]
+were the starting point, and William Shunn's
+https://www.shunn.net/format/[Proper Manuscript Format] is the common reference
+for literary submissions. We don't claim to follow either: Shunn's layout is to
+be offered later as an option (see "Beyond 0.6").
+
+[cols="1,3"]
+|===
+| Element | Default
+
+| Page | US Letter, 1 in margins, page number top right
+| Body | 12 pt Times New Roman, double-spaced, ragged right, 0.5 in first-line
+indent
+| Title | At the top of the text, bold, left-aligned
+| Running header | The author's last name (the full name if there is no
+separate last name) before the page number, e.g. "Smith 1". Flags to change
+this can come later
+| Headings | Bold, left-aligned, kept with the next paragraph
+| Section (thematic) break | A centered `#`, not bold
+| Block quotes | Double-spaced, indented 0.5 in on the left, not italic; the
+attribution on its own line after an em dash
+| Poetry | Single-spaced with one empty line between stanzas, no left indent,
+and a 0.5 in hanging indent for wrapped lines. Stanzas are kept together on a
+page where possible, and leading spaces are kept. Page breaks are the author's
+to manage
+| Verse title and author | *Above* the poem, when the block gives them: the
+block title, or else the citation title, in bold, then the author in italic in
+parentheses; with both titles, `Block Title (Author, Citation Title)`
+| Code and literal blocks | 10 pt Courier New, single-spaced, indented 0.5 in,
+no box or line numbers
+| Inline formatting | Real italic and bold; code in Courier New; highlight in
+yellow; real superscript and subscript
+| Admonitions | Single-spaced, indented on both sides, starting with a bold
+all-capitals label (`NOTE:`, `WARNING:`)
+| Sidebars | In a 1 pt black box, with the title inside it, centered and bold
+| Examples | Indented, with the title above
+| List, code and example titles | Italic, above the block
+| Lists | The word processor's ordinary bullets and numbering, double-spaced
+| Description lists | The term in bold, the description on the next line,
+indented one tab
+| Tables | 1 pt black borders and bold header rows; the title above, numbered
+("Table 1. Title"), and at least 12 pt of space below
+| Figures | The caption below, single-spaced ("Figure 1. Title")
+| Footnotes | Real footnotes: a superscript number, the note at the bottom of the
+page in 10 pt, single-spaced
+| Links and cross references | Clickable; cross references jump within the
+document
+|===
+
+==== Tasks
+
 * [ ] List continuations and list titles (easier once the 0.3 list work lands)
-* [ ] Headers on tables
-* [ ] Thematic break styling is correct (i.e., centered, bold)
+* [ ] Headers on tables, table borders and table titles
+* [ ] Thematic break styling is correct (i.e., centered)
+* [ ] Styles for the body, title, running header, headings, quotes, verse and
+  code, as in the table above
+* [ ] Admonitions, sidebars, examples, description lists and block titles
+* [ ] Figure captions, and clickable links and cross references
 * [ ] Poetry (`verse`) renders correctly
 * [ ] Code (`literal` and `code`) renders correctly
 * [ ] Real footnotes instead of highlighted in-line text
@@ -811,6 +870,11 @@ the TCK's status is researched and, if it's ready, its pass count is published.
 
 Ideas worth keeping, roughly in the order they follow from the releases above.
 None of them is a commitment.
+
+Alternate DOCX backends or styles:: For example Shunn's manuscript format
+(centered title partway down the first page, contact details and word count, a
+"Surname / Keyword / page" header, a poetry packet), APA, or a school's thesis
+template.
 
 EPUB backend:: HTMLBook is most of the way to EPUB 3 XHTML already; what's
 missing is the packaging (the OPF, the navigation document, and a spine built
