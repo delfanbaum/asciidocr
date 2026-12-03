@@ -2,7 +2,7 @@ use docx_rs::{
     AlignmentType, LineSpacing, RunFonts, SpecialIndentType, Style, StyleType, VertAlignType,
 };
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum DocumentStyles {
     Normal,
     NoSpacing,
@@ -23,6 +23,7 @@ pub enum DocumentStyles {
     Definition,
     ThematicBreak,
     Table,
+    TableHeader,
 }
 
 impl DocumentStyles {
@@ -47,6 +48,7 @@ impl DocumentStyles {
             DocumentStyles::Definition => "Definition".into(),
             DocumentStyles::ThematicBreak => "Thematic Break".into(),
             DocumentStyles::Table => "Table".into(),
+            DocumentStyles::TableHeader => "Table Header".into(),
         }
     }
 
@@ -110,11 +112,10 @@ impl DocumentStyles {
                 .align(AlignmentType::Center)
                 .line_spacing(LineSpacing::new().line(240).after(240))
                 .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+            // the box sets it apart; its text is like the body's
             DocumentStyles::SidebarText => Style::new("Sidebar Text", StyleType::Paragraph)
                 .name("Sidebar Text")
-                .based_on("Normal")
-                .line_spacing(LineSpacing::new().line(240).after(240))
-                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+                .based_on("Normal"),
             DocumentStyles::Quote => Style::new("Quote", StyleType::Paragraph)
                 .name("Quote")
                 .based_on("Normal")
@@ -169,6 +170,10 @@ impl DocumentStyles {
                 .based_on("Normal")
                 .line_spacing(LineSpacing::new().line(240))
                 .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+            DocumentStyles::TableHeader => Style::new("Table Header", StyleType::Paragraph)
+                .name("Table Header")
+                .based_on("Table")
+                .bold(),
         }
     }
 

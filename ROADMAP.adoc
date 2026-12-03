@@ -388,14 +388,16 @@ no box or line numbers
 yellow; real superscript and subscript
 | Admonitions | Single-spaced, indented on both sides, starting with a bold
 all-capitals label (`NOTE:`, `WARNING:`)
-| Sidebars | In a 1 pt black box, with the title inside it, centered and bold
+| Sidebars | In a 1 pt black box, with the title inside it, centered and bold; the
+text is double-spaced, like the body
 | Examples | Indented, with the title above
 | List, code and example titles | Italic, above the block
-| Lists | The word processor's ordinary bullets and numbering, double-spaced
+| Lists | The word processor's ordinary bullets and numbering, spaced like the text
+around them: double, but single in admonitions
 | Description lists | The term in bold, the description on the next line,
 indented one tab
-| Tables | 1 pt black borders, bold header rows and single-spaced cells; the title above, numbered
-("Table 1. Title"), and at least 12 pt of space below
+| Tables | 1 pt black borders, bold header rows and single-spaced cells; the title above, flush
+left, italic and numbered ("Table 1. Title"), and at least 12 pt of space below
 | Figures | The caption below, single-spaced ("Figure 1. Title")
 | Footnotes | Real footnotes: a superscript number, the note at the bottom of the
 page in 10 pt, single-spaced
@@ -406,7 +408,7 @@ document
 ==== Tasks
 
 * [ ] List continuations and list titles (easier once the 0.3 list work lands)
-* [ ] Headers on tables, table borders and table titles
+* [x] Headers on tables, table borders and table titles
 * [x] Thematic break styling is correct (i.e., centered)
 * [x] Styles for the body, title, running header, headings, quotes, verse and
   code, as in the table above

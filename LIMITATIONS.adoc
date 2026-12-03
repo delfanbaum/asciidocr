@@ -160,5 +160,5 @@ The DOCX backend is experimental.
 
 * Blocks attached to list items (with `+`) are written as indented paragraphs
   of plain text, so an attached listing loses its monospace font, for example
-* Headers on tables
+* A table's header row is not repeated when the table runs onto another page
 * Only checked in LibreOffice so far (not in Word)

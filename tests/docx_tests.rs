@@ -536,6 +536,186 @@ mod docx_tests {
         assert_eq!(inner_attr(space, "spacing", "line").as_deref(), Some("240"));
     }
 
+    /// Every line of a table, inside and out, is a 1pt black one
+    #[test]
+    fn table_borders_are_one_point() {
+        let document = rendered_docx_part("|===\n|a |b\n|===\n", "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let borders = doc
+            .descendants()
+            .find(|n| n.is_element() && n.tag_name().name() == "tblBorders")
+            .expect("no borders");
+        let lines: Vec<(String, String, String)> = borders
+            .children()
+            .filter(|n| n.is_element())
+            .map(|line| {
+                let value = |name: &str| {
+                    line.attributes()
+                        .find(|a| a.name() == name)
+                        .map(|a| a.value().to_string())
+                        .unwrap_or_default()
+                };
+                (
+                    line.tag_name().name().to_string(),
+                    value("sz"),
+                    value("color"),
+                )
+            })
+            .collect();
+        assert_eq!(lines.len(), 6, "{lines:?}");
+        for (side, size, color) in &lines {
+            assert_eq!((size.as_str(), color.as_str()), ("8", "000000"), "{side}");
+        }
+    }
+
+    /// The paragraph styles of a table's cells, in order
+    fn cell_styles(adoc: &str) -> Vec<String> {
+        docx_paragraphs(adoc)
+            .into_iter()
+            .filter_map(|p| p.style)
+            .filter(|style| style.starts_with("Table"))
+            .collect()
+    }
+
+    #[rstest]
+    #[case::implicit("|===\n|a |b\n\n|c |d\n|===\n", &["Table Header", "Table Header", "Table", "Table"])]
+    #[case::asked_for("[%header]\n|===\n|a\n|b\n|===\n", &["Table Header", "Table"])]
+    #[case::options("[options=\"header\",cols=\"1\"]\n|===\n|a\n|b\n|===\n", &["Table Header", "Table"])]
+    #[case::none("|===\n|a |b\n|c |d\n|===\n", &["Table", "Table", "Table", "Table"])]
+    #[case::refused("[%noheader]\n|===\n|a |b\n\n|c |d\n|===\n", &["Table", "Table", "Table", "Table"])]
+    fn header_rows_have_their_own_style(#[case] adoc: &str, #[case] expected: &[&str]) {
+        assert_eq!(cell_styles(adoc), expected);
+    }
+
+    #[test]
+    fn table_headers_are_bold_and_single_spaced() {
+        let adoc = "[%header]\n|===\n|a\n|===\n";
+        let style = style_properties(adoc, "Table Header");
+        assert!(
+            style.iter().any(|p| p == "b" || p.starts_with("b ")),
+            "{style:?}"
+        );
+        assert!(
+            style.contains(&"basedOn val=Table".to_string()),
+            "{style:?}"
+        );
+        assert_eq!(style_line_spacing(adoc, "Table").as_deref(), Some("240"));
+    }
+
+    /// A table's title stays on the page with the table
+    #[test]
+    fn table_titles_keep_with_their_tables() {
+        let paragraphs = lines_and_keeps(".One\n|===\n|a\n|===\n");
+        assert_eq!(paragraphs[0], ("Table 1. One".to_string(), true));
+    }
+
+    /// Table titles are flush left and italic, like the titles of lists and code
+    #[test]
+    fn table_titles_are_styled_like_block_titles() {
+        let title = docx_paragraphs(".One\n|===\n|a\n|===\n").remove(0);
+        assert_eq!(title.style.as_deref(), Some("Block Title"));
+    }
+
+    /// The line spacing of each paragraph with text: its own, or else its style's, or else
+    /// Normal's double spacing
+    fn spacing_by_paragraph(adoc: &str) -> Vec<(String, String)> {
+        let document = rendered_docx_part(adoc, "word/document.xml");
+        let styles = rendered_docx_part(adoc, "word/styles.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let styles = roxmltree::Document::parse(&styles).unwrap();
+        let style_line = |id: &str| {
+            let mut id = id.to_string();
+            loop {
+                let style = styles.descendants().find(|n| {
+                    n.tag_name().name() == "style" && n.attributes().any(|a| a.value() == id)
+                })?;
+                if let Some(line) = inner_attr(style, "spacing", "line") {
+                    return Some(line);
+                }
+                id = inner_attr(style, "basedOn", "val")?;
+            }
+        };
+        doc.descendants()
+            .filter(|n| n.is_element() && n.tag_name().name() == "p")
+            .filter_map(|p| {
+                let text: String = p
+                    .descendants()
+                    .filter(|n| n.tag_name().name() == "t")
+                    .filter_map(|n| n.text())
+                    .collect();
+                let line = inner_attr(p, "spacing", "line")
+                    .or_else(|| style_line(&inner_attr(p, "pStyle", "val")?))
+                    .unwrap_or_else(|| "480".to_string());
+                (!text.is_empty()).then_some((text, line))
+            })
+            .collect()
+    }
+
+    /// Everything in an admonition is single-spaced, its lists too
+    #[rstest]
+    #[case::unordered("[NOTE]\n====\n* a\n* b\n====\n")]
+    #[case::ordered("[NOTE]\n====\n. a\n** b\n====\n")]
+    #[case::attached("[NOTE]\n====\n* a\n+\nb\n====\n")]
+    #[case::description("[NOTE]\n====\nterm:: a\n====\n")]
+    #[case::titled_list("[NOTE]\n====\ntext\n\n.Title\n* a\n====\n")]
+    fn lists_in_admonitions_are_single_spaced(#[case] adoc: &str) {
+        let paragraphs = spacing_by_paragraph(adoc);
+        assert!(paragraphs.len() > 1, "{paragraphs:?}");
+        assert!(
+            paragraphs.iter().all(|(_, line)| line == "240"),
+            "{paragraphs:?}"
+        );
+    }
+
+    /// A list in an admonition has space after it, as the admonition's paragraphs do
+    #[rstest]
+    #[case::at_the_end("[NOTE]\n====\n* a\n* b\n====\n\nafter\n")]
+    #[case::before_text("[NOTE]\n====\n* a\n* b\n\n// split\n\nc\n====\n")]
+    fn lists_in_admonitions_have_space_after(#[case] adoc: &str) {
+        let document = rendered_docx_part(adoc, "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let after: Vec<Option<String>> = doc
+            .descendants()
+            .filter(|n| n.tag_name().name() == "p")
+            .filter(|n| n.descendants().any(|c| c.tag_name().name() == "numPr"))
+            .map(|p| inner_attr(p, "spacing", "after"))
+            .collect();
+        assert_eq!(after, [None, Some("240".to_string())]);
+    }
+
+    /// A sidebar is double-spaced like the text around it, and so are its lists; the spacing of
+    /// an admonition stops where it ends
+    #[rstest]
+    #[case::sidebar("****\ntext\n\n* a\n****\n")]
+    #[case::after_an_admonition("NOTE: x\n\ntext\n\n* a\n")]
+    fn lists_follow_the_spacing_around_them(#[case] adoc: &str) {
+        let paragraphs = spacing_by_paragraph(adoc);
+        let lines: Vec<&str> = paragraphs
+            .iter()
+            .filter(|(text, _)| !text.starts_with("NOTE"))
+            .map(|(_, line)| line.as_str())
+            .collect();
+        assert_eq!(lines, ["480", "480"], "{paragraphs:?}");
+    }
+
+    /// Text after a list is back in the style of the block around the list
+    #[rstest]
+    #[case::admonition(
+        "[NOTE]\n====\nx\n\n* a\n\n// split\n\nlast\n====\n",
+        "Admonition Text"
+    )]
+    #[case::sidebar("****\n* a\n\n// split\n\nlast\n****\n", "Sidebar Text")]
+    #[case::example("====\n* a\n\n// split\n\nlast\n====\n", "Example Text")]
+    #[case::quote("____\n* a\n\n// split\n\nlast\n____\n", "Quote")]
+    #[case::description_list("****\nt:: a\n\n// split\n\nlast\n****\n", "Sidebar Text")]
+    fn text_after_a_list_keeps_the_surrounding_style(#[case] adoc: &str, #[case] expected: &str) {
+        let last = docx_paragraphs(adoc)
+            .into_iter()
+            .find(|p| p.text == "last")
+            .expect("no last paragraph");
+        assert_eq!(last.style.as_deref(), Some(expected));
+    }
+
     /// The running header's text, with `#` where the page number goes
     fn running_header(adoc: &str) -> String {
         let header = rendered_docx_part(adoc, "word/header1.xml");

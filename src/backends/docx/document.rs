@@ -97,6 +97,8 @@ pub struct DocxWriter {
     verbatim: bool,
     /// whether the text being written is a footnote's
     in_footnote: bool,
+    /// whether the blocks being written are an admonition's
+    in_admonition: bool,
     /// how many titled tables have been written, to number them
     table_count: usize,
     /// the id for the next numbering definition (docx-rs writes a default one with id 1)
@@ -125,6 +127,7 @@ impl DocxWriter {
             line_break_before: false,
             verbatim: false,
             in_footnote: false,
+            in_admonition: false,
             table_count: 0,
             next_numbering_id: 2,
             bullet_numbering: None,
@@ -170,6 +173,17 @@ impl DocxWriter {
         Ok(())
     }
 
+    /// List items have no space between them, so in an admonition, whose paragraphs are set
+    /// apart by space, the outermost list gets some after its last line
+    fn space_after_list(&self, docx: &mut Docx) {
+        if self.in_admonition
+            && self.list_depth == 0
+            && let Some(DocumentChild::Paragraph(para)) = docx.document.children.last_mut()
+        {
+            para.property.line_spacing = Some(LineSpacing::new().line(240).after(240));
+        }
+    }
+
     /// Writes a block. Lists nest as deeply as their author likes, so the document goes down
     /// through them by reference: a `Docx` is a large value, and (in a debug build) passing it by
     /// value through each level of a deeply nested list overflows a small stack.
@@ -177,17 +191,24 @@ impl DocxWriter {
         match block {
             Block::Section(section) => Self::update(docx, |d| self.add_section(d, section))?,
             Block::List(list) => {
+                let surrounding = self.current_style.clone();
                 Self::update(docx, |d| self.add_title(d, &list.title, None))?;
-                self.add_list(docx, list)?
+                self.add_list(docx, list)?;
+                // what follows is styled as the block around the list is
+                self.current_style = surrounding;
+                self.space_after_list(docx);
             }
             Block::ListItem(item) => {
                 self.add_list_item(docx, item, DocumentStyles::ListParagraph)?
             }
             Block::DList(list) => {
+                let surrounding = self.current_style.clone();
                 Self::update(docx, |d| self.add_title(d, &list.title, None))?;
                 for item in list.items.iter() {
                     self.write_block(docx, item)?
                 }
+                self.current_style = surrounding;
+                self.space_after_list(docx);
             }
             Block::DListItem(item) => self.add_dlist_item(docx, item)?,
             Block::Break(block) => match block.variant {
@@ -266,7 +287,6 @@ impl DocxWriter {
             }
         }
         self.numbering = parent_numbering;
-        self.reset_style();
         Ok(())
     }
 
@@ -610,32 +630,46 @@ impl DocxWriter {
             .as_ref()
             .map_or_else(String::new, |variant| variant.to_string().to_uppercase());
 
-        self.in_style(docx, DocumentStyles::AdmonitionText, |writer, mut docx| {
-            let mut para =
-                Paragraph::new().add_run(Run::new().add_text(format!("{label}:")).bold());
-            // the label shares its line with the title, or else with the first paragraph
-            let first_line = if !title.is_empty() {
-                Some(title.clone())
-            } else if let Some((Block::LeafBlock(first), rest)) = blocks.split_first()
-                && first.name == LeafBlockName::Paragraph
-            {
-                blocks = rest;
-                Some(first.inlines())
-            } else {
-                None
-            };
-            para = match first_line {
-                Some(inlines) => {
-                    writer.add_inlines_to_para(para.add_run(Run::new().add_text(" ")), inlines)
+        let start = docx.document.children.len();
+        let surrounding = std::mem::replace(&mut self.in_admonition, true);
+        let mut docx =
+            self.in_style(docx, DocumentStyles::AdmonitionText, |writer, mut docx| {
+                let mut para =
+                    Paragraph::new().add_run(Run::new().add_text(format!("{label}:")).bold());
+                // the label shares its line with the title, or else with the first paragraph
+                let first_line = if !title.is_empty() {
+                    Some(title.clone())
+                } else if let Some((Block::LeafBlock(first), rest)) = blocks.split_first()
+                    && first.name == LeafBlockName::Paragraph
+                {
+                    blocks = rest;
+                    Some(first.inlines())
+                } else {
+                    None
+                };
+                para = match first_line {
+                    Some(inlines) => {
+                        writer.add_inlines_to_para(para.add_run(Run::new().add_text(" ")), inlines)
+                    }
+                    None => para.keep_next(true),
+                };
+                docx = writer.add_paragraph(docx, para)?;
+                for child in blocks {
+                    docx = writer.add_block_to_doc(docx, child)?
                 }
-                None => para.keep_next(true),
-            };
-            docx = writer.add_paragraph(docx, para)?;
-            for child in blocks {
-                docx = writer.add_block_to_doc(docx, child)?
+                Ok(docx)
+            })?;
+        self.in_admonition = surrounding;
+
+        // lists and the like have styles of their own, but are single-spaced here too
+        for child in docx.document.children.iter_mut().skip(start) {
+            if let DocumentChild::Paragraph(para) = child
+                && para.property.line_spacing.is_none()
+            {
+                para.property.line_spacing = Some(LineSpacing::new().line(240));
             }
-            Ok(docx)
-        })
+        }
+        Ok(docx)
     }
 
     fn add_example(&mut self, docx: Docx, parent: &ParentBlock) -> Result<Docx, DocxRenderError> {
@@ -651,6 +685,8 @@ impl DocxWriter {
     /// Writes a sidebar as a box: a table of one cell, which can hold any kind of block
     fn add_sidebar(&mut self, docx: Docx, parent: &ParentBlock) -> Result<Docx, DocxRenderError> {
         let start = docx.document.children.len();
+        // a box inside an admonition is spaced as any other box is
+        let surrounding = std::mem::replace(&mut self.in_admonition, false);
         let mut docx = self.in_style(docx, DocumentStyles::SidebarText, |writer, mut docx| {
             if !parent.title.is_empty() {
                 docx = writer.in_style(docx, DocumentStyles::SidebarTitle, |writer, docx| {
@@ -664,6 +700,7 @@ impl DocxWriter {
             }
             Ok(docx)
         })?;
+        self.in_admonition = surrounding;
 
         // what was just written moves into the box
         let mut cell = TableCell::new().width(TEXT_WIDTH, WidthType::Dxa);
@@ -717,8 +754,12 @@ impl DocxWriter {
     }
 
     fn add_table(&mut self, mut docx: Docx, table: &ParentBlock) -> Result<Docx, DocxRenderError> {
-        // TODO: headers on tables
-        docx = self.set_style(docx, DocumentStyles::Table)?;
+        docx = self.add_style(docx, DocumentStyles::Table.generate())?;
+        docx = self.add_style(docx, DocumentStyles::TableHeader.generate())?;
+        let has_header = table
+            .metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.options.iter().any(|option| option == "header"));
         let mut cols: usize = 0;
         if let Some(ref metadata) = table.metadata
             && let Some(col_num) = metadata.attributes.get("cols")
@@ -730,10 +771,15 @@ impl DocxWriter {
         }
         let mut rows: Vec<TableRow> = vec![];
         // the cells are in one list; the last row may be short
-        for row in table.blocks.chunks(cols.max(1)) {
+        for (row_number, row) in table.blocks.chunks(cols.max(1)).enumerate() {
+            let style = if has_header && row_number == 0 {
+                DocumentStyles::TableHeader
+            } else {
+                DocumentStyles::Table
+            };
             let mut cells: Vec<TableCell> = vec![];
             for block in row {
-                let mut para = Paragraph::new().style(&DocumentStyles::Table.style_id());
+                let mut para = Paragraph::new().style(&style.style_id());
                 para = self.add_inlines_to_para(para, block.inlines());
                 cells.push(TableCell::new().add_paragraph(para));
             }
@@ -746,12 +792,16 @@ impl DocxWriter {
         if !table.title.is_empty() {
             self.table_count += 1;
             let number = format!("Table {}. ", self.table_count);
-            let mut title = Paragraph::new().add_run(Run::new().add_text(number));
-            title = self.add_inlines_to_para(title, table.title.clone());
-            docx = self.add_paragraph(docx, title)?;
+            docx = self.in_style(docx, DocumentStyles::BlockTitle, |writer, docx| {
+                let title = Paragraph::new()
+                    .keep_next(true)
+                    .add_run(Run::new().add_text(number));
+                let title = writer.add_inlines_to_para(title, table.title.clone());
+                writer.add_paragraph(docx, title)
+            })?;
         }
         Ok(docx
-            .add_table(Table::new(rows))
+            .add_table(Table::new(rows).set_borders(table_borders()))
             .add_paragraph(space_after_table()))
     }
 
@@ -908,6 +958,15 @@ fn space_after_table() -> Paragraph {
     Paragraph::new()
         .style(&DocumentStyles::NoSpacing.style_id())
         .line_spacing(single_spacing())
+}
+
+/// 1pt black lines around a table and between its cells
+fn table_borders() -> TableBorders {
+    [TableBorderPosition::InsideH, TableBorderPosition::InsideV]
+        .into_iter()
+        .fold(box_borders(), |borders, position| {
+            borders.set(TableBorder::new(position).size(8))
+        })
 }
 
 /// A 1pt black line around a table of one cell
