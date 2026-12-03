@@ -21,7 +21,7 @@ use super::*;
 static RE_WHITESPACE_NEWLINE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"\s*\n"#).unwrap());
 
 /// Stands for a note's own number until the file is written (see
-/// [`super::finish_footnotes`]); a character from Unicode's private use area, which no text needs
+/// `finish_footnotes` in `postprocess`); a character from Unicode's private use area, which no text needs
 pub const FOOTNOTE_NUMBER: &str = "\u{F8FF}\u{E000}";
 
 /// Where a link goes

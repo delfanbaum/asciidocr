@@ -344,7 +344,6 @@ fn test_count_words(#[case] document: &str, #[case] args: &[&str], #[case] expec
     assert_eq!(file_names(dir.path()), ["doc.adoc"]);
 }
 
-/// A DOCX conversion that can't read an image says why, once
 #[cfg(feature = "docx")]
 #[test]
 fn test_docx_title_page() {
@@ -375,6 +374,7 @@ fn test_title_page_option_refusals(#[case] args: &[&str], #[case] message: &str)
     assert!(errors.contains(message), "{errors}");
 }
 
+/// A DOCX conversion that can't read an image says why, once
 #[cfg(feature = "docx")]
 #[test]
 fn test_docx_missing_image_is_reported_once() {

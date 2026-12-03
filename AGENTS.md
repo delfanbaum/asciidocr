@@ -17,8 +17,9 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   `metadata`, `substitutions`). They roughly follow the official Asciidoc ASG schema and are all
   `serde`-serializable. That serialization is how the JSON/TCK output and the templates work.
 - `src/backends/`: `htmlbook.rs` and `asciidoctor.rs` (the HTML backends, rendered with minijinja,
-  with what they share in `html.rs`) and `docx/` (behind the `docx` feature). The `Backends` enum
-  in `backends/mod.rs` is also the CLI's `--backend` value enum.
+  with what they share in `html.rs`) and `docx/` (behind the `docx` feature: `writer/` turns blocks
+  into `docx-rs` elements, and `postprocess/` changes the XML that `docx-rs` writes). The
+  `Backends` enum in `backends/mod.rs` is also the CLI's `--backend` value enum.
 - `src/errors.rs`: every error type, defined with `thiserror`.
 - `src/bin/asciidocr/`: the CLI (`clap` derive in `cli.rs`).
 - `templates/`: HTML templates, embedded at compile time with `include_str!`. Changing a
@@ -81,7 +82,8 @@ cargo clippy --all-features --all-targets
   fixture cut off and mutated, checked for panics and hangs; the full run is
   `cargo test --all-features --test fuzz_tests -- --ignored`, which CI runs for PRs into `main`, and
   anything it finds becomes a test of its own in the area's test file), and `cli_tests` (which
-  runs the `asciidocr` binary itself). Each one starts
+  runs the `asciidocr` binary itself). `docx_tests` is a directory, with a module for each area
+  and its helpers in `tests/common/docx.rs`. Each one starts
   with `pub mod common;` (except `cli_tests`) and uses the shared helpers in `tests/common/mod.rs`:
   - `assert_parsed_doc_matches_expected_asg(adoc_fn, json_fn)`
   - `assert_parsed_doc_matches_expected_asg_from_str(adoc, json)`
