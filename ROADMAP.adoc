@@ -343,10 +343,23 @@ deliberately moved to a later release), every fixed bug has a fixture, a fuzz
 run finds no hangs, the public API has been audited, and the header is in the
 ASG.
 
-== 0.4: Outside the terminal
+== 0.4: Outside and in the terminal
 
 Theme: `asciidocr` as something other programs and people use: from Python,
 from Word and from a browser, and for documents longer than an article.
+
+
+=== `term` backend
+
+Inspired by https://github.com/nlopes/acdc/tree/main/converters/terminal[`acdc`'s terminal converter], a "terminal"
+backend that essentially is a formatted `cat` -- like `bat`, but a little more
+intentional. Partly this is so it's easy to embed into a TUI I'm cooking up, and
+also inside any other such tools and environments, but also I think it's just a
+thing I'd like to have: a `less` pager for a thing I want to read or review,
+without needing to leave my terminal or having the temptation of viewing it in
+`nvim` where I'll want to edit, and also it can do things like flow-together
+paragraphs across lines and things. I think it might be useful. _I_, at least,
+will find it useful.
 
 === Python bindings (L)
 
