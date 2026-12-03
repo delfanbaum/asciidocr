@@ -775,6 +775,78 @@ mod docx_tests {
         assert!(style_properties("x:: a\n", "Definition").contains(&"ind left=720".to_string()));
     }
 
+    /// The text of each footnote in footnotes.xml (not the separators), with `^` where the
+    /// note's number goes
+    fn footnotes(adoc: &str) -> Vec<String> {
+        let xml = rendered_docx_part(adoc, "word/footnotes.xml");
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        doc.descendants()
+            .filter(|n| n.is_element() && n.tag_name().name() == "footnote")
+            .filter(|n| !n.attributes().any(|a| a.name() == "type"))
+            .map(|note| {
+                note.descendants()
+                    .filter(|n| n.is_element())
+                    .filter_map(|n| match n.tag_name().name() {
+                        "footnoteRef" => Some("^"),
+                        "t" => n.text(),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The IDs that the body's footnote references point to
+    fn footnote_references(adoc: &str) -> usize {
+        let document = rendered_docx_part(adoc, "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        doc.descendants()
+            .filter(|n| n.is_element() && n.tag_name().name() == "footnoteReference")
+            .count()
+    }
+
+    #[rstest]
+    #[case::paragraph("a.footnote:[One.] b.footnote:[Two _more_.]\n", &["^ One.", "^ Two more."])]
+    #[case::heading("== H footnote:[In a heading.]\n\na\n", &["^ In a heading."])]
+    #[case::table("|===\n|a footnote:[In a table.]\n|===\n", &["^ In a table."])]
+    #[case::sidebar("****\na footnote:[In a box.]\n****\n", &["^ In a box."])]
+    #[case::poem("[verse]\n____\na footnote:[In a poem,\nover lines.]\nb\n____\n", &["^ In a poem, over lines."])]
+    #[case::bold("*a footnote:[plain]*\n", &["^ plain"])]
+    fn footnotes_are_real(#[case] adoc: &str, #[case] expected: &[&str]) {
+        assert_eq!(footnotes(adoc), expected);
+        assert_eq!(footnote_references(adoc), expected.len());
+        let body = rendered_docx_part(adoc, "word/document.xml");
+        assert!(!body.contains("highlight"), "{body}");
+    }
+
+    /// The note's text isn't in the body
+    #[test]
+    fn footnote_text_leaves_the_body() {
+        assert_eq!(paragraph_texts("a.footnote:[One.] b\n"), ["a. b"]);
+    }
+
+    #[test]
+    fn footnotes_are_styled() {
+        let adoc = "a.footnote:[One.]\n";
+        let text = style_properties(adoc, "FootnoteText");
+        for property in ["sz val=20", "spacing line=240", "ind firstLine=0"] {
+            assert!(text.contains(&property.to_string()), "{property}: {text:?}");
+        }
+        let number = style_properties(adoc, "FootnoteReference");
+        assert!(
+            number.contains(&"vertAlign val=superscript".to_string()),
+            "{number:?}"
+        );
+    }
+
+    /// Word expects the two notes that draw the lines above footnotes
+    #[test]
+    fn footnotes_have_separators() {
+        let xml = rendered_docx_part("a.footnote:[One.]\n", "word/footnotes.xml");
+        assert!(xml.contains(r#"w:type="separator""#), "{xml}");
+        assert!(xml.contains(r#"w:type="continuationSeparator""#), "{xml}");
+    }
+
     /// A conversion that fails leaves an existing output file alone, and says what was missing
     #[test]
     fn failed_conversion_keeps_the_output_file() {

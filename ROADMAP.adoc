@@ -414,7 +414,7 @@ document
 * [ ] Figure captions, and clickable links and cross references
 * [ ] Poetry (`verse`) renders correctly
 * [ ] Code (`literal` and `code`) renders correctly
-* [ ] Real footnotes instead of highlighted in-line text
+* [x] Real footnotes instead of highlighted in-line text
 * [ ] Schema element order in the generated XML (`sz` before `rFonts`, `ind`
   before `spacing`), and `rFonts` set for more than `ascii`
 * [ ] Check the output in Word, not only LibreOffice, and fix what Word

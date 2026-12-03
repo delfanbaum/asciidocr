@@ -1,12 +1,11 @@
 use std::{fs, path::PathBuf};
 
 use docx_rs::{
-    AlignmentType, BreakType, DocumentChild, Docx, Header, IndentLevel, LineSpacing, Numbering,
-    NumberingId, PageMargin, PageNum, Paragraph, Pic, Run, RunChild, RunFonts, SpecialIndentType,
-    Style, Table, TableBorder, TableBorderPosition, TableBorders, TableCell, TableCellMargins,
-    TableRow, Text, VertAlignType, WidthType,
+    AlignmentType, BreakType, DocumentChild, Docx, Footnote, Header, IndentLevel, LineSpacing,
+    Numbering, NumberingId, PageMargin, PageNum, Paragraph, Pic, Run, RunChild, RunFonts,
+    SpecialIndentType, Style, Table, TableBorder, TableBorderPosition, TableBorders, TableCell,
+    TableCellMargins, TableRow, Text, VertAlignType, WidthType,
 };
-use log::warn;
 use once_cell::sync::Lazy;
 use regex::Regex;
 
@@ -26,6 +25,10 @@ use super::styles::DocumentStyles;
 
 /// Word's standard measuring unit ("twentieths of a point") in an inch
 const DXA_INCH: i32 = 1440;
+
+/// Stands for a note's own number until the file is written (see
+/// [`super::finish_footnotes`]); a character from Unicode's private use area, which no text needs
+pub const FOOTNOTE_NUMBER: &str = "\u{F8FF}\u{E000}";
 
 /// The width of the text on the page: US Letter less an inch on each side
 const TEXT_WIDTH: usize = (DXA_INCH as usize * 13) / 2;
@@ -47,6 +50,8 @@ pub fn asciidocr_default_docx(author: Option<&str>) -> Docx {
         .add_style(DocumentStyles::normal())
         .add_style(DocumentStyles::no_spacing())
         .add_style(DocumentStyles::title())
+        .add_style(DocumentStyles::footnote_text())
+        .add_style(DocumentStyles::footnote_reference())
         // Right-justify the page number rather than placing it in a right-aligned text frame:
         // Word honors the frame, but LibreOffice ignores its alignment and puts the number on
         // the left.
@@ -90,6 +95,8 @@ pub struct DocxWriter {
     line_break_before: bool,
     /// whether the text being written keeps its line breaks (code, literal text and poems)
     verbatim: bool,
+    /// whether the text being written is a footnote's
+    in_footnote: bool,
     /// how many titled tables have been written, to number them
     table_count: usize,
     /// the id for the next numbering definition (docx-rs writes a default one with id 1)
@@ -117,6 +124,7 @@ impl DocxWriter {
             page_break_before: false,
             line_break_before: false,
             verbatim: false,
+            in_footnote: false,
             table_count: 0,
             next_numbering_id: 2,
             bullet_numbering: None,
@@ -806,6 +814,26 @@ impl DocxWriter {
         para
     }
 
+    /// Writes a footnote, and returns the run that refers to it
+    fn footnote_run(&mut self, inlines: &[Inline]) -> Run {
+        let verbatim = std::mem::replace(&mut self.verbatim, false);
+        let line_break_before = std::mem::replace(&mut self.line_break_before, false);
+        self.in_footnote = true;
+        let para = Paragraph::new()
+            .style("FootnoteText")
+            .add_run(
+                Run::new()
+                    .style("FootnoteReference")
+                    .add_text(FOOTNOTE_NUMBER),
+            )
+            .add_run(Run::new().add_text(" "));
+        let para = self.add_inlines_to_para(para, inlines.to_vec());
+        self.in_footnote = false;
+        self.verbatim = verbatim;
+        self.line_break_before = line_break_before;
+        Run::new().add_footnote_reference(Footnote::new().add_content(para))
+    }
+
     /// Creates runs from an inline. The `variants` slice holds the spans enclosing this inline;
     /// each recursion gets its own extended copy, so a span's formatting never leaks into the
     /// siblings that follow it.
@@ -844,12 +872,9 @@ impl DocxWriter {
                 }
             }
             Inline::InlineSpan(span) => {
-                // warn here, once per footnote, rather than for each run of text inside it
-                if matches!(span.variant, InlineSpanVariant::Footnote) {
-                    let line = inline.locations().first().map_or(0, |l| l.line);
-                    warn!(
-                        "Line {line}: Footnotes are not well supported in DOCX; footnote text will be included in-line and highlighted for the time being."
-                    );
+                // (a footnote inside a footnote stays in its text, as a note can't hold one)
+                if matches!(span.variant, InlineSpanVariant::Footnote) && !self.in_footnote {
+                    return vec![self.footnote_run(&span.inlines)];
                 }
                 let mut nested = variants.to_vec();
                 nested.push(&span.variant);
@@ -930,7 +955,8 @@ fn styled_run(text: &str, variants: &[&InlineSpanVariant]) -> Run {
                 run.run_property = run.run_property.vert_align(VertAlignType::SuperScript);
                 run
             }
-            InlineSpanVariant::Footnote => run.highlight("blue"),
+            // (only a footnote within a footnote gets here, and it is plain text)
+            InlineSpanVariant::Footnote => run,
         };
     }
     run

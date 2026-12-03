@@ -1,4 +1,6 @@
-use docx_rs::{AlignmentType, LineSpacing, RunFonts, SpecialIndentType, Style, StyleType};
+use docx_rs::{
+    AlignmentType, LineSpacing, RunFonts, SpecialIndentType, Style, StyleType, VertAlignType,
+};
 
 #[derive(Debug)]
 pub enum DocumentStyles {
@@ -168,6 +170,24 @@ impl DocumentStyles {
                 .line_spacing(LineSpacing::new().line(240))
                 .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
         }
+    }
+
+    /// The text of a footnote
+    pub fn footnote_text() -> Style {
+        Style::new("FootnoteText", StyleType::Paragraph)
+            .name("footnote text")
+            .based_on("Normal")
+            .size(20)
+            .line_spacing(LineSpacing::new().line(240).after(0))
+            .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None)
+    }
+
+    /// A footnote's number, in the text and in the note
+    pub fn footnote_reference() -> Style {
+        let mut style =
+            Style::new("FootnoteReference", StyleType::Character).name("footnote reference");
+        style.run_property = style.run_property.vert_align(VertAlignType::SuperScript);
+        style
     }
 
     // convenience functions for common styles

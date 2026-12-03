@@ -33,6 +33,30 @@ fn strip_default_normal_style(styles: Vec<u8>) -> Vec<u8> {
         .into_bytes()
 }
 
+/// docx-rs writes neither a note's number at the start of the note nor the two notes that draw
+/// the lines above footnotes, so we put them into the generated footnotes part
+fn finish_footnotes(footnotes: Vec<u8>) -> Vec<u8> {
+    let number = format!(
+        r#"<w:t xml:space="preserve">{}</w:t>"#,
+        document::FOOTNOTE_NUMBER
+    );
+    let separator = |kind: &str, id: i8| {
+        format!(
+            r#"<w:footnote w:type="{kind}" w:id="{id}"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto" /></w:pPr><w:r><w:{kind} /></w:r></w:p></w:footnote>"#
+        )
+    };
+    let footnotes = String::from_utf8_lossy(&footnotes).replace(&number, "<w:footnoteRef />");
+    // a document with no footnotes has an empty part, which needs nothing
+    match footnotes.find("<w:footnote ") {
+        Some(first) => {
+            let (before, notes) = footnotes.split_at(first);
+            let separators = separator("separator", -1) + &separator("continuationSeparator", 0);
+            format!("{before}{separators}{notes}").into_bytes()
+        }
+        None => footnotes.into_bytes(),
+    }
+}
+
 /// The name the running header gives: the first author's last name, or their full name if no
 /// last name could be told apart from it
 fn running_header_name(header: &Header) -> Option<&str> {
@@ -66,6 +90,7 @@ pub fn render_docx(graph: &Asg, output_path: &Path) -> Result<(), ConversionErro
     let mut xml_docx = docx.build();
     xml_docx.settings = strip_east_asian_layout_flags(xml_docx.settings);
     xml_docx.styles = strip_default_normal_style(xml_docx.styles);
+    xml_docx.footnotes = finish_footnotes(xml_docx.footnotes);
     // the file is only written once the whole document is, so that a failed conversion leaves
     // an existing one alone
     let mut file = Cursor::new(Vec::new());
