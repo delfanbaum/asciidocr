@@ -71,7 +71,7 @@ pub(super) fn title_page(
         .style("Title")
         .align(AlignmentType::Center)
         .line_spacing(LineSpacing::new().line(480).before(above));
-    page.push(writer.add_inlines_to_para(title, header.title()));
+    page.push(writer.add_inlines_to_para(title, &header.title));
     if let Some(byline) = byline(&names) {
         page.push(
             Paragraph::new()

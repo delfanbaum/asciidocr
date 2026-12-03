@@ -7,7 +7,7 @@ use docx_rs::{Docx, LineSpacing, Paragraph, Pic, Run};
 use crate::errors::DocxRenderError;
 use crate::graph::blocks::{BlockMacro, BlockMacroName};
 
-use crate::backends::docx::page::{ADMONITION_INDENT, NARROWEST, TEXT_HEIGHT};
+use crate::backends::docx::page::{ADMONITION_INDENT, TEXT_HEIGHT};
 use crate::backends::docx::styles::DocumentStyles;
 
 use super::*;
@@ -17,9 +17,9 @@ use std::io::Cursor;
 impl DocxWriter {
     pub(super) fn add_block_macro(
         &mut self,
-        docx: Docx,
+        docx: &mut Docx,
         block: &BlockMacro,
-    ) -> Result<Docx, DocxRenderError> {
+    ) -> Result<(), DocxRenderError> {
         if !matches!(block.name, BlockMacroName::Image) {
             return Err(DocxRenderError::UnsupportedBlock(format!(
                 "{:?}",
@@ -35,41 +35,39 @@ impl DocxWriter {
         self.picture_count += 1;
         image.id = format!("rIdImage{}", self.picture_count);
         let image = self.fit_to_page(image);
-        let docx = self.in_style(docx, DocumentStyles::Figure, |writer, docx| {
+        self.in_style(docx, DocumentStyles::Figure, |writer, docx| {
             let para = Paragraph::new().add_run(Run::new().add_image(image));
             let para = if block.caption.is_empty() {
                 para.line_spacing(LineSpacing::new().line(240).after(240))
             } else {
                 para.keep_next(true)
             };
-            writer.add_paragraph(docx, para)
+            writer.add_paragraph(docx, para);
+            Ok(())
         })?;
         if block.caption.is_empty() {
-            return Ok(docx);
+            return Ok(());
         }
         self.figure_count += 1;
         let number = format!("Figure {}. ", self.figure_count);
         self.in_style(docx, DocumentStyles::Caption, |writer, docx| {
             let para = Paragraph::new().add_run(Run::new().add_text(number));
-            let para = writer.add_inlines_to_para(para, block.caption.clone());
-            writer.add_paragraph(docx, para)
+            let para = writer.add_inlines_to_para(para, &block.caption);
+            writer.add_paragraph(docx, para);
+            Ok(())
         })
     }
 
     /// Scales an image that is wider or taller than the room for it, keeping its shape
-    pub(super) fn fit_to_page(&self, image: Pic) -> Pic {
-        let mut indent = self.block_indent;
-        if self.in_admonition {
+    fn fit_to_page(&self, image: Pic) -> Pic {
+        let mut indent = self.context.block_indent;
+        if self.context.in_admonition {
             indent += 2 * ADMONITION_INDENT;
         }
         // (image sizes are in EMUs, 635 to a twentieth of a point)
-        let room = |twips: usize| twips as u64 * 635;
-        let max_width = room(
-            self.line_width
-                .saturating_sub(indent as usize)
-                .max(NARROWEST),
-        );
-        let max_height = room(TEXT_HEIGHT);
+        let emus = |twips: usize| twips as u64 * 635;
+        let max_width = emus(self.room(indent));
+        let max_height = emus(TEXT_HEIGHT);
         let (mut width, mut height) = (u64::from(image.size.0), u64::from(image.size.1));
         if width > max_width {
             (width, height) = (max_width, height * max_width / width);
@@ -112,7 +110,7 @@ mod tests {
     #[test]
     fn unsupported_block_macros_are_an_error() {
         let block = BlockMacro::new(BlockMacroName::Toc, String::new(), None, vec![]);
-        let result = DocxWriter::new().add_block_macro(Docx::new(), &block);
+        let result = DocxWriter::new().add_block_macro(&mut Docx::new(), &block);
         assert!(matches!(result, Err(DocxRenderError::UnsupportedBlock(_))));
     }
 }

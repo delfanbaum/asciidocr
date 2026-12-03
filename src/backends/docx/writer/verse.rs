@@ -52,44 +52,49 @@ fn split_into_lines(pieces: Vec<Piece>) -> Vec<Vec<Piece>> {
     lines
 }
 
+/// Whether a leaf block's text keeps its line breaks
+pub(super) fn is_verbatim(block: &LeafBlock) -> bool {
+    matches!(
+        block.name,
+        LeafBlockName::Verse | LeafBlockName::Listing | LeafBlockName::Literal
+    )
+}
+
 impl DocxWriter {
     pub(super) fn add_leaf_block(
         &mut self,
-        docx: Docx,
+        docx: &mut Docx,
         block: &LeafBlock,
-    ) -> Result<Docx, DocxRenderError> {
+    ) -> Result<(), DocxRenderError> {
         let style = match block.name {
             LeafBlockName::Verse => DocumentStyles::Verse,
             LeafBlockName::Listing | LeafBlockName::Literal => DocumentStyles::Monospace,
             // anything else takes the style of what it's in
             _ => {
                 let para = self.add_leaf_inlines(Paragraph::new(), block);
-                return self.add_paragraph(docx, para);
+                self.add_paragraph(docx, para);
+                return Ok(());
             }
         };
         // (a poem's title is part of its heading)
-        let docx = if block.name == LeafBlockName::Verse {
-            docx
-        } else {
-            self.add_title(docx, &block.title, None)?
-        };
-        self.in_style(docx, style, |writer, mut docx| {
+        if block.name != LeafBlockName::Verse {
+            self.add_title(docx, &block.title, None)?;
+        }
+        self.in_style(docx, style, |writer, docx| {
             if block.name == LeafBlockName::Verse {
-                docx = writer.add_verse_heading(docx, block)?;
-                return writer.add_verse_lines(docx, block);
+                writer.add_verse_heading(docx, block);
+                writer.add_verse_lines(docx, block);
+            } else {
+                let para = writer.add_leaf_inlines(Paragraph::new(), block);
+                writer.add_paragraph(docx, para);
             }
-            let para = writer.add_leaf_inlines(Paragraph::new(), block);
-            writer.add_paragraph(docx, para)
+            Ok(())
         })
     }
 
     /// Writes a poem's title and author above it: the block title, or else the citation title,
     /// then the author in parentheses (followed by the citation title, if both titles are there)
-    pub(super) fn add_verse_heading(
-        &mut self,
-        docx: Docx,
-        block: &LeafBlock,
-    ) -> Result<Docx, DocxRenderError> {
+    fn add_verse_heading(&mut self, docx: &mut Docx, block: &LeafBlock) {
         let attribute = |name: &str| {
             block
                 .metadata
@@ -120,19 +125,15 @@ impl DocxWriter {
             let credits = format!("{space}({})", credits.join(", "));
             para = para.add_run(Run::new().add_text(credits).italic());
         } else if !has_title {
-            return Ok(docx);
+            return;
         }
         // the heading stays on the poem's page
-        self.add_paragraph(docx, para.keep_next(true))
+        self.add_paragraph(docx, para.keep_next(true));
     }
 
     /// Writes each line of a poem as a paragraph, so that a long one wraps with a hanging indent.
     /// A blank line, an empty paragraph, ends a stanza; a stanza's lines are kept on one page.
-    pub(super) fn add_verse_lines(
-        &mut self,
-        mut docx: Docx,
-        block: &LeafBlock,
-    ) -> Result<Docx, DocxRenderError> {
+    fn add_verse_lines(&mut self, docx: &mut Docx, block: &LeafBlock) {
         let lines = split_into_lines(self.verbatim_pieces(block));
         let blank: Vec<bool> = lines
             .iter()
@@ -151,9 +152,9 @@ impl DocxWriter {
             if stanza_goes_on {
                 para = para.keep_next(true);
             }
-            docx = self.add_paragraph(docx, para)?;
+            self.add_paragraph(docx, para);
         }
         // an empty line, so that what follows doesn't sit against the poem
-        self.add_paragraph(docx, Paragraph::new())
+        self.add_paragraph(docx, Paragraph::new());
     }
 }

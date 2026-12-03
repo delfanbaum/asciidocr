@@ -1,5 +1,6 @@
 //! Writes the blocks that are tables or are set apart: admonitions, sidebars and tables
 
+use super::{Context, append};
 use docx_rs::{
     DocumentChild, Docx, LineSpacing, LineSpacingType, Paragraph, Run, Table, TableBorder,
     TableBorderPosition, TableBorders, TableCell, TableCellMargins, TableRow, WidthType,
@@ -8,14 +9,17 @@ use docx_rs::{
 use crate::errors::DocxRenderError;
 use crate::graph::blocks::{Block, LeafBlockName, ParentBlock, ParentBlockName};
 
-use crate::backends::docx::page::{NARROWEST, TEXT_WIDTH};
+use crate::backends::docx::page::TEXT_WIDTH;
 use crate::backends::docx::styles::DocumentStyles;
 
 use super::indent::*;
 use super::*;
 
+/// The space between a box's sides and its text
+const BOX_SIDE_MARGIN: usize = 144;
+
 /// An empty line, so that what follows a table doesn't sit against it
-pub(super) fn space_after_table() -> Paragraph {
+fn space_after_table() -> Paragraph {
     Paragraph::new()
         .style(&DocumentStyles::NoSpacing.style_id())
         .line_spacing(single_spacing())
@@ -54,9 +58,9 @@ impl DocxWriter {
     /// Writes an admonition, whose first line starts with its label
     pub(super) fn add_admonition(
         &mut self,
-        docx: Docx,
+        docx: &mut Docx,
         parent: &ParentBlock,
-    ) -> Result<Docx, DocxRenderError> {
+    ) -> Result<(), DocxRenderError> {
         // the content of a delimited admonition is wrapped in an example block
         let (mut title, mut blocks) = (&parent.title, &parent.blocks[..]);
         if let [Block::ParentBlock(wrapper)] = blocks
@@ -73,42 +77,41 @@ impl DocxWriter {
             .map_or_else(String::new, |variant| variant.to_string().to_uppercase());
 
         let start = docx.document.children.len();
-        let surrounding = std::mem::replace(&mut self.in_admonition, true);
-        let mut docx =
-            self.in_style(docx, DocumentStyles::AdmonitionText, |writer, mut docx| {
-                let mut para =
-                    Paragraph::new().add_run(Run::new().add_text(format!("{label}:")).bold());
-                // the label shares its line with the title, or else with the first paragraph
-                let mut merged_id = None;
-                let first_line = if !title.is_empty() {
-                    Some(title.clone())
-                } else if let Some((Block::LeafBlock(first), rest)) = blocks.split_first()
-                    && first.name == LeafBlockName::Paragraph
-                {
-                    blocks = rest;
-                    merged_id = first
-                        .metadata
-                        .as_ref()
-                        .and_then(|metadata| metadata.attributes.get("id").cloned());
-                    Some(first.inlines())
-                } else {
-                    None
-                };
-                para = match first_line {
-                    Some(inlines) => {
-                        writer.add_inlines_to_para(para.add_run(Run::new().add_text(" ")), inlines)
-                    }
-                    None => para.keep_next(true),
-                };
-                let label_start = docx.document.children.len();
-                docx = writer.add_paragraph(docx, para)?;
-                writer.place_bookmark(&mut docx, label_start, merged_id);
-                for child in blocks {
-                    docx = writer.add_block_to_doc(docx, child)?
+        self.add_style(docx, DocumentStyles::AdmonitionText.generate());
+        let inside = |context: &mut Context| {
+            context.in_admonition = true;
+            context.style = DocumentStyles::AdmonitionText;
+        };
+        self.with_context(inside, |writer| {
+            let mut para =
+                Paragraph::new().add_run(Run::new().add_text(format!("{label}:")).bold());
+            // the label shares its line with the title, or else with the first paragraph
+            let mut merged_id = None;
+            let first_line = if !title.is_empty() {
+                Some(title.clone())
+            } else if let Some((Block::LeafBlock(first), rest)) = blocks.split_first()
+                && first.name == LeafBlockName::Paragraph
+            {
+                blocks = rest;
+                merged_id = first
+                    .metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.attributes.get("id").cloned());
+                Some(first.inlines())
+            } else {
+                None
+            };
+            para = match first_line {
+                Some(inlines) => {
+                    writer.add_inlines_to_para(para.add_run(Run::new().add_text(" ")), &inlines)
                 }
-                Ok(docx)
-            })?;
-        self.in_admonition = surrounding;
+                None => para.keep_next(true),
+            };
+            let label_start = docx.document.children.len();
+            writer.add_paragraph(docx, para);
+            writer.place_bookmark(docx, label_start, merged_id);
+            writer.write_blocks(docx, blocks)
+        })?;
 
         // lists and the like have styles of their own, but are single-spaced and indented
         // with the admonition here
@@ -120,43 +123,39 @@ impl DocxWriter {
                 indent_with_admonition(para, &docx.styles);
             }
         }
-        Ok(docx)
+        Ok(())
     }
 
     /// Writes a sidebar as a box: a table of one cell, which can hold any kind of block
     pub(super) fn add_sidebar(
         &mut self,
-        docx: Docx,
+        docx: &mut Docx,
         parent: &ParentBlock,
-    ) -> Result<Docx, DocxRenderError> {
-        let docx = self.break_page_before_table(docx);
+    ) -> Result<(), DocxRenderError> {
+        self.break_page_before_table(docx);
         let start = docx.document.children.len();
-        // a box inside an admonition is spaced as any other box is
-        let surrounding = std::mem::replace(&mut self.in_admonition, false);
-        // what's in the box is placed from its sides
-        let indent = std::mem::take(&mut self.block_indent);
-        let width = self
-            .line_width
-            .saturating_sub(indent as usize)
-            .max(NARROWEST);
-        // (the box's sides take 144 each)
-        let line_width = std::mem::replace(&mut self.line_width, width - 288);
-        let mut docx = self.in_style(docx, DocumentStyles::SidebarText, |writer, mut docx| {
-            if !parent.title.is_empty() {
-                docx = writer.in_style(docx, DocumentStyles::SidebarTitle, |writer, docx| {
-                    let para = Paragraph::new().keep_next(true);
-                    let para = writer.add_inlines_to_para(para, parent.title.clone());
-                    writer.add_paragraph(docx, para)
-                })?;
-            }
-            for child in parent.blocks.iter() {
-                docx = writer.add_block_to_doc(docx, child)?
-            }
-            Ok(docx)
+        let indent = self.context.block_indent;
+        let width = self.room(indent);
+        let inside = |context: &mut Context| {
+            // a box inside an admonition is spaced as any other box is
+            context.in_admonition = false;
+            // what's in the box is placed from its sides
+            context.block_indent = 0;
+            context.line_width = width - 2 * BOX_SIDE_MARGIN;
+        };
+        self.with_context(inside, |writer| {
+            writer.in_style(docx, DocumentStyles::SidebarText, |writer, docx| {
+                if !parent.title.is_empty() {
+                    writer.in_style(docx, DocumentStyles::SidebarTitle, |writer, docx| {
+                        let para = Paragraph::new().keep_next(true);
+                        let para = writer.add_inlines_to_para(para, &parent.title);
+                        writer.add_paragraph(docx, para);
+                        Ok(())
+                    })?;
+                }
+                writer.write_blocks(docx, &parent.blocks)
+            })
         })?;
-        self.in_admonition = surrounding;
-        self.block_indent = indent;
-        self.line_width = line_width;
 
         // what was just written moves into the box
         let mut cell = TableCell::new().width(width, WidthType::Dxa);
@@ -178,22 +177,26 @@ impl DocxWriter {
         if !ends_with_paragraph {
             cell = cell.add_paragraph(Paragraph::new());
         }
+        let side = BOX_SIDE_MARGIN;
         let table = Table::new(vec![TableRow::new(vec![cell])])
             .indent(indent)
             .set_grid(vec![width])
             .set_borders(box_borders())
             // 6pt above the text and 7pt beside it; its last paragraph leaves space below
-            .margins(TableCellMargins::new().margin(120, 144, 0, 144));
-        Ok(docx.add_table(table).add_paragraph(space_after_table()))
+            .margins(TableCellMargins::new().margin(120, side, 0, side));
+        append(docx, |docx| {
+            docx.add_table(table).add_paragraph(space_after_table())
+        });
+        Ok(())
     }
 
     pub(super) fn add_table(
         &mut self,
-        mut docx: Docx,
+        docx: &mut Docx,
         table: &ParentBlock,
-    ) -> Result<Docx, DocxRenderError> {
-        docx = self.add_style(docx, DocumentStyles::Table.generate())?;
-        docx = self.add_style(docx, DocumentStyles::TableHeader.generate())?;
+    ) -> Result<(), DocxRenderError> {
+        self.add_style(docx, DocumentStyles::Table.generate());
+        self.add_style(docx, DocumentStyles::TableHeader.generate());
         let has_header = table
             .metadata
             .as_ref()
@@ -218,58 +221,59 @@ impl DocxWriter {
             let mut cells: Vec<TableCell> = vec![];
             for block in row {
                 let mut para = Paragraph::new().style(&style.style_id());
-                para = self.add_inlines_to_para(para, block.inlines());
+                para = self.add_inlines_to_para(para, &block.inlines());
                 cells.push(TableCell::new().add_paragraph(para));
             }
             rows.push(TableRow::new(cells));
         }
         // (an empty table has nothing to write)
         if rows.is_empty() {
-            return Ok(docx);
+            return Ok(());
         }
         if !table.title.is_empty() {
             self.table_count += 1;
             let number = format!("Table {}. ", self.table_count);
-            docx = self.in_style(docx, DocumentStyles::BlockTitle, |writer, docx| {
+            self.in_style(docx, DocumentStyles::BlockTitle, |writer, docx| {
                 let title = Paragraph::new()
                     .keep_next(true)
                     .add_run(Run::new().add_text(number));
-                let title = writer.add_inlines_to_para(title, table.title.clone());
-                writer.add_paragraph(docx, title)
+                let title = writer.add_inlines_to_para(title, &table.title);
+                writer.add_paragraph(docx, title);
+                Ok(())
             })?;
         }
         let mut table = Table::new(rows).set_borders(table_borders());
-        if self.block_indent > 0 || self.line_width < TEXT_WIDTH {
+        let indent = self.context.block_indent;
+        if indent > 0 || self.context.line_width < TEXT_WIDTH {
             // (the columns share what's left of the line)
-            let width = self
-                .line_width
-                .saturating_sub(self.block_indent as usize)
-                .max(NARROWEST);
+            let width = self.room(indent);
             let columns = cols.max(1);
             table = table
-                .indent(self.block_indent)
+                .indent(indent)
                 .width(width, WidthType::Dxa)
                 .set_grid(vec![width / columns; columns]);
         }
-        let docx = self.break_page_before_table(docx);
-        Ok(docx.add_table(table).add_paragraph(space_after_table()))
+        self.break_page_before_table(docx);
+        append(docx, |docx| {
+            docx.add_table(table).add_paragraph(space_after_table())
+        });
+        Ok(())
     }
 
     /// A page break goes on the paragraph that follows it, which a table doesn't have, so one
     /// that is waiting gets a paragraph of its own, as small as can be, ahead of the table
-    pub(super) fn break_page_before_table(&mut self, docx: Docx) -> Docx {
+    fn break_page_before_table(&mut self, docx: &mut Docx) {
         if !std::mem::take(&mut self.page_break_before) {
-            return docx;
+            return;
         }
         let spacing = LineSpacing::new()
             .line_rule(LineSpacingType::Exact)
             .line(20)
             .after(0);
-        docx.add_paragraph(
-            Paragraph::new()
-                .style(&DocumentStyles::NoSpacing.style_id())
-                .line_spacing(spacing)
-                .page_break_before(true),
-        )
+        let para = Paragraph::new()
+            .style(&DocumentStyles::NoSpacing.style_id())
+            .line_spacing(spacing)
+            .page_break_before(true);
+        append(docx, |docx| docx.add_paragraph(para));
     }
 }

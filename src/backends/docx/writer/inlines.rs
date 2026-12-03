@@ -1,5 +1,6 @@
 //! Writes text: runs, links and footnotes
 
+use super::verse::is_verbatim;
 use docx_rs::{
     BreakType, Footnote, Hyperlink, HyperlinkData, HyperlinkType, Paragraph, Run, RunChild,
     VertAlignType,
@@ -9,7 +10,7 @@ use regex::Regex;
 
 use crate::backends::html::without_footnotes;
 use crate::graph::{
-    blocks::{LeafBlock, LeafBlockName},
+    blocks::LeafBlock,
     inlines::{Inline, InlineRef, InlineRefVariant, InlineSpanVariant},
 };
 
@@ -105,13 +106,13 @@ fn styled_run(text: &str, variants: &[&InlineSpanVariant]) -> Run {
 
 impl DocxWriter {
     /// Adds inlines to a given paragraph
-    pub fn add_inlines_to_para(&mut self, mut para: Paragraph, inlines: Vec<Inline>) -> Paragraph {
+    pub fn add_inlines_to_para(&mut self, mut para: Paragraph, inlines: &[Inline]) -> Paragraph {
         for inline in inlines.iter() {
             let pieces = self.pieces_from_inline(inline, &[]);
             para = self.add_pieces(para, pieces);
         }
         // (a line break at the end doesn't reach into what is written next)
-        self.line_break_before = false;
+        self.text.after_line_break = false;
         para
     }
 
@@ -138,11 +139,8 @@ impl DocxWriter {
 
     /// Adds a leaf block's text to a paragraph, keeping its lines if it's verbatim
     pub(super) fn add_leaf_inlines(&mut self, para: Paragraph, block: &LeafBlock) -> Paragraph {
-        if !matches!(
-            block.name,
-            LeafBlockName::Verse | LeafBlockName::Listing | LeafBlockName::Literal
-        ) {
-            return self.add_inlines_to_para(para, block.inlines());
+        if !is_verbatim(block) {
+            return self.add_inlines_to_para(para, &block.inlines());
         }
         let pieces = self.verbatim_pieces(block);
         self.add_pieces(para, pieces)
@@ -163,22 +161,21 @@ impl DocxWriter {
             last.remove_from_end(1);
         }
         // a line break that ended the text before this isn't one of its own
-        self.line_break_before = false;
-        self.verbatim = true;
+        self.text.after_line_break = false;
+        self.text.verbatim = true;
         let runs = inlines
             .iter()
             .flat_map(|inline| self.pieces_from_inline(inline, &[]))
             .collect();
-        self.verbatim = false;
-        self.line_break_before = false;
+        self.text.verbatim = false;
+        self.text.after_line_break = false;
         runs
     }
 
     /// Writes a footnote, and returns the run that refers to it
-    pub(super) fn footnote_run(&mut self, inlines: &[Inline]) -> Run {
-        let verbatim = std::mem::replace(&mut self.verbatim, false);
-        let line_break_before = std::mem::replace(&mut self.line_break_before, false);
-        self.in_footnote = true;
+    fn footnote_run(&mut self, inlines: &[Inline]) -> Run {
+        let surrounding = std::mem::take(&mut self.text);
+        self.text.in_footnote = true;
         let para = Paragraph::new()
             .style("FootnoteText")
             .add_run(
@@ -187,10 +184,8 @@ impl DocxWriter {
                     .add_text(FOOTNOTE_NUMBER),
             )
             .add_run(Run::new().add_text(" "));
-        let para = self.add_inlines_to_para(para, inlines.to_vec());
-        self.in_footnote = false;
-        self.verbatim = verbatim;
-        self.line_break_before = line_break_before;
+        let para = self.add_inlines_to_para(para, inlines);
+        self.text = surrounding;
         self.footnote_count += 1;
         let mut footnote = Footnote {
             id: self.footnote_count,
@@ -210,16 +205,16 @@ impl DocxWriter {
         match inline {
             Inline::InlineLiteral(lit) => {
                 let mut literal_text = lit.value_or_refd_char();
-                if self.line_break_before {
+                if self.text.after_line_break {
                     // (in verbatim text, the spaces that start a line are kept)
-                    literal_text = if self.verbatim {
+                    literal_text = if self.text.verbatim {
                         literal_text.trim_start_matches('\n').into()
                     } else {
                         literal_text.trim_start().into()
                     };
-                    self.line_break_before = false;
+                    self.text.after_line_break = false;
                 }
-                if self.verbatim {
+                if self.text.verbatim {
                     literal_text
                         .split('\n')
                         .enumerate()
@@ -238,7 +233,7 @@ impl DocxWriter {
             }
             Inline::InlineSpan(span) => {
                 // (a footnote inside a footnote stays in its text, as a note can't hold one)
-                if matches!(span.variant, InlineSpanVariant::Footnote) && !self.in_footnote {
+                if matches!(span.variant, InlineSpanVariant::Footnote) && !self.text.in_footnote {
                     return vec![Piece::run(self.footnote_run(&span.inlines))];
                 }
                 let mut nested = variants.to_vec();
@@ -249,7 +244,7 @@ impl DocxWriter {
                     .collect()
             }
             Inline::InlineBreak(_) => {
-                self.line_break_before = true;
+                self.text.after_line_break = true;
                 vec![Piece::run(Run::new().add_break(BreakType::TextWrapping))]
             }
             Inline::InlineRef(iref) => self.pieces_from_reference(iref, variants),
@@ -257,7 +252,7 @@ impl DocxWriter {
     }
 
     /// A link or a cross reference. (Inline images aren't written yet.)
-    pub(super) fn pieces_from_reference<'a>(
+    fn pieces_from_reference<'a>(
         &mut self,
         iref: &'a InlineRef,
         variants: &[&'a InlineSpanVariant],
@@ -283,7 +278,7 @@ impl DocxWriter {
                     runs = vec![styled_run(&iref.target, variants)];
                 }
                 // (the footnotes part can't hold addresses of its own)
-                (!self.in_footnote).then(|| {
+                (!self.text.in_footnote).then(|| {
                     runs = std::mem::take(&mut runs)
                         .into_iter()
                         .map(as_link_text)

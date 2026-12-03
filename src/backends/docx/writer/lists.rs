@@ -1,13 +1,14 @@
 //! Writes lists, description lists and the blocks attached to their items
 
-use docx_rs::{
-    DocumentChild, Docx, IndentLevel, LineSpacing, Numbering, NumberingId, Paragraph,
-    SpecialIndentType,
-};
+use super::verse::is_verbatim;
+use super::{Context, append, target_id};
+use crate::backends::docx::numbering::LEVEL_STEP;
+use crate::graph::inlines::Inline;
+use docx_rs::{DocumentChild, Docx, IndentLevel, LineSpacing, Numbering, NumberingId, Paragraph};
 
 use crate::errors::DocxRenderError;
 use crate::graph::{
-    blocks::{Block, LeafBlockName, ParentBlockName},
+    blocks::{Block, ParentBlockName},
     lists::{DListItem, List, ListItem, ListVariant, NumeralStyle},
 };
 
@@ -20,6 +21,25 @@ use super::indent::*;
 use super::*;
 
 impl DocxWriter {
+    /// Writes a list or a description list under its title; what follows is styled as the
+    /// block around the list is
+    pub(super) fn in_list(
+        &mut self,
+        docx: &mut Docx,
+        title: &[Inline],
+        write: impl FnOnce(&mut Self, &mut Docx) -> Result<(), DocxRenderError>,
+    ) -> Result<(), DocxRenderError> {
+        self.with_context(
+            |_| {},
+            |writer| {
+                writer.add_title(docx, title, None)?;
+                write(writer, docx)
+            },
+        )?;
+        self.space_after_list(docx);
+        Ok(())
+    }
+
     /// Each list gets its own numbering, so that an ordered list starts at 1, and its items are
     /// numbered at the list's depth
     pub(super) fn add_list(&mut self, docx: &mut Docx, list: &List) -> Result<(), DocxRenderError> {
@@ -27,31 +47,27 @@ impl DocxWriter {
         self.next_numbering_id += 1;
         let abstract_numbering = match list.variant {
             ListVariant::Ordered | ListVariant::Callout => {
-                Self::update(docx, |d| {
-                    Ok(d.add_abstract_numbering(ordered_abstract_numbering(
-                        numbering,
-                        NumeralStyle::from_marker(list.marker()),
-                    )))
-                })?;
+                let style = NumeralStyle::from_marker(list.marker());
+                let definition = ordered_abstract_numbering(numbering, style);
+                append(docx, |docx| docx.add_abstract_numbering(definition));
                 numbering
             }
             ListVariant::Unordered => match self.bullet_numbering {
                 Some(id) => id,
                 None => {
-                    Self::update(docx, |d| {
-                        Ok(d.add_abstract_numbering(bullet_abstract_numbering(numbering)))
-                    })?;
+                    let definition = bullet_abstract_numbering(numbering);
+                    append(docx, |docx| docx.add_abstract_numbering(definition));
                     self.bullet_numbering = Some(numbering);
                     numbering
                 }
             },
         };
-        Self::update(docx, |d| {
-            Ok(d.add_numbering(Numbering::new(numbering, abstract_numbering)))
-        })?;
+        append(docx, |docx| {
+            docx.add_numbering(Numbering::new(numbering, abstract_numbering))
+        });
 
-        // a nested list is written in the middle of its parent's items
-        let parent_numbering = std::mem::replace(&mut self.numbering, numbering);
+        // (a nested list, written among these items, puts the numbering back when it ends)
+        self.context.numbering = numbering;
         for item in list.items.iter() {
             match (item, &list.variant) {
                 (Block::ListItem(item), ListVariant::Unordered) => {
@@ -63,7 +79,6 @@ impl DocxWriter {
                 _ => self.write_block(docx, item)?,
             }
         }
-        self.numbering = parent_numbering;
         Ok(())
     }
 
@@ -74,17 +89,15 @@ impl DocxWriter {
         style: DocumentStyles,
     ) -> Result<(), DocxRenderError> {
         let start = docx.document.children.len();
-        Self::update(docx, |d| {
-            // the style is set for each item, since the blocks of the item before may have
-            // changed it
-            let d = self.set_style(d, style)?;
-            let mut para = Paragraph::new().numbering(
-                NumberingId::new(self.numbering),
-                IndentLevel::new(self.list_level()),
-            );
-            para = self.add_inlines_to_para(para, item.principal());
-            self.add_paragraph(d, para)
-        })?;
+        // the style is set for each item, since the blocks of the item before may have changed
+        // it
+        self.set_style(docx, style);
+        let para = Paragraph::new().numbering(
+            NumberingId::new(self.context.numbering),
+            IndentLevel::new(self.list_level()),
+        );
+        let para = self.add_inlines_to_para(para, &item.principal());
+        self.add_paragraph(docx, para);
         let id = item
             .metadata
             .as_ref()
@@ -99,7 +112,7 @@ impl DocxWriter {
     /// The numbering level of the list being written: its depth, except that lists nested
     /// deeper than the numbering definitions go (nine levels, Word's maximum) stay at the last
     pub(super) fn list_level(&self) -> usize {
-        self.list_depth.min(LEVELS - 1)
+        self.context.list_depth.min(LEVELS - 1)
     }
 
     /// Writes a block attached to a list item, indented to the item's text: a list nests one
@@ -113,36 +126,22 @@ impl DocxWriter {
         let indent = level_indent(self.list_level());
         let start = docx.document.children.len();
         match block {
-            Block::List(_) | Block::DList(_) => {
-                self.list_depth += 1;
-                self.write_block(docx, block)?;
-                self.list_depth -= 1;
-            }
+            Block::List(_) | Block::DList(_) => self.with_context(
+                |context| context.list_depth += 1,
+                |writer| writer.write_block(docx, block),
+            )?,
             // an open block only groups its contents
             Block::ParentBlock(parent) if parent.name == ParentBlockName::Open => {
-                Self::update(docx, |d| self.add_title(d, &parent.title, Some(indent)))?;
+                self.add_title(docx, &parent.title, Some(indent))?;
                 for child in parent.blocks.iter() {
                     self.add_block_to_list_item(docx, child)?
                 }
             }
-            Block::LeafBlock(leaf)
-                if !matches!(
-                    leaf.name,
-                    LeafBlockName::Verse | LeafBlockName::Listing | LeafBlockName::Literal
-                ) =>
-            {
-                Self::update(docx, |d| {
-                    let d = self.add_title(d, &leaf.title, Some(indent))?;
-                    let d = self.set_style(d, DocumentStyles::ListParagraphContinue)?;
-                    let para = Paragraph::new().indent(
-                        Some(indent),
-                        Some(SpecialIndentType::FirstLine(0)),
-                        None,
-                        None,
-                    );
-                    let para = self.add_leaf_inlines(para, leaf);
-                    self.add_paragraph(d, para)
-                })?
+            Block::LeafBlock(leaf) if !is_verbatim(leaf) => {
+                self.add_title(docx, &leaf.title, Some(indent))?;
+                self.set_style(docx, DocumentStyles::ListParagraphContinue);
+                let para = self.add_leaf_inlines(indented(Paragraph::new(), indent), leaf);
+                self.add_paragraph(docx, para);
             }
             _ => self.add_indented_block(docx, block, indent)?,
         }
@@ -151,23 +150,19 @@ impl DocxWriter {
     }
 
     /// Writes a block as it would be written outside any list, then moves it all to the right
-    pub(super) fn add_indented_block(
+    fn add_indented_block(
         &mut self,
         docx: &mut Docx,
         block: &Block,
         indent: i32,
     ) -> Result<(), DocxRenderError> {
         let start = docx.document.children.len();
-        let style = std::mem::replace(&mut self.current_style, DocumentStyles::Normal);
-        let list_depth = std::mem::take(&mut self.list_depth);
-        let numbering = self.numbering;
-        self.block_indent += indent;
-        let result = self.write_block(docx, block);
-        self.block_indent -= indent;
-        self.numbering = numbering;
-        self.list_depth = list_depth;
-        self.current_style = style;
-        result?;
+        let outside = |context: &mut Context| {
+            context.style = DocumentStyles::Normal;
+            context.list_depth = 0;
+            context.block_indent += indent;
+        };
+        self.with_context(outside, |writer| writer.write_block(docx, block))?;
 
         for child in docx.document.children.iter_mut().skip(start) {
             if let DocumentChild::Paragraph(para) = child {
@@ -182,37 +177,26 @@ impl DocxWriter {
         docx: &mut Docx,
         item: &DListItem,
     ) -> Result<(), DocxRenderError> {
-        Self::update(docx, |mut d| {
-            // a nested description list (or one in a list item) is indented a level further
-            let depth = self.list_level();
-            let indent = |para: Paragraph, left: i32| match depth {
-                0 => para,
-                _ => para.indent(
-                    Some(left),
-                    Some(SpecialIndentType::FirstLine(0)),
-                    None,
-                    None,
-                ),
-            };
-            // add terms, each in its own paragraph
-            d = self.set_style(d, DocumentStyles::DefinitionTerm)?;
-            for term in item.terms() {
-                let terms_para = self.add_inlines_to_para(Paragraph::new(), term);
-                d = self.add_paragraph(d, indent(terms_para, level_indent(depth) - 720))?;
-            }
+        // a nested description list (or one in a list item) is indented a level further
+        let depth = self.list_level();
+        let at_depth = |para: Paragraph, left: i32| match depth {
+            0 => para,
+            _ => indented(para, left),
+        };
+        // add terms, each in its own paragraph
+        self.set_style(docx, DocumentStyles::DefinitionTerm);
+        for term in item.terms() {
+            let para = self.add_inlines_to_para(Paragraph::new(), &term);
+            self.add_paragraph(docx, at_depth(para, level_indent(depth) - LEVEL_STEP));
+        }
 
-            // add principal and anything else
-            d = self.set_style(d, DocumentStyles::Definition)?;
-            if item.principal.is_empty() {
-                return Ok(d);
-            }
-            let mut para = indent(
-                Paragraph::new().style(&self.current_style.style_id()),
-                level_indent(depth),
-            );
-            para = self.add_inlines_to_para(para, item.principal());
-            self.add_paragraph(d, para)
-        })?;
+        // add principal and anything else
+        self.set_style(docx, DocumentStyles::Definition);
+        if !item.principal.is_empty() {
+            let para = at_depth(Paragraph::new(), level_indent(depth));
+            let para = self.add_inlines_to_para(para, &item.principal());
+            self.add_paragraph(docx, para);
+        }
 
         // attached blocks are indented to the definition's text, and a list past it
         for block in item.blocks.iter() {
@@ -223,9 +207,9 @@ impl DocxWriter {
 
     /// List items have no space between them, so in an admonition, whose paragraphs are set
     /// apart by space, the outermost list gets some after its last line
-    pub(super) fn space_after_list(&self, docx: &mut Docx) {
-        if self.in_admonition
-            && self.list_depth == 0
+    fn space_after_list(&self, docx: &mut Docx) {
+        if self.context.in_admonition
+            && self.context.list_depth == 0
             && let Some(DocumentChild::Paragraph(para)) = docx.document.children.last_mut()
         {
             para.property.line_spacing = Some(LineSpacing::new().line(240).after(240));

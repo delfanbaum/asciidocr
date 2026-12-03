@@ -2,9 +2,19 @@
 
 use docx_rs::{Indent, Paragraph, SpecialIndentType, Styles};
 
-use crate::backends::docx::numbering::level_indent;
+use crate::backends::docx::numbering::{MARKER_HANG, level_indent};
 use crate::backends::docx::page::ADMONITION_INDENT;
 use crate::backends::docx::styles::DocumentStyles;
+
+/// Starts a paragraph's lines, the first included, this far in
+pub(super) fn indented(para: Paragraph, left: i32) -> Paragraph {
+    para.indent(
+        Some(left),
+        Some(SpecialIndentType::FirstLine(0)),
+        None,
+        None,
+    )
+}
 
 /// Indents a paragraph inside an admonition by the admonition's indent, on both sides
 pub(super) fn indent_with_admonition(para: &mut Paragraph, styles: &Styles) {
@@ -40,7 +50,7 @@ pub(super) fn shift_paragraph(para: &mut Paragraph, styles: &Styles, by: i32, ri
         // (a paragraph's indent replaces its list level's, so that is repeated here)
         (None, Some(level)) => (
             Some(level_indent(level.val)),
-            Some(SpecialIndentType::Hanging(360)),
+            Some(SpecialIndentType::Hanging(MARKER_HANG)),
             None,
         ),
         (None, None) => match style {

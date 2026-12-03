@@ -153,7 +153,7 @@ pub fn render_docx_to_bytes(
         }
         Some(header) => {
             let para = Paragraph::new().style("Title");
-            docx = docx.add_paragraph(writer.add_inlines_to_para(para, header.title()));
+            docx = docx.add_paragraph(writer.add_inlines_to_para(para, &header.title));
         }
         None if options.title_page => {
             warn!("A title page needs a document title, so none was written");
@@ -163,7 +163,7 @@ pub fn render_docx_to_bytes(
 
     // Add document contents
     for block in graph.blocks.iter() {
-        docx = writer.add_block_to_doc(docx, block)?
+        writer.write_block(&mut docx, block)?
     }
     writer.finish(&mut docx);
     let mut xml_docx = docx.build();
