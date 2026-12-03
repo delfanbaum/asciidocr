@@ -37,7 +37,7 @@ impl DocumentStyles {
             DocumentStyles::OrderedListParagraph(id) => format!("NumberedListParagraph_{}", id),
             DocumentStyles::DefinitionTerm => "Definition Term".into(),
             DocumentStyles::Definition => "Definition".into(),
-            DocumentStyles::ThematicBreak => "ThematicBreak".into(),
+            DocumentStyles::ThematicBreak => "Thematic Break".into(),
             DocumentStyles::Table => "Table".into(),
         }
     }
@@ -109,10 +109,10 @@ impl DocumentStyles {
             DocumentStyles::Verse => Style::new("Verse", StyleType::Paragraph)
                 .name("Verse")
                 .based_on("No Spacing")
-                .italic()
                 .next("Normal")
+                // no left margin: the first line starts at it, and wrapped lines hang in
                 .indent(
-                    Some(0),
+                    Some(720),
                     Some(SpecialIndentType::Hanging(720)),
                     Some(0),
                     None,
@@ -120,11 +120,13 @@ impl DocumentStyles {
             DocumentStyles::ListParagraph => Style::new("ListParagraph", StyleType::Paragraph)
                 .name("ListParagraph")
                 .based_on("No Spacing")
+                .line_spacing(LineSpacing::new().line(480))
                 .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
             DocumentStyles::ListParagraphContinue => {
                 Style::new("ListParagraphContinue", StyleType::Paragraph)
                     .name("ListParagraphContinue")
                     .based_on("No Spacing")
+                    .line_spacing(LineSpacing::new().line(480))
                     .indent(Some(720), Some(SpecialIndentType::FirstLine(0)), None, None)
             }
             DocumentStyles::OrderedListParagraph(id) => {
@@ -146,8 +148,8 @@ impl DocumentStyles {
             DocumentStyles::ThematicBreak => Style::new("Thematic Break", StyleType::Paragraph)
                 .name("Thematic Break")
                 .based_on("Normal")
-                .align(AlignmentType::Center)
-                .bold(),
+                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None)
+                .align(AlignmentType::Center),
             DocumentStyles::Table => Style::new("Table", StyleType::Paragraph)
                 .name("Table")
                 .based_on("Normal")

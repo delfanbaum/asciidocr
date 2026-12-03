@@ -141,10 +141,15 @@ mod docx_tests {
             .filter(|n| n.is_element() && n.tag_name().name() == "p")
             .map(|p| DocxParagraph {
                 style: val(p, "pStyle"),
+                // a line break is a newline
                 text: p
                     .descendants()
-                    .filter(|n| n.is_element() && n.tag_name().name() == "t")
-                    .filter_map(|n| n.text())
+                    .filter(|n| n.is_element())
+                    .filter_map(|n| match n.tag_name().name() {
+                        "t" => n.text(),
+                        "br" => Some("\n"),
+                        _ => None,
+                    })
                     .collect(),
                 numbering: val(p, "numId").zip(val(p, "ilvl")),
             })
@@ -325,6 +330,209 @@ mod docx_tests {
     #[case::with_text("See http://x.com[it] now.\n", "See it now.")]
     fn links_are_written(#[case] adoc: &str, #[case] expected: &str) {
         assert_eq!(docx_paragraphs(adoc)[0].text, expected);
+    }
+
+    /// Code and literal text keep their lines and the spaces that start them
+    #[rstest]
+    #[case::listing("----\nfn a() {\n    b();\n\n}\n----\n", "fn a() {\n    b();\n\n}")]
+    #[case::literal("....\none   two\n  three\n....\n", "one   two\n  three")]
+    #[case::attached_listing("* a\n+\n----\nb\n  c\n----\n", "b\n  c")]
+    #[case::attached_verse("* a\n+\n[verse]\n____\nb\n  c\n____\n", "b\n  c")]
+    fn verbatim_blocks_keep_their_lines(#[case] adoc: &str, #[case] expected: &str) {
+        let paragraphs = docx_paragraphs(adoc);
+        assert_eq!(paragraphs.last().unwrap().text, expected);
+    }
+
+    /// The text of every paragraph, empty ones too, and whether it stays with the next one
+    fn lines_and_keeps(adoc: &str) -> Vec<(String, bool)> {
+        let document = rendered_docx_part(adoc, "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        doc.descendants()
+            .filter(|n| n.is_element() && n.tag_name().name() == "p")
+            .map(|p| {
+                let text = p
+                    .descendants()
+                    .filter(|n| n.is_element() && n.tag_name().name() == "t")
+                    .filter_map(|n| n.text())
+                    .collect();
+                let keep = p
+                    .descendants()
+                    .any(|n| n.is_element() && n.tag_name().name() == "keepNext");
+                (text, keep)
+            })
+            .collect()
+    }
+
+    /// Every line of a poem is a paragraph, so that each can wrap with a hanging indent; a
+    /// stanza's lines stay together
+    #[rstest]
+    #[case::delimited(
+        "[verse]\n____\nRoses,\n  indented\n\nsecond\n____\n",
+        &[("Roses,", true), ("  indented", false), ("", false), ("second", false)]
+    )]
+    #[case::paragraph("[verse]\none\n  two\n", &[("one", true), ("  two", false)])]
+    #[case::formatted("[verse]\n____\n_one_\ntwo\n____\n", &[("one", true), ("two", false)])]
+    #[case::hard_break("[verse]\n____\none +\ntwo\n____\n", &[("one ", true), ("two", false)])]
+    #[case::heading("[verse, Ann]\n____\none\n____\n", &[("(Ann)", true), ("one", false)])]
+    fn verse_lines_are_paragraphs(#[case] adoc: &str, #[case] expected: &[(&str, bool)]) {
+        let lines = lines_and_keeps(adoc);
+        let lines: Vec<(&str, bool)> = lines.iter().map(|(t, k)| (t.as_str(), *k)).collect();
+        assert_eq!(lines, expected);
+    }
+
+    /// A poem has no left margin, and its wrapped lines hang half an inch in
+    #[test]
+    fn verse_has_a_hanging_indent() {
+        let styles = rendered_docx_part("[verse]\none\n", "word/styles.xml");
+        let doc = roxmltree::Document::parse(&styles).unwrap();
+        let style = doc
+            .descendants()
+            .find(|n| {
+                n.is_element()
+                    && n.tag_name().name() == "style"
+                    && n.attributes().any(|a| a.value() == "Verse")
+            })
+            .expect("no Verse style");
+        let indent = style
+            .descendants()
+            .find(|n| n.is_element() && n.tag_name().name() == "ind")
+            .expect("no indent");
+        let value = |name: &str| {
+            indent
+                .attributes()
+                .find(|a| a.name() == name)
+                .map(|a| a.value())
+        };
+        assert_eq!(value("left"), Some("720"), "{styles}");
+        assert_eq!(value("hanging"), Some("720"), "{styles}");
+        assert!(!style.descendants().any(|n| n.tag_name().name() == "i"));
+    }
+
+    /// The style of a poem, a listing or a break doesn't carry on to the next paragraph
+    #[rstest]
+    #[case::listing("----\na\n----\n\nafter\n")]
+    #[case::verse("[verse]\n____\na\n____\n\nafter\n")]
+    #[case::thematic_break("'''\n\nafter\n")]
+    fn block_styles_end_with_their_block(#[case] adoc: &str) {
+        let paragraphs = docx_paragraphs(adoc);
+        let after = paragraphs.last().unwrap();
+        assert_eq!(after.text, "after");
+        assert_eq!(after.style.as_deref(), Some("Normal"));
+    }
+
+    /// The break's paragraph uses a style the document defines, which centers it
+    #[test]
+    fn thematic_break_is_centered() {
+        let adoc = "a\n\n'''\n\nb\n";
+        let paragraphs = docx_paragraphs(adoc);
+        let style_id = paragraphs[1].style.clone().unwrap();
+        let styles = rendered_docx_part(adoc, "word/styles.xml");
+        let doc = roxmltree::Document::parse(&styles).unwrap();
+        let style = doc
+            .descendants()
+            .find(|n| {
+                n.is_element()
+                    && n.tag_name().name() == "style"
+                    && n.attributes()
+                        .any(|a| a.name() == "styleId" && a.value() == style_id)
+            })
+            .unwrap_or_else(|| panic!("no style {style_id}: {styles}"));
+        assert_eq!(val(style, "jc").as_deref(), Some("center"));
+        assert_eq!(val(style, "b"), None);
+        assert!(!style.descendants().any(|n| n.tag_name().name() == "b"));
+    }
+
+    /// A poem's title and author go above it
+    #[rstest]
+    #[case::author_and_citation("[verse, Robert Frost, A Book]", "", "A Book (Robert Frost)")]
+    #[case::block_title("[verse, Robert Frost]", ".A Poem\n", "A Poem (Robert Frost)")]
+    #[case::both_titles(
+        "[verse, Robert Frost, A Book]",
+        ".A Poem\n",
+        "A Poem (Robert Frost, A Book)"
+    )]
+    #[case::author_only("[verse, Robert Frost]", "", "(Robert Frost)")]
+    #[case::title_only("[verse]", ".A Poem\n", "A Poem")]
+    fn verse_headings_go_above(
+        #[case] attributes: &str,
+        #[case] title: &str,
+        #[case] expected: &str,
+    ) {
+        let paragraphs = docx_paragraphs(&format!("{title}{attributes}\n____\nroses\n____\n"));
+        let texts: Vec<&str> = paragraphs.iter().map(|p| p.text.as_str()).collect();
+        assert_eq!(texts, [expected, "roses"]);
+    }
+
+    /// Table titles are written above their tables, and numbered
+    #[test]
+    fn table_titles_are_numbered() {
+        let paragraphs = docx_paragraphs(".One\n|===\n|a\n|===\n\n.Two _more_\n|===\n|b\n|===\n");
+        let texts: Vec<&str> = paragraphs.iter().map(|p| p.text.trim()).collect();
+        assert_eq!(texts, ["Table 1. One", "a", "Table 2. Two more", "b"]);
+    }
+
+    /// The value of an attribute of an element inside a node
+    fn inner_attr(node: roxmltree::Node, tag: &str, name: &str) -> Option<String> {
+        node.descendants()
+            .find(|n| n.is_element() && n.tag_name().name() == tag)
+            .and_then(|n| n.attributes().find(|a| a.name() == name))
+            .map(|a| a.value().to_string())
+    }
+
+    /// The line spacing a style sets, in 240ths of a line
+    fn style_line_spacing(adoc: &str, style_id: &str) -> Option<String> {
+        let styles = rendered_docx_part(adoc, "word/styles.xml");
+        let doc = roxmltree::Document::parse(&styles).unwrap();
+        let style = doc
+            .descendants()
+            .find(|n| {
+                n.is_element()
+                    && n.tag_name().name() == "style"
+                    && n.attributes().any(|a| a.value() == style_id)
+            })
+            .unwrap_or_else(|| panic!("no style {style_id}: {styles}"));
+        inner_attr(style, "spacing", "line")
+    }
+
+    #[rstest]
+    #[case::unordered("* a\n")]
+    #[case::ordered(". a\n")]
+    #[case::attached_paragraph("* a\n+\nmore\n")]
+    fn lists_are_double_spaced(#[case] adoc: &str) {
+        let style = docx_paragraphs(adoc).pop().unwrap().style.unwrap();
+        // (a style without spacing of its own takes that of Normal, which is double)
+        let spacing = style_line_spacing(adoc, &style)
+            .or_else(|| (style.starts_with("Numbered")).then(|| "480".to_string()));
+        assert_eq!(spacing.as_deref(), Some("480"), "{style}");
+    }
+
+    /// Code and poems attached to an item stay single-spaced
+    #[rstest]
+    #[case::listing("* a\n+\n----\nb\n----\n")]
+    #[case::verse("* a\n+\n[verse]\nb\n")]
+    fn attached_verbatim_blocks_are_single_spaced(#[case] adoc: &str) {
+        let document = rendered_docx_part(adoc, "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let para = doc
+            .descendants()
+            .rfind(|n| n.is_element() && n.tag_name().name() == "p")
+            .unwrap();
+        assert_eq!(inner_attr(para, "spacing", "line").as_deref(), Some("240"));
+    }
+
+    /// A table is followed by an empty line, at least 12pt of space
+    #[test]
+    fn tables_have_space_below() {
+        let adoc = "|===\n|a\n|===\n\nafter\n";
+        let document = rendered_docx_part(adoc, "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let table = doc
+            .descendants()
+            .find(|n| n.is_element() && n.tag_name().name() == "tbl")
+            .unwrap();
+        let space = table.next_sibling_element().unwrap();
+        assert!(!space.descendants().any(|n| n.tag_name().name() == "t"));
+        assert_eq!(inner_attr(space, "spacing", "line").as_deref(), Some("240"));
     }
 
     /// A conversion that fails leaves an existing output file alone, and says what was missing

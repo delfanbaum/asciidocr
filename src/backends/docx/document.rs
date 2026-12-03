@@ -2,8 +2,8 @@ use std::{fs, path::PathBuf};
 
 use docx_rs::{
     AlignmentType, BreakType, Docx, Header, IndentLevel, LineSpacing, Numbering, NumberingId,
-    PageMargin, PageNum, Paragraph, Pic, Run, RunFonts, SpecialIndentType, Style, Table, TableCell,
-    TableRow, VertAlignType,
+    PageMargin, PageNum, Paragraph, Pic, Run, RunChild, RunFonts, SpecialIndentType, Style, Table,
+    TableCell, TableRow, Text, VertAlignType,
 };
 use log::warn;
 use once_cell::sync::Lazy;
@@ -11,7 +11,7 @@ use regex::Regex;
 
 use crate::graph::{
     blocks::{
-        Block, BlockMacro, BlockMacroName, BreakVariant, LeafBlockName, ParentBlock,
+        Block, BlockMacro, BlockMacroName, BreakVariant, LeafBlock, LeafBlockName, ParentBlock,
         ParentBlockName, Section,
     },
     inlines::{Inline, InlineRefVariant, InlineSpanVariant},
@@ -84,6 +84,10 @@ pub enum DocxRenderError {
 pub struct DocxWriter {
     page_break_before: bool,
     line_break_before: bool,
+    /// whether the text being written keeps its line breaks (code, literal text and poems)
+    verbatim: bool,
+    /// how many titled tables have been written, to number them
+    table_count: usize,
     /// the id for the next numbering definition (docx-rs writes a default one with id 1)
     next_numbering_id: usize,
     /// the definition all bulleted lists share, once there is one
@@ -108,6 +112,8 @@ impl DocxWriter {
         DocxWriter {
             page_break_before: false,
             line_break_before: false,
+            verbatim: false,
+            table_count: 0,
             next_numbering_id: 2,
             bullet_numbering: None,
             numbering: 0,
@@ -173,23 +179,12 @@ impl DocxWriter {
                     self.page_break_before = true;
                 }
                 BreakVariant::Thematic => Self::update(docx, |d| {
-                    let d = self.set_style(d, DocumentStyles::ThematicBreak)?;
-                    self.add_paragraph(d, Paragraph::new().add_run(Run::new().add_text("#")))
+                    self.in_style(d, DocumentStyles::ThematicBreak, |writer, d| {
+                        writer.add_paragraph(d, Paragraph::new().add_run(Run::new().add_text("#")))
+                    })
                 })?,
             },
-            Block::LeafBlock(block) => Self::update(docx, |mut d| {
-                match block.name {
-                    LeafBlockName::Verse => {
-                        d = self.set_style(d, DocumentStyles::Verse)?;
-                    }
-                    LeafBlockName::Listing | LeafBlockName::Literal => {
-                        d = self.set_style(d, DocumentStyles::Monospace)?;
-                    }
-                    _ => {}
-                }
-                let para = self.add_inlines_to_para(Paragraph::new(), block.inlines());
-                self.add_paragraph(d, para)
-            })?,
+            Block::LeafBlock(block) => Self::update(docx, |d| self.add_leaf_block(d, block))?,
             Block::ParentBlock(parent) => match parent.name {
                 ParentBlockName::Admonition => {
                     Self::update(docx, |d| self.add_parent_block(d, parent, "Admonition"))?
@@ -311,13 +306,28 @@ impl DocxWriter {
             }
             _ => Self::update(docx, |d| {
                 let d = self.set_style(d, DocumentStyles::ListParagraphContinue)?;
+                let d = match block {
+                    Block::LeafBlock(leaf) if leaf.name == LeafBlockName::Verse => {
+                        self.add_verse_heading(d, leaf)?
+                    }
+                    _ => d,
+                };
                 let mut para = Paragraph::new().indent(
                     Some(level_indent(self.list_level())),
                     Some(SpecialIndentType::FirstLine(0)),
                     None,
                     None,
                 );
-                para = self.add_inlines_to_para(para, block.inlines());
+                if let Block::LeafBlock(leaf) = block
+                    && leaf.name != LeafBlockName::Paragraph
+                {
+                    // code and poems stay single-spaced
+                    para = para.line_spacing(single_spacing());
+                }
+                para = match block {
+                    Block::LeafBlock(leaf) => self.add_leaf_inlines(para, leaf),
+                    _ => self.add_inlines_to_para(para, block.inlines()),
+                };
                 self.add_paragraph(d, para)
             })?,
         }
@@ -369,6 +379,146 @@ impl DocxWriter {
             }
         }
         Ok(())
+    }
+
+    fn add_leaf_block(&mut self, docx: Docx, block: &LeafBlock) -> Result<Docx, DocxRenderError> {
+        let style = match block.name {
+            LeafBlockName::Verse => DocumentStyles::Verse,
+            LeafBlockName::Listing | LeafBlockName::Literal => DocumentStyles::Monospace,
+            // anything else takes the style of what it's in
+            _ => {
+                let para = self.add_leaf_inlines(Paragraph::new(), block);
+                return self.add_paragraph(docx, para);
+            }
+        };
+        self.in_style(docx, style, |writer, mut docx| {
+            if block.name == LeafBlockName::Verse {
+                docx = writer.add_verse_heading(docx, block)?;
+                return writer.add_verse_lines(docx, block);
+            }
+            let para = writer.add_leaf_inlines(Paragraph::new(), block);
+            writer.add_paragraph(docx, para)
+        })
+    }
+
+    /// Writes a poem's title and author above it: the block title, or else the citation title,
+    /// then the author in parentheses (followed by the citation title, if both titles are there)
+    fn add_verse_heading(
+        &mut self,
+        docx: Docx,
+        block: &LeafBlock,
+    ) -> Result<Docx, DocxRenderError> {
+        let attribute = |name: &str| {
+            block
+                .metadata
+                .as_ref()
+                .and_then(|metadata| metadata.attributes.get(name))
+                .filter(|value| !value.is_empty())
+                .cloned()
+        };
+        let author = attribute("attribution");
+        let mut citation = attribute("citation");
+
+        let mut para = Paragraph::new();
+        let mut has_title = true;
+        if !block.title.is_empty() {
+            for inline in block.title.iter() {
+                for run in self.runs_from_inline(inline, &[&InlineSpanVariant::Strong]) {
+                    para = para.add_run(run)
+                }
+            }
+        } else if let Some(title) = citation.take() {
+            para = para.add_run(Run::new().add_text(title).bold());
+        } else {
+            has_title = false;
+        }
+
+        let credits: Vec<String> = author.into_iter().chain(citation).collect();
+        if !credits.is_empty() {
+            let space = if has_title { " " } else { "" };
+            let credits = format!("{space}({})", credits.join(", "));
+            para = para.add_run(Run::new().add_text(credits).italic());
+        } else if !has_title {
+            return Ok(docx);
+        }
+        // the heading stays on the poem's page
+        self.add_paragraph(docx, para.keep_next(true))
+    }
+
+    /// Writes each line of a poem as a paragraph, so that a long one wraps with a hanging indent.
+    /// A blank line, an empty paragraph, ends a stanza; a stanza's lines are kept on one page.
+    fn add_verse_lines(
+        &mut self,
+        mut docx: Docx,
+        block: &LeafBlock,
+    ) -> Result<Docx, DocxRenderError> {
+        let mut lines: Vec<Vec<Run>> = vec![vec![]];
+        for mut run in self.verbatim_runs(block) {
+            if matches!(run.children.first(), Some(RunChild::Break(_))) {
+                run.children.remove(0);
+                lines.push(vec![]);
+            }
+            if let Some(line) = lines.last_mut() {
+                line.push(run)
+            }
+        }
+        let blank: Vec<bool> = lines
+            .iter()
+            .map(|line| {
+                line.iter().all(|run| {
+                    run.children.iter().all(|child| match child {
+                        RunChild::Text(text) => *text == Text::new(""),
+                        _ => false,
+                    })
+                })
+            })
+            .collect();
+        for (i, runs) in lines.into_iter().enumerate() {
+            let stanza_goes_on = !blank[i] && blank.get(i + 1) == Some(&false);
+            let mut para = runs.into_iter().fold(Paragraph::new(), Paragraph::add_run);
+            if stanza_goes_on {
+                para = para.keep_next(true);
+            }
+            docx = self.add_paragraph(docx, para)?;
+        }
+        Ok(docx)
+    }
+
+    /// The runs of a verbatim block's text, with its line breaks
+    fn verbatim_runs(&mut self, block: &LeafBlock) -> Vec<Run> {
+        let mut inlines = block.inlines();
+        // the newlines next to the delimiters aren't part of the text
+        if let Some(Inline::InlineLiteral(first)) = inlines.first_mut()
+            && first.value().starts_with('\n')
+        {
+            first.remove_first_character();
+        }
+        if let Some(Inline::InlineLiteral(last)) = inlines.last_mut()
+            && last.value().ends_with('\n')
+        {
+            last.remove_from_end(1);
+        }
+        self.verbatim = true;
+        let runs = inlines
+            .iter()
+            .flat_map(|inline| self.runs_from_inline(inline, &[]))
+            .collect();
+        self.verbatim = false;
+        self.line_break_before = false;
+        runs
+    }
+
+    /// Adds a leaf block's text to a paragraph, keeping its lines if it's verbatim
+    fn add_leaf_inlines(&mut self, para: Paragraph, block: &LeafBlock) -> Paragraph {
+        if !matches!(
+            block.name,
+            LeafBlockName::Verse | LeafBlockName::Listing | LeafBlockName::Literal
+        ) {
+            return self.add_inlines_to_para(para, block.inlines());
+        }
+        self.verbatim_runs(block)
+            .into_iter()
+            .fold(para, Paragraph::add_run)
     }
 
     fn add_section(&mut self, mut docx: Docx, section: &Section) -> Result<Docx, DocxRenderError> {
@@ -461,7 +611,18 @@ impl DocxWriter {
         if rows.is_empty() {
             return Ok(docx);
         }
-        Ok(docx.add_table(Table::new(rows)))
+        if !table.title.is_empty() {
+            self.table_count += 1;
+            let number = format!("Table {}. ", self.table_count);
+            let mut title = Paragraph::new().add_run(Run::new().add_text(number));
+            title = self.add_inlines_to_para(title, table.title.clone());
+            docx = self.add_paragraph(docx, title)?;
+        }
+        // an empty line, so that what follows doesn't sit against the table
+        let space = Paragraph::new()
+            .style(&DocumentStyles::NoSpacing.style_id())
+            .line_spacing(single_spacing());
+        Ok(docx.add_table(Table::new(rows)).add_paragraph(space))
     }
 
     fn add_block_macro(
@@ -495,6 +656,20 @@ impl DocxWriter {
         self.add_style(docx, self.current_style.generate())
     }
 
+    /// Writes something in a style of its own, then goes back to the style around it
+    fn in_style(
+        &mut self,
+        docx: Docx,
+        style: DocumentStyles,
+        write: impl FnOnce(&mut Self, Docx) -> Result<Docx, DocxRenderError>,
+    ) -> Result<Docx, DocxRenderError> {
+        let surrounding = std::mem::replace(&mut self.current_style, DocumentStyles::Normal);
+        let docx = self.set_style(docx, style)?;
+        let result = write(self, docx);
+        self.current_style = surrounding;
+        result
+    }
+
     fn reset_style(&mut self) {
         self.current_style = DocumentStyles::Normal;
     }
@@ -521,11 +696,30 @@ impl DocxWriter {
             Inline::InlineLiteral(lit) => {
                 let mut literal_text = lit.value_or_refd_char();
                 if self.line_break_before {
-                    literal_text = literal_text.trim_start().into();
+                    // (in verbatim text, the spaces that start a line are kept)
+                    literal_text = if self.verbatim {
+                        literal_text.trim_start_matches('\n').into()
+                    } else {
+                        literal_text.trim_start().into()
+                    };
                     self.line_break_before = false;
                 }
-                let text = RE_WHITESPACE_NEWLINE.replace_all(&literal_text, " ");
-                vec![styled_run(&text, variants)]
+                if self.verbatim {
+                    literal_text
+                        .split('\n')
+                        .enumerate()
+                        .map(|(i, line)| {
+                            let run = styled_run(line, variants);
+                            match i {
+                                0 => run,
+                                _ => break_before(run),
+                            }
+                        })
+                        .collect()
+                } else {
+                    let text = RE_WHITESPACE_NEWLINE.replace_all(&literal_text, " ");
+                    vec![styled_run(&text, variants)]
+                }
             }
             Inline::InlineSpan(span) => {
                 // warn here, once per footnote, rather than for each run of text inside it
@@ -560,6 +754,19 @@ impl DocxWriter {
                 .collect(),
         }
     }
+}
+
+/// Single line spacing, with nothing added after the paragraph
+fn single_spacing() -> LineSpacing {
+    LineSpacing::new().line(240).after(0)
+}
+
+/// Puts a line break ahead of a run's text
+fn break_before(mut run: Run) -> Run {
+    let text = std::mem::take(&mut run.children);
+    run = run.add_break(BreakType::TextWrapping);
+    run.children.extend(text);
+    run
 }
 
 /// Builds a run of text with the formatting of every enclosing span applied together.
