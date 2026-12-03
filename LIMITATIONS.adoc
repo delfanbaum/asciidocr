@@ -91,8 +91,6 @@ stylesheet. Known gaps:
   special sections, but the backends don't lay out a book as one yet (appendixes
   aren't labelled, say). `manpage` and `inline` are treated as `article`, with a
   warning
-* A section style is lost when a quoted named attribute follows it
-  (`[appendix,reftext="R"]`)
 * https://docs.asciidoctor.org/asciidoc/latest/sections/section-ref/[Section
   Attributes and styles]
 * Paragraph alignment and indented blocks 
