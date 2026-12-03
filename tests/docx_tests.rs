@@ -8,7 +8,7 @@ mod docx_tests {
 
     use crate::common::{
         assert_rendered_docx_runs_match_expected, generate_temp_image, rendered_docx_part,
-        rendered_docx_runs,
+        rendered_docx_parts, rendered_docx_runs,
     };
     use asciidocr::backends::docx::render_docx;
     use asciidocr::parser::Parser;
@@ -869,6 +869,220 @@ mod docx_tests {
             .map(|w| w.parse::<i32>().unwrap())
             .sum();
         assert_eq!(width, 9360 - 720);
+    }
+
+    /// A captioned image has its caption below it, numbered
+    #[test]
+    fn figure_captions_are_numbered_below() {
+        let image = generate_temp_image();
+        let path = image.path().display();
+        let adoc =
+            format!(".One\nimage::{path}[]\n\nimage::{path}[]\n\n.Two _more_\nimage::{path}[]\n");
+        let document = rendered_docx_part(&adoc, "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let found: Vec<(String, String)> = doc
+            .descendants()
+            .filter(|n| n.tag_name().name() == "p")
+            .map(|p| {
+                let text: String = p
+                    .descendants()
+                    .filter(|n| n.tag_name().name() == "t")
+                    .filter_map(|n| n.text())
+                    .collect();
+                let image = p.descendants().any(|n| n.tag_name().name() == "drawing");
+                let text = if image { "(image)".to_string() } else { text };
+                (inner_attr(p, "pStyle", "val").unwrap_or_default(), text)
+            })
+            .collect();
+        let found: Vec<(&str, &str)> = found
+            .iter()
+            .map(|(s, t)| (s.as_str(), t.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("Figure", "(image)"),
+                ("Caption", "Figure 1. One"),
+                ("Figure", "(image)"),
+                ("Figure", "(image)"),
+                ("Caption", "Figure 2. Two more"),
+            ]
+        );
+        for (style, property) in [
+            ("Caption", "spacing line=240"),
+            ("Figure", "ind firstLine=0"),
+        ] {
+            let properties = style_properties(&adoc, style);
+            assert!(
+                properties.contains(&property.to_string()),
+                "{style}: {properties:?}"
+            );
+        }
+    }
+
+    /// An image wider than the line is scaled to fit it, and so is one in an indented block
+    #[rstest]
+    #[case::body("", 9360)]
+    #[case::attached("* a\n+\n", 9360 - 720)]
+    fn wide_images_are_scaled_down(#[case] before: &str, #[case] twips: u64) {
+        let file = tempfile::Builder::new().suffix(".png").tempfile().unwrap();
+        image::RgbImage::new(2000, 500).save(file.path()).unwrap();
+        let adoc = format!("{before}image::{}[]\n", file.path().display());
+        let document = rendered_docx_part(&adoc, "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let extent = doc
+            .descendants()
+            .find(|n| n.tag_name().name() == "extent")
+            .expect("no image");
+        let size = |name: &str| -> u64 {
+            extent
+                .attributes()
+                .find(|a| a.name() == name)
+                .unwrap()
+                .value()
+                .parse()
+                .unwrap()
+        };
+        // (635 EMU to a twip)
+        assert_eq!((size("cx"), size("cy")), (twips * 635, twips * 635 / 4));
+    }
+
+    /// Each link in a part of the document: where it goes (an address, or `#` and a bookmark) and
+    /// its text
+    fn links(adoc: &str) -> Vec<(String, String)> {
+        let [document, rels] =
+            rendered_docx_parts(adoc, ["word/document.xml", "word/_rels/document.xml.rels"]);
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let rels = roxmltree::Document::parse(&rels).unwrap();
+        doc.descendants()
+            .filter(|n| n.tag_name().name() == "hyperlink")
+            .map(|link| {
+                let attribute = |name: &str| link.attributes().find(|a| a.name() == name);
+                let to = match attribute("anchor") {
+                    Some(anchor) => format!("#{}", anchor.value()),
+                    None => {
+                        let id = attribute("id").expect("a link to nowhere").value();
+                        rels.descendants()
+                            .find(|n| n.attribute("Id") == Some(id))
+                            .and_then(|n| n.attribute("Target"))
+                            .expect("no relationship")
+                            .to_string()
+                    }
+                };
+                let text = link
+                    .descendants()
+                    .filter(|n| n.tag_name().name() == "t")
+                    .filter_map(|n| n.text())
+                    .collect();
+                (to, text)
+            })
+            .collect()
+    }
+
+    #[rstest]
+    #[case::bare("See http://x.com/a now.\n", &[("http://x.com/a", "http://x.com/a")])]
+    #[case::with_text("See http://x.com[*the* site].\n", &[("http://x.com", "the site")])]
+    #[case::macro_link("See link:a.html[].\n", &[("a.html", "a.html")])]
+    #[case::query("See http://x.com/?a=1&b=2[q].\n", &[("http://x.com/?a=1&b=2", "q")])]
+    #[case::in_a_table("|===\n|http://x.com[t]\n|===\n", &[("http://x.com", "t")])]
+    #[case::in_a_sidebar("****\nhttp://x.com[s]\n****\n", &[("http://x.com", "s")])]
+    #[case::in_a_title("= http://x.com[T]\n\na\n", &[("http://x.com", "T")])]
+    #[case::in_a_poem("[verse]\nsee http://x.com[p]\n", &[("http://x.com", "p")])]
+    fn links_are_clickable(#[case] adoc: &str, #[case] expected: &[(&str, &str)]) {
+        let found = links(adoc);
+        let found: Vec<(&str, &str)> = found
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn links_look_like_links() {
+        let adoc = "http://x.com[a]\n";
+        let document = rendered_docx_part(adoc, "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        let link = doc
+            .descendants()
+            .find(|n| n.tag_name().name() == "hyperlink")
+            .unwrap();
+        assert_eq!(
+            inner_attr(link, "rStyle", "val").as_deref(),
+            Some("Hyperlink")
+        );
+        let style = style_properties(adoc, "Hyperlink");
+        assert!(style.contains(&"u val=single".to_string()), "{style:?}");
+    }
+
+    /// The text of the paragraph each bookmark is in, by the bookmark's name
+    fn bookmarks(adoc: &str) -> Vec<(String, String)> {
+        let document = rendered_docx_part(adoc, "word/document.xml");
+        let doc = roxmltree::Document::parse(&document).unwrap();
+        doc.descendants()
+            .filter(|n| n.tag_name().name() == "bookmarkStart")
+            .map(|start| {
+                let name = start
+                    .attributes()
+                    .find(|a| a.name() == "name")
+                    .unwrap()
+                    .value();
+                let text = start
+                    .parent()
+                    .unwrap()
+                    .descendants()
+                    .filter(|n| n.tag_name().name() == "t")
+                    .filter_map(|n| n.text())
+                    .collect();
+                (format!("#{name}"), text)
+            })
+            .collect()
+    }
+
+    /// A cross reference jumps to what it refers to: the link's anchor is a bookmark there
+    #[rstest]
+    #[case::section("See <<_there>>.\n\n== There\n\nx\n", "There", "There")]
+    #[case::explicit_id("See <<spot,the spot>>.\n\n[[spot]]\nHere.\n", "the spot", "Here.")]
+    #[case::sidebar("See <<box,it>>.\n\n[[box]]\n****\ninside\n****\n", "it", "inside")]
+    #[case::table("See <<t,it>>.\n\n[[t]]\n|===\n|cell\n|===\n", "it", "cell")]
+    #[case::backwards("[[p]]\nFirst.\n\nSee <<p,above>>.\n", "above", "First.")]
+    #[case::attached("* a\n+\n[[c]]\nmore\n\nSee <<c,it>>.\n", "it", "more")]
+    #[case::list_item("[[l]]\n* item\n\nSee <<l,it>>.\n", "it", "item")]
+    fn cross_references_jump(#[case] adoc: &str, #[case] text: &str, #[case] target: &str) {
+        let found = links(adoc);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].1, text);
+        let marks = bookmarks(adoc);
+        assert_eq!(marks, [(found[0].0.clone(), target.to_string())]);
+        // (Word's rules for bookmark names)
+        let name = &found[0].0[1..];
+        assert!(
+            name.len() <= 40 && name.starts_with(char::is_alphabetic),
+            "{name}"
+        );
+    }
+
+    /// A reference to something that isn't there shows its ID, and goes nowhere
+    #[test]
+    fn missing_cross_references_are_text() {
+        let adoc = "See <<nowhere>>.\n";
+        assert_eq!(paragraph_texts(adoc), ["See [nowhere]."]);
+        assert_eq!(links(adoc), []);
+    }
+
+    /// A title's footnote isn't repeated where a cross reference shows the title
+    #[test]
+    fn cross_references_leave_out_footnotes() {
+        let adoc = "See <<_t>>.\n\n== T footnote:[n]\n\nx\n";
+        assert_eq!(footnotes(adoc), ["^ n"]);
+        assert_eq!(links(adoc)[0].1.trim(), "T");
+    }
+
+    /// The footnotes part can't hold an address of its own, so a link there is text
+    #[test]
+    fn links_in_footnotes_are_text() {
+        let adoc = "a.footnote:[See http://x.com[there].]\n";
+        assert_eq!(footnotes(adoc), ["^ See there."]);
+        assert!(!rendered_docx_part(adoc, "word/footnotes.xml").contains("hyperlink"));
     }
 
     /// The running header's text, with `#` where the page number goes

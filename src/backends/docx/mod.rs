@@ -71,6 +71,7 @@ fn running_header_name(header: &Header) -> Option<&str> {
 pub fn render_docx(graph: &Asg, output_path: &Path) -> Result<(), ConversionError> {
     let mut writer = document::DocxWriter::new();
     writer.set_base_directory(graph.base_directory.clone());
+    writer.set_cross_reference_targets(&graph.blocks);
     let author = graph.header.as_ref().and_then(running_header_name);
     let mut docx = document::asciidocr_default_docx(author);
 

@@ -1,20 +1,23 @@
+use std::collections::{HashMap, HashSet};
 use std::{fs, path::PathBuf};
 
 use docx_rs::{
-    AlignmentType, BreakType, DocumentChild, Docx, Footnote, Header, Indent, IndentLevel,
-    LineSpacing, Numbering, NumberingId, PageMargin, PageNum, Paragraph, Pic, Run, RunChild,
-    RunFonts, SpecialIndentType, Style, Styles, Table, TableBorder, TableBorderPosition,
-    TableBorders, TableCell, TableCellMargins, TableRow, Text, VertAlignType, WidthType,
+    AlignmentType, BookmarkEnd, BookmarkStart, BreakType, DocumentChild, Docx, Footnote, Header,
+    Hyperlink, HyperlinkType, Indent, IndentLevel, LineSpacing, Numbering, NumberingId, PageMargin,
+    PageNum, Paragraph, ParagraphChild, Pic, Run, RunChild, RunFonts, SpecialIndentType, Style,
+    Styles, Table, TableBorder, TableBorderPosition, TableBorders, TableCell, TableCellContent,
+    TableCellMargins, TableChild, TableRow, TableRowChild, Text, VertAlignType, WidthType,
 };
 use once_cell::sync::Lazy;
 use regex::Regex;
 
+use crate::backends::html::without_footnotes;
 use crate::graph::{
     blocks::{
         Block, BlockMacro, BlockMacroName, BreakVariant, LeafBlock, LeafBlockName, ParentBlock,
         ParentBlockName, Section,
     },
-    inlines::{Inline, InlineRefVariant, InlineSpanVariant},
+    inlines::{Inline, InlineRef, InlineRefVariant, InlineSpanVariant},
     lists::{DListItem, List, ListItem, ListVariant, NumeralStyle},
 };
 
@@ -32,6 +35,9 @@ pub const FOOTNOTE_NUMBER: &str = "\u{F8FF}\u{E000}";
 
 /// How far admonitions are indented, on each side
 pub const ADMONITION_INDENT: i32 = 720;
+
+/// The height of the text on the page, less a line for a caption
+const TEXT_HEIGHT: usize = 12480;
 
 /// The width of the text on the page: US Letter less an inch on each side
 const TEXT_WIDTH: usize = (DXA_INCH as usize * 13) / 2;
@@ -55,6 +61,7 @@ pub fn asciidocr_default_docx(author: Option<&str>) -> Docx {
         .add_style(DocumentStyles::title())
         .add_style(DocumentStyles::footnote_text())
         .add_style(DocumentStyles::footnote_reference())
+        .add_style(DocumentStyles::hyperlink())
         // Right-justify the page number rather than placing it in a right-aligned text frame:
         // Word honors the frame, but LibreOffice ignores its alignment and puts the number on
         // the left.
@@ -92,6 +99,115 @@ pub enum DocxRenderError {
     UnsupportedBlock(String),
 }
 
+/// Where a link goes
+#[derive(Clone)]
+enum LinkTarget {
+    /// a URL (or another file)
+    Address(String),
+    /// a bookmark in this document
+    Bookmark(String),
+}
+
+/// A piece of a paragraph
+enum Piece {
+    Run(Box<Run>),
+    Link(LinkTarget, Vec<Run>),
+}
+
+impl Piece {
+    fn run(run: Run) -> Self {
+        Piece::Run(Box::new(run))
+    }
+
+    fn runs(&self) -> &[Run] {
+        match self {
+            Piece::Run(run) => std::slice::from_ref(run),
+            Piece::Link(_, runs) => runs,
+        }
+    }
+
+    fn into_runs(self) -> Vec<Run> {
+        match self {
+            Piece::Run(run) => vec![*run],
+            Piece::Link(_, runs) => runs,
+        }
+    }
+}
+
+/// Puts pieces of text at the end of a paragraph
+fn add_pieces(para: Paragraph, pieces: Vec<Piece>) -> Paragraph {
+    pieces.into_iter().fold(para, |para, piece| match piece {
+        Piece::Run(run) => para.add_run(*run),
+        Piece::Link(target, runs) => {
+            let link = match target {
+                LinkTarget::Address(address) => Hyperlink::new(address, HyperlinkType::External),
+                LinkTarget::Bookmark(name) => Hyperlink::new(name, HyperlinkType::Anchor),
+            };
+            para.add_hyperlink(runs.into_iter().fold(link, Hyperlink::add_run))
+        }
+    })
+}
+
+/// Splits a poem's text into its lines. A link that runs over a line break becomes a link on each
+/// line.
+fn split_into_lines(pieces: Vec<Piece>) -> Vec<Vec<Piece>> {
+    fn starts_a_line(run: &mut Run) -> bool {
+        let starts = matches!(run.children.first(), Some(RunChild::Break(_)));
+        if starts {
+            run.children.remove(0);
+        }
+        starts
+    }
+    let mut lines: Vec<Vec<Piece>> = vec![];
+    let mut line: Vec<Piece> = vec![];
+    for piece in pieces {
+        match piece {
+            Piece::Run(mut run) => {
+                if starts_a_line(&mut run) {
+                    lines.push(std::mem::take(&mut line));
+                }
+                line.push(Piece::Run(run));
+            }
+            Piece::Link(target, runs) => {
+                let mut part = vec![];
+                for mut run in runs {
+                    if starts_a_line(&mut run) {
+                        if !part.is_empty() {
+                            line.push(Piece::Link(target.clone(), std::mem::take(&mut part)));
+                        }
+                        lines.push(std::mem::take(&mut line));
+                    }
+                    part.push(run);
+                }
+                line.push(Piece::Link(target, part));
+            }
+        }
+    }
+    lines.push(line);
+    lines
+}
+
+/// The block's ID: the one it was given, or the one generated for a section
+fn target_id(block: &Block) -> Option<String> {
+    block.section_id().or_else(|| block.id())
+}
+
+/// The paragraph that something starts with: itself, or a table's first
+fn first_paragraph(child: &mut DocumentChild) -> Option<&mut Paragraph> {
+    match child {
+        DocumentChild::Paragraph(para) => Some(para),
+        DocumentChild::Table(table) => {
+            let TableChild::TableRow(row) = table.rows.first_mut()?;
+            let TableRowChild::TableCell(cell) = row.cells.first_mut()?;
+            cell.children.iter_mut().find_map(|content| match content {
+                TableCellContent::Paragraph(para) => Some(&mut **para),
+                _ => None,
+            })
+        }
+        _ => None,
+    }
+}
+
 // holds some state for us
 pub struct DocxWriter {
     page_break_before: bool,
@@ -105,6 +221,16 @@ pub struct DocxWriter {
     /// how far the blocks being written are indented, as blocks attached to a list item are;
     /// tables need to know this when they're written
     block_indent: i32,
+    /// the width of the text where blocks are being written: the page's, or a box's
+    line_width: usize,
+    /// the IDs that cross references can jump to
+    targets: HashSet<String>,
+    /// the number in the name of each ID's bookmark
+    bookmarks: HashMap<String, usize>,
+    /// the IDs whose bookmarks are in the document
+    bookmarked: HashSet<String>,
+    /// how many captioned images have been written, to number them
+    figure_count: usize,
     /// how many titled tables have been written, to number them
     table_count: usize,
     /// the id for the next numbering definition (docx-rs writes a default one with id 1)
@@ -135,6 +261,11 @@ impl DocxWriter {
             in_footnote: false,
             in_admonition: false,
             block_indent: 0,
+            line_width: TEXT_WIDTH,
+            targets: HashSet::new(),
+            bookmarks: HashMap::new(),
+            bookmarked: HashSet::new(),
+            figure_count: 0,
             table_count: 0,
             next_numbering_id: 2,
             bullet_numbering: None,
@@ -148,6 +279,47 @@ impl DocxWriter {
     /// Finds the document's images from this directory
     pub fn set_base_directory(&mut self, directory: PathBuf) {
         self.base_directory = directory;
+    }
+
+    /// Notes what the document's cross references can jump to: call this with its blocks before
+    /// writing them
+    pub fn set_cross_reference_targets(&mut self, blocks: &[Block]) {
+        for block in blocks {
+            self.targets.extend(target_id(block));
+            self.set_cross_reference_targets(block.child_blocks());
+        }
+    }
+
+    /// The name of the bookmark for an ID. (An ID itself may not be a name Word allows.)
+    fn bookmark_name(&mut self, id: &str) -> (usize, String) {
+        let next = self.bookmarks.len();
+        let number = *self.bookmarks.entry(id.to_string()).or_insert(next);
+        (number, format!("ref{number}"))
+    }
+
+    /// Puts the bookmark for an ID at the start of what has been written since `start`
+    fn place_bookmark(&mut self, docx: &mut Docx, start: usize, id: Option<String>) {
+        let Some(id) = id else { return };
+        if self.bookmarked.contains(&id) {
+            return;
+        }
+        let (number, name) = self.bookmark_name(&id);
+        if let Some(para) = docx
+            .document
+            .children
+            .iter_mut()
+            .skip(start)
+            .find_map(first_paragraph)
+        {
+            para.children.splice(
+                0..0,
+                [
+                    ParagraphChild::BookmarkStart(BookmarkStart::new(number, name)),
+                    ParagraphChild::BookmarkEnd(BookmarkEnd::new(number)),
+                ],
+            );
+            self.bookmarked.insert(id);
+        }
     }
 
     fn add_paragraph(&mut self, docx: Docx, mut para: Paragraph) -> Result<Docx, DocxRenderError> {
@@ -195,6 +367,17 @@ impl DocxWriter {
     /// through them by reference: a `Docx` is a large value, and (in a debug build) passing it by
     /// value through each level of a deeply nested list overflows a small stack.
     fn write_block(&mut self, docx: &mut Docx, block: &Block) -> Result<(), DocxRenderError> {
+        let start = docx.document.children.len();
+        self.write_block_content(docx, block)?;
+        self.place_bookmark(docx, start, target_id(block));
+        Ok(())
+    }
+
+    fn write_block_content(
+        &mut self,
+        docx: &mut Docx,
+        block: &Block,
+    ) -> Result<(), DocxRenderError> {
         match block {
             Block::Section(section) => Self::update(docx, |d| self.add_section(d, section))?,
             Block::List(list) => {
@@ -303,6 +486,7 @@ impl DocxWriter {
         item: &ListItem,
         style: DocumentStyles,
     ) -> Result<(), DocxRenderError> {
+        let start = docx.document.children.len();
         Self::update(docx, |d| {
             // the style is set for each item, since the blocks of the item before may have
             // changed it
@@ -314,6 +498,11 @@ impl DocxWriter {
             para = self.add_inlines_to_para(para, item.principal());
             self.add_paragraph(d, para)
         })?;
+        let id = item
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.attributes.get("id").cloned());
+        self.place_bookmark(docx, start, id);
         for block in item.blocks.iter() {
             self.add_block_to_list_item(docx, block)?
         }
@@ -335,6 +524,7 @@ impl DocxWriter {
         block: &Block,
     ) -> Result<(), DocxRenderError> {
         let indent = level_indent(self.list_level());
+        let start = docx.document.children.len();
         match block {
             Block::List(_) | Block::DList(_) => {
                 self.list_depth += 1;
@@ -369,6 +559,7 @@ impl DocxWriter {
             }
             _ => self.add_indented_block(docx, block, indent)?,
         }
+        self.place_bookmark(docx, start, target_id(block));
         Ok(())
     }
 
@@ -487,9 +678,8 @@ impl DocxWriter {
         let mut has_title = true;
         if !block.title.is_empty() {
             for inline in block.title.iter() {
-                for run in self.runs_from_inline(inline, &[&InlineSpanVariant::Strong]) {
-                    para = para.add_run(run)
-                }
+                let pieces = self.pieces_from_inline(inline, &[&InlineSpanVariant::Strong]);
+                para = add_pieces(para, pieces);
             }
         } else if let Some(title) = citation.take() {
             para = para.add_run(Run::new().add_text(title).bold());
@@ -516,20 +706,11 @@ impl DocxWriter {
         mut docx: Docx,
         block: &LeafBlock,
     ) -> Result<Docx, DocxRenderError> {
-        let mut lines: Vec<Vec<Run>> = vec![vec![]];
-        for mut run in self.verbatim_runs(block) {
-            if matches!(run.children.first(), Some(RunChild::Break(_))) {
-                run.children.remove(0);
-                lines.push(vec![]);
-            }
-            if let Some(line) = lines.last_mut() {
-                line.push(run)
-            }
-        }
+        let lines = split_into_lines(self.verbatim_pieces(block));
         let blank: Vec<bool> = lines
             .iter()
             .map(|line| {
-                line.iter().all(|run| {
+                line.iter().flat_map(Piece::runs).all(|run| {
                     run.children.iter().all(|child| match child {
                         RunChild::Text(text) => *text == Text::new(""),
                         _ => false,
@@ -537,9 +718,9 @@ impl DocxWriter {
                 })
             })
             .collect();
-        for (i, runs) in lines.into_iter().enumerate() {
+        for (i, pieces) in lines.into_iter().enumerate() {
             let stanza_goes_on = !blank[i] && blank.get(i + 1) == Some(&false);
-            let mut para = runs.into_iter().fold(Paragraph::new(), Paragraph::add_run);
+            let mut para = add_pieces(Paragraph::new(), pieces);
             if stanza_goes_on {
                 para = para.keep_next(true);
             }
@@ -549,8 +730,8 @@ impl DocxWriter {
         self.add_paragraph(docx, Paragraph::new())
     }
 
-    /// The runs of a verbatim block's text, with its line breaks
-    fn verbatim_runs(&mut self, block: &LeafBlock) -> Vec<Run> {
+    /// The text of a verbatim block, with its line breaks
+    fn verbatim_pieces(&mut self, block: &LeafBlock) -> Vec<Piece> {
         let mut inlines = block.inlines();
         // the newlines next to the delimiters aren't part of the text
         if let Some(Inline::InlineLiteral(first)) = inlines.first_mut()
@@ -566,7 +747,7 @@ impl DocxWriter {
         self.verbatim = true;
         let runs = inlines
             .iter()
-            .flat_map(|inline| self.runs_from_inline(inline, &[]))
+            .flat_map(|inline| self.pieces_from_inline(inline, &[]))
             .collect();
         self.verbatim = false;
         self.line_break_before = false;
@@ -581,9 +762,7 @@ impl DocxWriter {
         ) {
             return self.add_inlines_to_para(para, block.inlines());
         }
-        self.verbatim_runs(block)
-            .into_iter()
-            .fold(para, Paragraph::add_run)
+        add_pieces(para, self.verbatim_pieces(block))
     }
 
     fn add_section(&mut self, mut docx: Docx, section: &Section) -> Result<Docx, DocxRenderError> {
@@ -710,7 +889,9 @@ impl DocxWriter {
         let surrounding = std::mem::replace(&mut self.in_admonition, false);
         // what's in the box is placed from its sides
         let indent = std::mem::take(&mut self.block_indent);
-        let width = TEXT_WIDTH - indent as usize;
+        let width = self.line_width - indent as usize;
+        // (the box's sides take 144 each)
+        let line_width = std::mem::replace(&mut self.line_width, width - 288);
         let mut docx = self.in_style(docx, DocumentStyles::SidebarText, |writer, mut docx| {
             if !parent.title.is_empty() {
                 docx = writer.in_style(docx, DocumentStyles::SidebarTitle, |writer, docx| {
@@ -726,6 +907,7 @@ impl DocxWriter {
         })?;
         self.in_admonition = surrounding;
         self.block_indent = indent;
+        self.line_width = line_width;
 
         // what was just written moves into the box
         let mut cell = TableCell::new().width(width, WidthType::Dxa);
@@ -839,23 +1021,55 @@ impl DocxWriter {
         Ok(docx.add_table(table).add_paragraph(space_after_table()))
     }
 
-    fn add_block_macro(
-        &mut self,
-        mut docx: Docx,
-        block: &BlockMacro,
-    ) -> Result<Docx, DocxRenderError> {
-        if matches!(block.name, BlockMacroName::Image) {
-            let buf = fs::read(self.base_directory.join(&block.target))
-                .map_err(|e| DocxRenderError::ImageError(block.target.clone(), e))?;
-            let pic = Pic::new(&buf);
-            docx = docx.add_paragraph(Paragraph::new().add_run(Run::new().add_image(pic)));
-        } else {
+    fn add_block_macro(&mut self, docx: Docx, block: &BlockMacro) -> Result<Docx, DocxRenderError> {
+        if !matches!(block.name, BlockMacroName::Image) {
             return Err(DocxRenderError::UnsupportedBlock(format!(
                 "{:?}",
                 block.name
             )));
         }
-        Ok(docx)
+        let buf = fs::read(self.base_directory.join(&block.target))
+            .map_err(|e| DocxRenderError::ImageError(block.target.clone(), e))?;
+        let image = self.fit_to_page(Pic::new(&buf));
+        let docx = self.in_style(docx, DocumentStyles::Figure, |writer, docx| {
+            let para = Paragraph::new().add_run(Run::new().add_image(image));
+            let para = if block.caption.is_empty() {
+                para.line_spacing(LineSpacing::new().line(240).after(240))
+            } else {
+                para.keep_next(true)
+            };
+            writer.add_paragraph(docx, para)
+        })?;
+        if block.caption.is_empty() {
+            return Ok(docx);
+        }
+        self.figure_count += 1;
+        let number = format!("Figure {}. ", self.figure_count);
+        self.in_style(docx, DocumentStyles::Caption, |writer, docx| {
+            let para = Paragraph::new().add_run(Run::new().add_text(number));
+            let para = writer.add_inlines_to_para(para, block.caption.clone());
+            writer.add_paragraph(docx, para)
+        })
+    }
+
+    /// Scales an image that is wider or taller than the room for it, keeping its shape
+    fn fit_to_page(&self, image: Pic) -> Pic {
+        let mut indent = self.block_indent;
+        if self.in_admonition {
+            indent += 2 * ADMONITION_INDENT;
+        }
+        // (image sizes are in EMUs, 635 to a twentieth of a point)
+        let room = |twips: usize| twips as u64 * 635;
+        let max_width = room(self.line_width.saturating_sub(indent as usize));
+        let max_height = room(TEXT_HEIGHT);
+        let (mut width, mut height) = (u64::from(image.size.0), u64::from(image.size.1));
+        if width > max_width {
+            (width, height) = (max_width, height * max_width / width);
+        }
+        if height > max_height {
+            (width, height) = (width * max_height / height, max_height);
+        }
+        image.size(width as u32, height as u32)
     }
 
     fn add_style(&self, mut docx: Docx, style: Style) -> Result<Docx, DocxRenderError> {
@@ -891,9 +1105,7 @@ impl DocxWriter {
     /// Adds inlines to a given paragraph
     pub fn add_inlines_to_para(&mut self, mut para: Paragraph, inlines: Vec<Inline>) -> Paragraph {
         for inline in inlines.iter() {
-            for run in self.runs_from_inline(inline, &[]) {
-                para = para.add_run(run)
-            }
+            para = add_pieces(para, self.pieces_from_inline(inline, &[]));
         }
         para
     }
@@ -918,14 +1130,14 @@ impl DocxWriter {
         Run::new().add_footnote_reference(Footnote::new().add_content(para))
     }
 
-    /// Creates runs from an inline. The `variants` slice holds the spans enclosing this inline;
+    /// Creates runs and links from an inline. The `variants` slice holds the spans enclosing this inline;
     /// each recursion gets its own extended copy, so a span's formatting never leaks into the
     /// siblings that follow it.
-    fn runs_from_inline<'a>(
+    fn pieces_from_inline<'a>(
         &mut self,
         inline: &'a Inline,
         variants: &[&'a InlineSpanVariant],
-    ) -> Vec<Run> {
+    ) -> Vec<Piece> {
         match inline {
             Inline::InlineLiteral(lit) => {
                 let mut literal_text = lit.value_or_refd_char();
@@ -944,45 +1156,86 @@ impl DocxWriter {
                         .enumerate()
                         .map(|(i, line)| {
                             let run = styled_run(line, variants);
-                            match i {
+                            Piece::run(match i {
                                 0 => run,
                                 _ => break_before(run),
-                            }
+                            })
                         })
                         .collect()
                 } else {
                     let text = RE_WHITESPACE_NEWLINE.replace_all(&literal_text, " ");
-                    vec![styled_run(&text, variants)]
+                    vec![Piece::run(styled_run(&text, variants))]
                 }
             }
             Inline::InlineSpan(span) => {
                 // (a footnote inside a footnote stays in its text, as a note can't hold one)
                 if matches!(span.variant, InlineSpanVariant::Footnote) && !self.in_footnote {
-                    return vec![self.footnote_run(&span.inlines)];
+                    return vec![Piece::run(self.footnote_run(&span.inlines))];
                 }
                 let mut nested = variants.to_vec();
                 nested.push(&span.variant);
                 span.inlines
                     .iter()
-                    .flat_map(|inline| self.runs_from_inline(inline, &nested))
+                    .flat_map(|inline| self.pieces_from_inline(inline, &nested))
                     .collect()
             }
             Inline::InlineBreak(_) => {
                 self.line_break_before = true;
-                vec![Run::new().add_break(BreakType::TextWrapping)]
+                vec![Piece::run(Run::new().add_break(BreakType::TextWrapping))]
             }
-            // for now, just append the text; we can handle the actual linking later, as that's
-            // more complicated
-            Inline::InlineRef(iref)
-                if iref.inlines.is_empty() && matches!(iref.variant, InlineRefVariant::Link) =>
-            {
-                vec![styled_run(&iref.target, variants)]
-            }
-            Inline::InlineRef(iref) => iref
-                .inlines
+            Inline::InlineRef(iref) => self.pieces_from_reference(iref, variants),
+        }
+    }
+
+    /// A link or a cross reference. (Inline images aren't written yet.)
+    fn pieces_from_reference<'a>(
+        &mut self,
+        iref: &'a InlineRef,
+        variants: &[&'a InlineSpanVariant],
+    ) -> Vec<Piece> {
+        let is_xref = matches!(iref.variant, InlineRefVariant::Xref);
+        let mut runs: Vec<Run> = if is_xref {
+            // a section's title, say, whose footnotes stay where they are
+            without_footnotes(&iref.inlines)
                 .iter()
-                .flat_map(|inline| self.runs_from_inline(inline, variants))
-                .collect(),
+                .flat_map(|inline| self.pieces_from_inline(inline, variants))
+                .flat_map(Piece::into_runs)
+                .collect()
+        } else {
+            iref.inlines
+                .iter()
+                .flat_map(|inline| self.pieces_from_inline(inline, variants))
+                .flat_map(Piece::into_runs)
+                .collect()
+        };
+        let target = match iref.variant {
+            InlineRefVariant::Link => {
+                if iref.inlines.is_empty() {
+                    runs = vec![styled_run(&iref.target, variants)];
+                }
+                // (the footnotes part can't hold addresses of its own)
+                (!self.in_footnote).then(|| {
+                    runs = std::mem::take(&mut runs)
+                        .into_iter()
+                        .map(as_link_text)
+                        .collect();
+                    LinkTarget::Address(iref.target.clone())
+                })
+            }
+            InlineRefVariant::Xref => {
+                let id = iref.target.trim_start_matches('#');
+                if runs.is_empty() {
+                    runs = vec![styled_run(&format!("[{id}]"), variants)];
+                }
+                self.targets
+                    .contains(id)
+                    .then(|| LinkTarget::Bookmark(self.bookmark_name(id).1))
+            }
+            _ => None,
+        };
+        match target {
+            Some(target) => vec![Piece::Link(target, runs)],
+            None => runs.into_iter().map(Piece::run).collect(),
         }
     }
 }
@@ -992,6 +1245,19 @@ fn space_after_table() -> Paragraph {
     Paragraph::new()
         .style(&DocumentStyles::NoSpacing.style_id())
         .line_spacing(single_spacing())
+}
+
+/// Styles a run as a link's text. (A footnote's number keeps its own style.)
+fn as_link_text(run: Run) -> Run {
+    let is_footnote = run
+        .children
+        .iter()
+        .any(|child| matches!(child, RunChild::FootnoteReference(_)));
+    if is_footnote {
+        run
+    } else {
+        run.style("Hyperlink")
+    }
 }
 
 /// Indents a paragraph inside an admonition by the admonition's indent, on both sides

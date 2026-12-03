@@ -413,7 +413,7 @@ document
 * [x] Styles for the body, title, running header, headings, quotes, verse and
   code, as in the table above
 * [x] Admonitions, sidebars, examples, description lists and block titles
-* [ ] Figure captions, and clickable links and cross references
+* [x] Figure captions, and clickable links and cross references
 * [ ] Poetry (`verse`) renders correctly
 * [ ] Code (`literal` and `code`) renders correctly
 * [x] Real footnotes instead of highlighted in-line text

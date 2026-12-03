@@ -25,6 +25,8 @@ pub enum DocumentStyles {
     ThematicBreak,
     Table,
     TableHeader,
+    Figure,
+    Caption,
 }
 
 impl DocumentStyles {
@@ -50,6 +52,8 @@ impl DocumentStyles {
             DocumentStyles::ThematicBreak => "Thematic Break".into(),
             DocumentStyles::Table => "Table".into(),
             DocumentStyles::TableHeader => "Table Header".into(),
+            DocumentStyles::Figure => "Figure".into(),
+            DocumentStyles::Caption => "Caption".into(),
         }
     }
 
@@ -176,6 +180,18 @@ impl DocumentStyles {
                 .name("Table Header")
                 .based_on("Table")
                 .bold(),
+            // an image's paragraph, which double spacing would pad out
+            DocumentStyles::Figure => Style::new("Figure", StyleType::Paragraph)
+                .name("Figure")
+                .based_on("Normal")
+                .line_spacing(LineSpacing::new().line(240).after(0))
+                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+            DocumentStyles::Caption => Style::new("Caption", StyleType::Paragraph)
+                .name("caption")
+                .based_on("Normal")
+                .italic()
+                .line_spacing(LineSpacing::new().line(240).after(240))
+                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
         }
     }
 
@@ -195,6 +211,14 @@ impl DocumentStyles {
             Style::new("FootnoteReference", StyleType::Character).name("footnote reference");
         style.run_property = style.run_property.vert_align(VertAlignType::SuperScript);
         style
+    }
+
+    /// The text of a link to an address
+    pub fn hyperlink() -> Style {
+        Style::new("Hyperlink", StyleType::Character)
+            .name("Hyperlink")
+            .color("0563C1")
+            .underline("single")
     }
 
     // convenience functions for common styles

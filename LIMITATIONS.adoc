@@ -160,4 +160,7 @@ The DOCX backend is experimental.
 
 * A table's header row is not repeated when the table runs onto another page
 * A table or sidebar inside an admonition is not indented with it
+* Inline images are left out
+* A link in a footnote is its text only, not clickable (the address is lost if
+  the link has text of its own)
 * Only checked in LibreOffice so far (not in Word)

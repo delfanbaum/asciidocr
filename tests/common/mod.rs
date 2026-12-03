@@ -375,6 +375,14 @@ pub fn generate_temp_image() -> NamedTempFile {
 /// `word/settings.xml` or `word/document.xml`) from inside the resulting zip archive.
 #[cfg(feature = "docx")]
 pub fn rendered_docx_part(adoc: &str, part: &str) -> String {
+    let [xml] = rendered_docx_parts(adoc, [part]);
+    xml
+}
+
+/// Like [`rendered_docx_part`], for parts that have to come from the same rendering, as a
+/// document and its relationships do
+#[cfg(feature = "docx")]
+pub fn rendered_docx_parts<const N: usize>(adoc: &str, parts: [&str; N]) -> [String; N] {
     use std::io::Read;
 
     let parsed_asg = Parser::new_no_target_resolution(PathBuf::from("tests/data/docx/inline.adoc"))
@@ -385,13 +393,15 @@ pub fn rendered_docx_part(adoc: &str, part: &str) -> String {
         .expect("Failed to render docx");
     let mut archive = zip::ZipArchive::new(fs::File::open(temp_docx.path()).unwrap())
         .expect("Rendered docx is not a valid zip archive");
-    let mut xml = String::new();
-    archive
-        .by_name(part)
-        .unwrap_or_else(|_| panic!("{part} not found in docx"))
-        .read_to_string(&mut xml)
-        .unwrap();
-    xml
+    parts.map(|part| {
+        let mut xml = String::new();
+        archive
+            .by_name(part)
+            .unwrap_or_else(|_| panic!("{part} not found in docx"))
+            .read_to_string(&mut xml)
+            .unwrap();
+        xml
+    })
 }
 
 /// A flattened view of one docx run, so tests can compare formatting without caring about XML.
@@ -443,7 +453,15 @@ pub fn rendered_docx_runs(adoc: &str) -> Vec<Vec<RunSummary>> {
     doc.descendants()
         .filter(|n| named(n, "p"))
         .map(|p| {
+            // (a link's runs are its paragraph's too)
             p.children()
+                .flat_map(|child| {
+                    if named(&child, "hyperlink") {
+                        child.children().collect()
+                    } else {
+                        vec![child]
+                    }
+                })
                 .filter(|r| named(r, "r"))
                 .map(|r| {
                     let mut run = RunSummary::default();

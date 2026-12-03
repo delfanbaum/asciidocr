@@ -108,7 +108,7 @@ fn location_key_of(block: &Value) -> Option<String> {
 }
 
 /// The inlines without any footnotes, however deeply they're nested
-fn without_footnotes(inlines: &[Inline]) -> Vec<Inline> {
+pub(super) fn without_footnotes(inlines: &[Inline]) -> Vec<Inline> {
     inlines
         .iter()
         .filter(|inline| !is_footnote(inline))
