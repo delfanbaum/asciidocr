@@ -435,7 +435,7 @@ document
 
 === Document types (M)
 
-* [ ] Parse `:doctype:` into the ASG (`article`, the default, and `book`)
+* [x] Parse `:doctype:` into the ASG (`article`, the default, and `book`)
 * [ ] Handle the `book` structure: level-0 sections as parts, level-1 sections
   as chapters, and the special section styles (`[preface]`, `[appendix]`,
   `[glossary]`, `[bibliography]`, `[index]`, ...)

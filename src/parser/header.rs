@@ -5,7 +5,7 @@ use std::fmt::Debug;
 use log::warn;
 
 use crate::errors::ParserError;
-use crate::graph::{asg::Asg, header::Author, header::Revision, location::Location};
+use crate::graph::{asg::Asg, asg::Doctype, header::Author, header::Revision, location::Location};
 use crate::scanner::{Token, TokenType};
 
 use super::Parser;
@@ -23,7 +23,7 @@ pub(super) enum HeaderLine {
 }
 
 impl Parser {
-    pub(super) fn parse_attribute(&mut self, token: Token) -> Result<(), ParserError> {
+    pub(super) fn parse_attribute(&mut self, token: Token, asg: &Asg) -> Result<(), ParserError> {
         let binding = token.text();
         // `:name: value`, where the value is everything after the name's closing colon
         let entry = binding.strip_prefix(':').unwrap_or(&binding);
@@ -33,6 +33,10 @@ impl Parser {
             return Ok(());
         }
         let value = value.trim();
+        // as in Asciidoctor, only the header can say what kind of document this is
+        if matches!(key, "doctype" | "doctype!" | "!doctype") && self.in_header(asg) {
+            self.doctype = self.parse_doctype(if key == "doctype" { value } else { "" });
+        }
         match key {
             "leveloffset" => self.parse_level_offset(value),
             // unsetting it
@@ -43,6 +47,32 @@ impl Parser {
             }
         }
         Ok(())
+    }
+
+    /// Whether the document header is still being read: nothing but attribute entries and
+    /// comments has come before, or the title has and its header hasn't ended
+    fn in_header(&self, asg: &Asg) -> bool {
+        self.document_header.is_some()
+            || (asg.header.is_none()
+                && asg.blocks.is_empty()
+                && self.block_stack.is_empty()
+                && self.inline_stack.is_empty()
+                && self.lists.is_empty())
+    }
+
+    /// The kind of document a `:doctype:` entry asks for; an empty one is an article
+    fn parse_doctype(&self, value: &str) -> Doctype {
+        match value {
+            "" | "article" => Doctype::Article,
+            "book" => Doctype::Book,
+            _ => {
+                warn!(
+                    "Line {}: The \"{value}\" document type isn't supported; treating the document as an article",
+                    self.line
+                );
+                Doctype::Article
+            }
+        }
     }
 
     /// Sets the heading level offset: a signed value is relative to the current one, and, as in

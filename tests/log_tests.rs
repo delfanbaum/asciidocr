@@ -305,3 +305,35 @@ fn test_htmlbook_title_footnote_warns(#[case] adoc: &str) {
         "{warnings:?}"
     );
 }
+
+/// Only articles and books are supported; other document types are reported
+#[rstest]
+#[case::manpage(
+    "= T\n:doctype: manpage\n\nx\n",
+    "Line 2: The \"manpage\" document type"
+)]
+#[case::wrong_case(":doctype: Book\n\nx\n", "Line 1: The \"Book\" document type")]
+fn test_unsupported_doctype_warns(#[case] adoc: &str, #[case] message: &str) {
+    let mut logger = logger();
+    common::parsed_asg(adoc);
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        warnings.push(record.args().to_owned());
+    }
+    assert!(warnings.iter().any(|w| w.contains(message)), "{warnings:?}");
+}
+
+/// A `:doctype:` after the header doesn't make a book, so its parts are still reported
+#[test]
+fn test_late_book_doctype_still_reports_parts() {
+    let mut logger = logger();
+    common::parsed_asg("= T\n\ntext\n\n:doctype: book\n\n= Part\n");
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        warnings.push(record.args().to_owned());
+    }
+    assert!(
+        warnings.iter().any(|w| w.contains("Level 0 headings")),
+        "{warnings:?}"
+    );
+}

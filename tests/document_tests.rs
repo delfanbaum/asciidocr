@@ -1,6 +1,10 @@
 use std::{fs, path::PathBuf};
 
-use asciidocr::{parser::Parser, scanner::Scanner};
+use asciidocr::{
+    graph::asg::{Asg, Doctype},
+    parser::Parser,
+    scanner::Scanner,
+};
 use common::{
     assert_parsed_doc_matches_expected_asg, assert_parsed_doc_matches_expected_asg_from_str,
 };
@@ -268,4 +272,40 @@ fn test_markup_after_the_header_lines_is_body_text() {
         .expect("Unable to parse");
     assert_eq!(graph.header.as_ref().expect("No header").title.len(), 1);
     assert_eq!(common::top_level_block_names(adoc), ["paragraph"]);
+}
+
+/// The document type comes from a `:doctype:` entry in the header, with or without a title; as
+/// in Asciidoctor, one further down changes nothing
+#[rstest]
+#[case::by_default("= T\n\nx\n", Doctype::Article)]
+#[case::no_header("x\n", Doctype::Article)]
+#[case::under_the_title("= T\n:doctype: book\n\nx\n", Doctype::Book)]
+#[case::above_the_title(":doctype: book\n= T\n\nx\n", Doctype::Book)]
+#[case::after_the_author("= T\nAn Author\n:doctype: book\n\nx\n", Doctype::Book)]
+#[case::without_a_title(":doctype: book\n\n== A\n", Doctype::Book)]
+#[case::after_a_comment("// c\n\n:doctype: book\n\nx\n", Doctype::Book)]
+#[case::header_ends_the_document("= T\n:doctype: book\n", Doctype::Book)]
+#[case::article("= T\n:doctype: article\n\nx\n", Doctype::Article)]
+#[case::unset("= T\n:doctype: book\n:doctype!:\n\nx\n", Doctype::Article)]
+#[case::after_the_header("= T\n\n:doctype: book\n\nx\n", Doctype::Article)]
+#[case::after_text("= T\n\ntext\n\n:doctype: book\n", Doctype::Article)]
+#[case::in_the_first_paragraph("text\n:doctype: book\n", Doctype::Article)]
+#[case::after_a_section("== A\n\n:doctype: book\n", Doctype::Article)]
+#[case::unsupported("= T\n:doctype: manpage\n\nx\n", Doctype::Article)]
+fn document_type(#[case] adoc: &str, #[case] expected: Doctype) {
+    let graph: Asg = adoc.parse().expect("Failed to parse document");
+    assert_eq!(graph.doctype, expected);
+}
+
+/// A parser used again forgets the last document's type
+#[test]
+fn document_type_is_each_documents_own() {
+    let mut parser = Parser::default();
+    for (adoc, expected) in [
+        (":doctype: book\n\nx\n", Doctype::Book),
+        ("x\n", Doctype::Article),
+    ] {
+        let graph = parser.parse(Scanner::new(adoc)).expect("Failed to parse");
+        assert_eq!(graph.doctype, expected);
+    }
 }

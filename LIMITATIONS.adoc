@@ -86,7 +86,9 @@ stylesheet. Known gaps:
   title heading, so a footnote in the document title is left out, with a warning
 * `:authors:` (several authors in one attribute entry); use an author line
 * Attribute values that go on to further lines (ending `\` or `+ \`)
-* https://docs.asciidoctor.org/asciidoc/latest/document/doctype/[Document types]
+* https://docs.asciidoctor.org/asciidoc/latest/document/doctype/[Document types]:
+  `article` and `book` are recognized, but the backends don't lay out a book as
+  one yet. `manpage` and `inline` are treated as `article`, with a warning
 * https://docs.asciidoctor.org/asciidoc/latest/sections/section-ref/[Section
   Attributes and styles]
 * Paragraph alignment and indented blocks 

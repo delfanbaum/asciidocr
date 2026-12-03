@@ -9,7 +9,7 @@ use log::warn;
 
 use crate::errors::{ParserError, ScannerError};
 use crate::graph::{
-    asg::Asg,
+    asg::{Asg, Doctype},
     blocks::{Block, LeafBlock, ParentBlock, remove_commented_out},
     header::Header,
     inlines::{Inline, LineBreak},
@@ -64,6 +64,8 @@ pub struct Parser {
     header_line_text: String,
     /// document-level attributes, used for replacements, etc.
     document_attributes: HashMap<String, String>,
+    /// the kind of document the header says this is
+    doctype: Doctype,
     /// holding ground for graph blocks until it's time to push to the main graph
     block_stack: Vec<Block>,
     /// the open lists, kept off the block stack until they are complete
@@ -156,6 +158,7 @@ impl Parser {
             header_line: HeaderLine::Title,
             header_line_text: String::new(),
             document_attributes: HashMap::new(),
+            doctype: Doctype::default(),
             block_stack: vec![],
             lists: ListContext::default(),
             inline_stack: VecDeque::new(),
@@ -255,6 +258,7 @@ impl Parser {
         );
         // paragraphs and open blocks in the `comment` style are left out
         remove_commented_out(&mut asg.blocks);
+        asg.doctype = self.doctype;
         // cleanup the final tree locations and xrefs
         // the IDs of sections that weren't given one, before cross references are resolved
         asg.generate_section_ids(&self.document_attributes);
@@ -397,7 +401,7 @@ impl Parser {
             TokenType::Heading6 => self.parse_section_headings(token, asg),
 
             // document attributes
-            TokenType::Attribute => self.parse_attribute(token),
+            TokenType::Attribute => self.parse_attribute(token, asg),
 
             // block titles, metadata, etc.
             TokenType::BlockLabel => {

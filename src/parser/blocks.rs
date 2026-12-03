@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 
 use log::warn;
 
+use crate::graph::asg::Doctype;
 use crate::scanner::{Token, TokenType};
 use crate::{errors::ParserError, scanner::Scanner};
 use crate::{
@@ -134,12 +135,7 @@ impl Parser {
     ) -> Result<(), ParserError> {
         let level = self.get_heading_level(&token)?;
         // like Asciidoctor, report it and carry on (only a book may have these, as parts)
-        if level == 0
-            && self
-                .document_attributes
-                .get("doctype")
-                .is_none_or(|doctype| doctype != "book")
-        {
+        if level == 0 && self.doctype != Doctype::Book {
             warn!(
                 "Line {}: Level 0 headings are only allowed at the top of a document",
                 token.line

@@ -14,6 +14,17 @@ use super::ids::IdSettings;
 use super::inlines::Inline;
 use super::{NodeTypes, header::Header, location::Location, word_count};
 
+/// The kind of document, as the header's `:doctype:` entry says
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Doctype {
+    /// An article, the default
+    #[default]
+    Article,
+    /// A book, whose level 0 sections are its parts
+    Book,
+}
+
 /// Abstract Syntax Graph used to represent an asciidoc document
 /// roughly meaning to follow the "official" schema:
 /// <https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang/-/blob/main/asg/schema.json>
@@ -28,6 +39,10 @@ pub struct Asg {
     /// The document's attributes (`:name: value`), present when it has a header
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attributes: Option<HashMap<String, String>>, // the value can also be a bool; deal with this later
+    /// The kind of document. (The JSON output has it only as the `doctype` attribute, as the
+    /// ASG schema has no field for it.)
+    #[serde(skip)]
+    pub doctype: Doctype,
     /// The document header, if it has a title
     #[serde(skip_serializing_if = "Option::is_none")]
     pub header: Option<Header>,
@@ -69,6 +84,7 @@ impl Asg {
             name: "document".to_string(),
             node_type: NodeTypes::Block,
             attributes: None,
+            doctype: Doctype::default(),
             header: None,
             document_id: "".to_string(),
             document_id_hash: HashMap::new(),
