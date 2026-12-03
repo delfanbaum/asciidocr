@@ -7,7 +7,8 @@ use docx_rs::{
 
 use crate::graph::{asg::Asg, header::Header};
 
-use super::document::{DocxWriter, TEXT_WIDTH, inches, page_margins};
+use super::page::{TEXT_WIDTH, inches, page_margins};
+use super::writer::DocxWriter;
 
 /// The attributes that add lines of contact details, in the order the lines are written
 const CONTACT_ATTRIBUTES: [&str; 4] = ["address", "address2", "address3", "phone"];

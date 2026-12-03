@@ -1,4 +1,4 @@
-use super::document::ADMONITION_INDENT;
+use super::page::ADMONITION_INDENT;
 use docx_rs::{
     AlignmentType, LineSpacing, RunFonts, SpecialIndentType, Style, StyleType, VertAlignType,
 };

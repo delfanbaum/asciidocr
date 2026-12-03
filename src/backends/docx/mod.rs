@@ -1,10 +1,10 @@
 //! This module contains document and style-building code for the docx output
-mod document;
 mod numbering;
-mod picture;
+mod page;
 mod schema;
 mod styles;
 mod title_page;
+mod writer;
 
 use std::{fs, io::Cursor, path::Path};
 
@@ -55,7 +55,7 @@ fn strip_default_normal_style(styles: Vec<u8>) -> Vec<u8> {
 fn finish_footnotes(footnotes: Vec<u8>) -> Vec<u8> {
     let number = format!(
         r#"<w:t xml:space="preserve">{}</w:t>"#,
-        document::FOOTNOTE_NUMBER
+        writer::FOOTNOTE_NUMBER
     );
     let separator = |kind: &str, id: i8| {
         format!(
@@ -132,11 +132,11 @@ pub fn render_docx_to_bytes(
     graph: &Asg,
     options: &DocxOptions,
 ) -> Result<Vec<u8>, ConversionError> {
-    let mut writer = document::DocxWriter::new();
+    let mut writer = writer::DocxWriter::new();
     writer.set_base_directory(graph.base_directory.clone());
     writer.set_cross_reference_targets(&graph.blocks);
     let author = graph.header.as_ref().and_then(running_header_name);
-    let mut docx = document::asciidocr_default_docx(author);
+    let mut docx = page::asciidocr_default_docx(author);
 
     // the title goes on its own page, or at the top of the text
     let title = graph

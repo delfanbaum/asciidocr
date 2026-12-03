@@ -1,0 +1,310 @@
+//! Writes text: runs, links and footnotes
+
+use docx_rs::{
+    BreakType, Footnote, Hyperlink, HyperlinkData, HyperlinkType, Paragraph, Run, RunChild,
+    VertAlignType,
+};
+use once_cell::sync::Lazy;
+use regex::Regex;
+
+use crate::backends::html::without_footnotes;
+use crate::graph::{
+    blocks::{LeafBlock, LeafBlockName},
+    inlines::{Inline, InlineRef, InlineRefVariant, InlineSpanVariant},
+};
+
+use crate::backends::docx::styles::font;
+
+use super::*;
+
+static RE_WHITESPACE_NEWLINE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"\s*\n"#).unwrap());
+
+/// Stands for a note's own number until the file is written (see
+/// [`super::finish_footnotes`]); a character from Unicode's private use area, which no text needs
+pub const FOOTNOTE_NUMBER: &str = "\u{F8FF}\u{E000}";
+
+/// Where a link goes
+#[derive(Clone)]
+pub(super) enum LinkTarget {
+    /// a URL (or another file)
+    Address(String),
+    /// a bookmark in this document
+    Bookmark(String),
+}
+
+/// A piece of a paragraph
+pub(super) enum Piece {
+    Run(Box<Run>),
+    Link(LinkTarget, Vec<Run>),
+}
+
+impl Piece {
+    pub(super) fn run(run: Run) -> Self {
+        Piece::Run(Box::new(run))
+    }
+
+    pub(super) fn runs(&self) -> &[Run] {
+        match self {
+            Piece::Run(run) => std::slice::from_ref(run),
+            Piece::Link(_, runs) => runs,
+        }
+    }
+
+    pub(super) fn into_runs(self) -> Vec<Run> {
+        match self {
+            Piece::Run(run) => vec![*run],
+            Piece::Link(_, runs) => runs,
+        }
+    }
+}
+
+/// Styles a run as a link's text. (A footnote's number keeps its own style.)
+fn as_link_text(run: Run) -> Run {
+    let is_footnote = run
+        .children
+        .iter()
+        .any(|child| matches!(child, RunChild::FootnoteReference(_)));
+    if is_footnote {
+        run
+    } else {
+        run.style("Hyperlink")
+    }
+}
+
+/// Puts a line break ahead of a run's text
+fn break_before(mut run: Run) -> Run {
+    let text = std::mem::take(&mut run.children);
+    run = run.add_break(BreakType::TextWrapping);
+    run.children.extend(text);
+    run
+}
+
+/// Builds a run of text with the formatting of every enclosing span applied together.
+fn styled_run(text: &str, variants: &[&InlineSpanVariant]) -> Run {
+    let mut run = Run::new().add_text(text);
+    for variant in variants {
+        run = match variant {
+            InlineSpanVariant::Strong => run.bold(),
+            InlineSpanVariant::Emphasis => run.italic(),
+            InlineSpanVariant::Code => run.fonts(font("Courier New")),
+            InlineSpanVariant::Mark => run.highlight("yellow"),
+            InlineSpanVariant::Subscript => {
+                run.run_property = run.run_property.vert_align(VertAlignType::SubScript);
+                run
+            }
+            InlineSpanVariant::Superscript => {
+                run.run_property = run.run_property.vert_align(VertAlignType::SuperScript);
+                run
+            }
+            // (only a footnote within a footnote gets here, and it is plain text)
+            InlineSpanVariant::Footnote => run,
+        };
+    }
+    run
+}
+
+impl DocxWriter {
+    /// Adds inlines to a given paragraph
+    pub fn add_inlines_to_para(&mut self, mut para: Paragraph, inlines: Vec<Inline>) -> Paragraph {
+        for inline in inlines.iter() {
+            let pieces = self.pieces_from_inline(inline, &[]);
+            para = self.add_pieces(para, pieces);
+        }
+        // (a line break at the end doesn't reach into what is written next)
+        self.line_break_before = false;
+        para
+    }
+
+    /// Puts pieces of text at the end of a paragraph
+    pub(super) fn add_pieces(&mut self, para: Paragraph, pieces: Vec<Piece>) -> Paragraph {
+        pieces.into_iter().fold(para, |para, piece| match piece {
+            Piece::Run(run) => para.add_run(*run),
+            Piece::Link(target, runs) => {
+                let link = match target {
+                    LinkTarget::Address(address) => {
+                        self.link_count += 1;
+                        let mut link = Hyperlink::new(address, HyperlinkType::External);
+                        if let HyperlinkData::External { rid, .. } = &mut link.link {
+                            *rid = format!("rIdLink{}", self.link_count);
+                        }
+                        link
+                    }
+                    LinkTarget::Bookmark(name) => Hyperlink::new(name, HyperlinkType::Anchor),
+                };
+                para.add_hyperlink(runs.into_iter().fold(link, Hyperlink::add_run))
+            }
+        })
+    }
+
+    /// Adds a leaf block's text to a paragraph, keeping its lines if it's verbatim
+    pub(super) fn add_leaf_inlines(&mut self, para: Paragraph, block: &LeafBlock) -> Paragraph {
+        if !matches!(
+            block.name,
+            LeafBlockName::Verse | LeafBlockName::Listing | LeafBlockName::Literal
+        ) {
+            return self.add_inlines_to_para(para, block.inlines());
+        }
+        let pieces = self.verbatim_pieces(block);
+        self.add_pieces(para, pieces)
+    }
+
+    /// The text of a verbatim block, with its line breaks
+    pub(super) fn verbatim_pieces(&mut self, block: &LeafBlock) -> Vec<Piece> {
+        let mut inlines = block.inlines();
+        // the newlines next to the delimiters aren't part of the text
+        if let Some(Inline::InlineLiteral(first)) = inlines.first_mut()
+            && first.value().starts_with('\n')
+        {
+            first.remove_first_character();
+        }
+        if let Some(Inline::InlineLiteral(last)) = inlines.last_mut()
+            && last.value().ends_with('\n')
+        {
+            last.remove_from_end(1);
+        }
+        // a line break that ended the text before this isn't one of its own
+        self.line_break_before = false;
+        self.verbatim = true;
+        let runs = inlines
+            .iter()
+            .flat_map(|inline| self.pieces_from_inline(inline, &[]))
+            .collect();
+        self.verbatim = false;
+        self.line_break_before = false;
+        runs
+    }
+
+    /// Writes a footnote, and returns the run that refers to it
+    pub(super) fn footnote_run(&mut self, inlines: &[Inline]) -> Run {
+        let verbatim = std::mem::replace(&mut self.verbatim, false);
+        let line_break_before = std::mem::replace(&mut self.line_break_before, false);
+        self.in_footnote = true;
+        let para = Paragraph::new()
+            .style("FootnoteText")
+            .add_run(
+                Run::new()
+                    .style("FootnoteReference")
+                    .add_text(FOOTNOTE_NUMBER),
+            )
+            .add_run(Run::new().add_text(" "));
+        let para = self.add_inlines_to_para(para, inlines.to_vec());
+        self.in_footnote = false;
+        self.verbatim = verbatim;
+        self.line_break_before = line_break_before;
+        self.footnote_count += 1;
+        let mut footnote = Footnote {
+            id: self.footnote_count,
+            ..Default::default()
+        };
+        Run::new().add_footnote_reference(footnote.add_content(para))
+    }
+
+    /// Creates runs and links from an inline. The `variants` slice holds the spans enclosing this inline;
+    /// each recursion gets its own extended copy, so a span's formatting never leaks into the
+    /// siblings that follow it.
+    pub(super) fn pieces_from_inline<'a>(
+        &mut self,
+        inline: &'a Inline,
+        variants: &[&'a InlineSpanVariant],
+    ) -> Vec<Piece> {
+        match inline {
+            Inline::InlineLiteral(lit) => {
+                let mut literal_text = lit.value_or_refd_char();
+                if self.line_break_before {
+                    // (in verbatim text, the spaces that start a line are kept)
+                    literal_text = if self.verbatim {
+                        literal_text.trim_start_matches('\n').into()
+                    } else {
+                        literal_text.trim_start().into()
+                    };
+                    self.line_break_before = false;
+                }
+                if self.verbatim {
+                    literal_text
+                        .split('\n')
+                        .enumerate()
+                        .map(|(i, line)| {
+                            let run = styled_run(line, variants);
+                            Piece::run(match i {
+                                0 => run,
+                                _ => break_before(run),
+                            })
+                        })
+                        .collect()
+                } else {
+                    let text = RE_WHITESPACE_NEWLINE.replace_all(&literal_text, " ");
+                    vec![Piece::run(styled_run(&text, variants))]
+                }
+            }
+            Inline::InlineSpan(span) => {
+                // (a footnote inside a footnote stays in its text, as a note can't hold one)
+                if matches!(span.variant, InlineSpanVariant::Footnote) && !self.in_footnote {
+                    return vec![Piece::run(self.footnote_run(&span.inlines))];
+                }
+                let mut nested = variants.to_vec();
+                nested.push(&span.variant);
+                span.inlines
+                    .iter()
+                    .flat_map(|inline| self.pieces_from_inline(inline, &nested))
+                    .collect()
+            }
+            Inline::InlineBreak(_) => {
+                self.line_break_before = true;
+                vec![Piece::run(Run::new().add_break(BreakType::TextWrapping))]
+            }
+            Inline::InlineRef(iref) => self.pieces_from_reference(iref, variants),
+        }
+    }
+
+    /// A link or a cross reference. (Inline images aren't written yet.)
+    pub(super) fn pieces_from_reference<'a>(
+        &mut self,
+        iref: &'a InlineRef,
+        variants: &[&'a InlineSpanVariant],
+    ) -> Vec<Piece> {
+        let is_xref = matches!(iref.variant, InlineRefVariant::Xref);
+        let mut runs: Vec<Run> = if is_xref {
+            // a section's title, say, whose footnotes stay where they are
+            without_footnotes(&iref.inlines)
+                .iter()
+                .flat_map(|inline| self.pieces_from_inline(inline, variants))
+                .flat_map(Piece::into_runs)
+                .collect()
+        } else {
+            iref.inlines
+                .iter()
+                .flat_map(|inline| self.pieces_from_inline(inline, variants))
+                .flat_map(Piece::into_runs)
+                .collect()
+        };
+        let target = match iref.variant {
+            InlineRefVariant::Link => {
+                if iref.inlines.is_empty() {
+                    runs = vec![styled_run(&iref.target, variants)];
+                }
+                // (the footnotes part can't hold addresses of its own)
+                (!self.in_footnote).then(|| {
+                    runs = std::mem::take(&mut runs)
+                        .into_iter()
+                        .map(as_link_text)
+                        .collect();
+                    LinkTarget::Address(iref.target.clone())
+                })
+            }
+            InlineRefVariant::Xref => {
+                let id = iref.target.trim_start_matches('#');
+                if runs.is_empty() {
+                    runs = vec![styled_run(&format!("[{id}]"), variants)];
+                }
+                self.targets
+                    .contains(id)
+                    .then(|| LinkTarget::Bookmark(self.bookmark_name(id).1))
+            }
+            _ => None,
+        };
+        match target {
+            Some(target) => vec![Piece::Link(target, runs)],
+            None => runs.into_iter().map(Piece::run).collect(),
+        }
+    }
+}
