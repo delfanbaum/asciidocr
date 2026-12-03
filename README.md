@@ -223,7 +223,7 @@ yet.
 
 Things that _should_ work, but are currently acting up:
 
-* `+++inline passthroughs+++` (the `pass:[]` form works); deferred to 0.5
+* `+++inline passthroughs+++` (the `pass:[]` form works); deferred to 0.6
 
 See `LIMITATIONS.adoc` for more.
 

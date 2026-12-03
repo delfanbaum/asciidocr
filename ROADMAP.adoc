@@ -343,41 +343,10 @@ deliberately moved to a later release), every fixed bug has a fixture, a fuzz
 run finds no hangs, the public API has been audited, and the header is in the
 ASG.
 
-== 0.4: Outside and in the terminal
+== 0.4: Outside the terminal
 
-Theme: `asciidocr` as something other programs and people use: from Python,
-from Word and from a browser, and for documents longer than an article.
-
-
-=== `term` backend
-
-Inspired by https://github.com/nlopes/acdc/tree/main/converters/terminal[`acdc`'s terminal converter], a "terminal"
-backend that essentially is a formatted `cat` -- like `bat`, but a little more
-intentional. Partly this is so it's easy to embed into a TUI I'm cooking up, and
-also inside any other such tools and environments, but also I think it's just a
-thing I'd like to have: a `less` pager for a thing I want to read or review,
-without needing to leave my terminal or having the temptation of viewing it in
-`nvim` where I'll want to edit, and also it can do things like flow-together
-paragraphs across lines and things. I think it might be useful. _I_, at least,
-will find it useful.
-
-=== Python bindings (L)
-
-* [ ] Start from the existing `py03` branch and decide what to keep
-* [ ] *Decide* the API surface. A suggested minimum: `parse(str)` returning the
-  ASG, `to_html(str, backend=..., embedded=False)` and `to_docx(str, path)`,
-  behind a `python` feature
-* [ ] Package with `maturin`, build wheels in CI and publish to PyPI
-* [ ] Map our errors to Python exceptions that keep the line number
-
-=== Browser playground (S–M)
-
-* [ ] A static page with a text area and live HTMLBook or Asciidoctor-style
-  output (and the ASG as JSON), running the parser as wasm in the browser. The
-  existing wasm build targets WASI (for a-Shell), so this likely needs a
-  `wasm32-unknown-unknown` build with `wasm-bindgen`
-* [ ] Host it (e.g., GitHub Pages) and link it from the README; a "copy as bug
-  report" button would make it an easy way to report bugs
+Theme: `asciidocr` as something other programs and people use: from Word and
+from Python, and for documents longer than an article.
 
 === DOCX out of "experimental" (M–L)
 
@@ -394,7 +363,8 @@ will find it useful.
 * [ ] Move to a `docx-rs` release that depends on `zip` 9.0.5 or later. 0.4.22
   (the latest as of 0.2.1) needs `zip` 8.x, which is in the range of a critical
   advisory (a parser differential when reading archives). `docx-rs` only writes
-  archives, so the risk is low, but the alert stays open until then
+  archives, so the risk is low, but the alert stays open until then. It waits on
+  `docx-rs`, so it can ship in any point release once they update
 * [ ] CLI flag to put the 0.3 header on the manuscript title page (author, contact details,
   word count: what a publisher or literary journal expects)
 
@@ -408,11 +378,267 @@ will find it useful.
 * [ ] Asciidoctor-style backend: the `book` body class and part and chapter
   markup, checked against Asciidoctor
 
-*Done when:* `pip install asciidocr` works on macOS and Linux; the DOCX backend
-drops "experimental" from the README and `LIMITATIONS.adoc` and opens cleanly in
-Word; the playground is live; and a `book` parses into parts and chapters.
+=== Python bindings (L)
 
-== 0.5: Asciidoctor parity and HTMLBook
+* [ ] Start from the existing `py03` branch and decide what to keep
+* [ ] *Decide* the API surface. A suggested minimum: `parse(str)` returning the
+  ASG, `to_html(str, backend=..., embedded=False)` and `to_docx(str, path)`,
+  behind a `python` feature
+* [ ] Package with `maturin`, build wheels in CI and publish to PyPI
+* [ ] Map our errors to Python exceptions that keep the line number
+
+*Done when:* the DOCX backend drops "experimental" from the README and
+`LIMITATIONS.adoc` and opens cleanly in Word; a `book` parses into parts and
+chapters; and `pip install asciidocr` works on macOS and Linux.
+
+== 0.5: In the terminal
+
+Theme: read and review a document without leaving the terminal.
+
+=== `term` backend
+
+Inspired by https://github.com/nlopes/acdc/tree/main/converters/terminal[`acdc`'s terminal converter], a "terminal"
+backend that essentially is a formatted `cat` -- like `bat`, but a little more
+intentional. Partly this is so it's easy to embed into a TUI I'm cooking up, and
+also inside any other such tools and environments, but also I think it's just a
+thing I'd like to have: a `less` pager for a thing I want to read or review,
+without needing to leave my terminal or having the temptation of viewing it in
+`nvim` where I'll want to edit, and also it can do things like flow-together
+paragraphs across lines and things. I think it might be useful. _I_, at least,
+will find it useful.
+
+==== Shape (L)
+
+The output is ANSI-styled text that reads like a rendered page, so it can be
+piped into a pager or another TUI. There is no TUI library; `less` (or
+`$PAGER`) does the paging. Library users get the same output as a string.
+Asciidoctor has no terminal backend, so there is nothing to check the output
+against: the design below is the specification.
+
+* [ ] A `term` backend (`asciidocr -b term file.adoc`) with a public render
+  function for library users, something like `render_term(&graph, &options)`,
+  returning a `String`. Write it in Rust rather than templates, since layout
+  depends on the width
+* [ ] Put it behind a `term` feature
+* [ ] *Decide* which small crates it needs (likely one for the terminal's size
+  and one for the display width of Unicode characters)
+* [ ] Strip control characters from document text, so that a document can't send
+  escape sequences to the terminal
+
+==== Command line (M)
+
+* [ ] Write to stdout by default, not to a file next to the input
+* [ ] Page when stdout is a terminal; `--no-pager` turns that off
+* [ ] `--color=auto|always|never`: `auto` drops styling in a pipe. Respect
+  `NO_COLOR`
+* [ ] Warnings: when paging, show them in a block at the top of the paged
+  document; otherwise they go to stderr, so a pipe only receives the document.
+  `--warnings=off` hides them. The library returns only the document, and
+  warnings go to the caller's `log` setup
+* [ ] Exit quietly when the reader closes the pipe early (as with `| head`)
+* [ ] `--with-line-numbers`: a gutter with the source line that each output line
+  starts on (reflowed lines mean some numbers are skipped)
+
+==== Page layout
+
+* [ ] Everything is left-aligned, with no centered column
+* [ ] Wrap at 80 columns by default, or at the terminal's width if that is
+  narrower; `--width=N` overrides it. Piped output uses 80 too
+* [ ] No reflowing when the terminal is resized
+
+==== Colors and styles
+
+Use the terminal's own named colors, so the person's theme applies. Italic text
+is italic and bold text is bold where the terminal supports it, as well as
+colored. Markup characters are removed unless noted below.
+
+[cols="1,2"]
+|===
+| Element | Look
+
+| Document title | Green, bold, no `=`
+| Section headings | Green, bold, keeping the `==` markers to show the level;
+inline formatting still shows inside them
+| Body text | Default foreground; source lines flow together into a paragraph
+| Italic | Italic, purple (magenta)
+| Bold | Bold, blue
+| Inline code | Red
+| Block titles and captions | Green, no `.`
+| Highlight (`+#text#+`) | Reverse video with a yellow background; without color,
+keep the `#` marks
+| Superscript and subscript | Unicode characters (`mc²`, `H₂O`) when every
+character has one, otherwise `^(text)` and `_(text)`
+|===
+
+==== Header
+
+The title, then the author and revision lines in dim text, then a rule, all
+left-aligned. Lines with nothing to show are left out, and other attributes
+(`:description:`, `:keywords:`) aren't shown.
+
+....
+My Great Document
+Jane Smith <jane@example.com> · Sam Lee
+v1.2, 2026-12-03: Second draft
+───────────────────────────────────────────
+....
+
+* [ ] Header, title and section headings
+
+==== Lists
+
+Bullets change with depth and are yellow, and wrapped lines hang under the
+item's text. Ordered lists are numbered by depth as in Asciidoctor. Top-level
+markers start at the left margin, items have no blank lines between them, and
+blocks attached with `+` stay indented with their item.
+
+....
+• A first item that is long enough to wrap, so the second
+  line lines up under the text.
+  ◦ A nested item
+    ▪ And one deeper
+
+1. First step
+   a. A sub-step
+      i. Deeper still
+....
+
+Description lists put the term in bold, in the default color, on its own line,
+with the description two spaces in (nested lists step in by two more). A blank
+line separates entries, and terms that share a description are stacked.
+
+....
+CPU
+  The brain of the computer.
+
+Hard drive
+SSD
+  Several terms can share one description.
+....
+
+* [ ] Unordered and ordered lists
+* [ ] Description lists
+
+==== Blocks
+
+Sidebars:: A yellow box drawn with line characters, with padding inside.
+
+Quotes:: Indented four spaces, in blue, with the attribution below at the same
+indent, in italic after an em dash.
+
+Admonitions:: A colored bar down the left side and a bold label, always written
+out: NOTE blue, TIP green, IMPORTANT magenta, CAUTION yellow, WARNING red. The
+paragraph and block forms look the same, and a block title follows the label.
++
+....
+▌ NOTE
+▌ Something worth knowing, wrapped to the width.
+
+▌ WARNING: Optional block title
+▌ Mind the gap.
+....
+
+Code:: Dim rules as fences, with the language in the top one, and the code in
+the default color (no syntax highlighting yet). Source blocks have line numbers
+counting from 1, unless `--no-code-numbers` is given. Long lines wrap with a
+blank number and a `↪`. Callouts are circled numbers, with their explanations
+below the block. Literal and plain listing blocks look the same, with no
+language or numbers.
++
+....
+Block title
+──── rust ─────────────────────────────────
+ 1 │ fn main() {
+ 2 │     println!("Hello");  ①
+ 3 │ }
+───────────────────────────────────────────
+....
+
+Tables:: Dim box lines, a bold header row and the title above. Columns fit their
+content up to the page width; then the widest shrink and wrap. If a table still
+can't fit, each row becomes a list of `Header: value` lines, so nothing is cut
+off. Column widths, spans and cell alignment wait for the parser (see 0.6).
++
+....
+Planets
+┌─────────┬────────────────────────────┐
+│ Name    │ Notes                      │
+╞═════════╪════════════════════════════╡
+│ Mercury │ Small, and long text wraps │
+│         │ inside its own cell.       │
+├─────────┼────────────────────────────┤
+│ Venus   │ Cloudy.                    │
+└─────────┴────────────────────────────┘
+....
+
+Verse:: Yellow, with no left margin, keeping line breaks and leading spaces;
+long lines wrap with a four-space hanging indent. The title (green, bold) and
+author (italic, in parentheses) go *above* the poem, not below it. The title is
+the block title, or else the citation title; with both, the heading reads
+`Block Title (Author, Citation Title)`. With neither title it is just
+`(Author)`, and with nothing to show there is no heading line.
++
+....
+My Great Poem (Robert Frost)
+
+Roses are red, and this line runs on long enough that it has
+    to wrap, picking up four spaces in.
+Violets are blue.
+....
+
+Examples:: A green, numbered title ("Example 1.") and a dim bar down the left;
+an untitled example gets only the bar. Collapsible examples are shown open.
++
+....
+Example 1. Sending a request
+│ First, open a connection.
+....
+
+Images:: A dim placeholder with the alt text and path, with a numbered title
+below ("Figure 1.") if there is one. Inline images show only the alt text.
++
+....
+[image: A cat asleep on a keyboard] (images/cat.png)
+Figure 1. The reviewer at work
+....
+
+Breaks:: A thematic break is a single centered `#`, with a blank line above and
+below. A page break is a dim dashed line across the page.
+
+* [ ] Sidebars, quotes and admonitions
+* [ ] Code, literal and listing blocks, and callouts
+* [ ] Tables, with unnumbered titles for now
+* [ ] Verse
+* [ ] Examples, image placeholders and breaks
+
+==== Links and footnotes
+
+* [ ] Links are underlined cyan. Where the terminal supports it, the text is
+  clickable (OSC 8); otherwise the address follows in dim text. Terminals don't
+  reliably say, so `--links=auto|clickable|inline`, where `auto` shows the
+  address whenever it isn't sure. Check that clickable links make it through
+  `less`
+* [ ] Cross references show the section title or custom text, underlined, and
+  aren't clickable
+* [ ] Footnotes are cyan `[1]` markers, with the notes at the end of the
+  document under a short rule; a reused footnote keeps its number
+
+==== Later (a 0.5.x release, or after)
+
+* [ ] Research colors: whether to stay with the terminal's named colors, read
+  the person's terminal config (Alacritty, kitty, ...) or support themes
+* [ ] `--with-comments`: the parser throws comments away, so it needs an option
+  to keep them without changing the JSON output or the other backends. May not
+  be worth doing
+* [ ] Real images in terminals that can draw them (e.g., kitty, Ghostty),
+  including working out how to test it
+* [ ] Syntax highlighting
+* [ ] Numbered table titles ("Table 1.")
+
+*Done when:* every element above renders as described and has tests, and the
+output can be paged, piped and produced from the library.
+
+== 0.6: Asciidoctor parity and HTMLBook
 
 Theme: close the gaps between what a typical document uses and what we parse.
 The Asciidoctor-style backend's list of known gaps gets short, HTMLBook catches
@@ -581,7 +807,7 @@ want to pass needs them.
 only admonition icons, HTMLBook renders the header and `book` structure, and
 the TCK's status is researched and, if it's ready, its pass count is published.
 
-== Beyond 0.5
+== Beyond 0.6
 
 Ideas worth keeping, roughly in the order they follow from the releases above.
 None of them is a commitment.
@@ -605,7 +831,7 @@ a print-ready CSS theme for our HTML (our own stylesheet, or one built on
 HTML backends we already have.
 
 Full TCK conformance:: The bar for 1.0, along with a stable ASG/JSON output,
-depending on what the 0.5 research finds the TCK has standardized.
+depending on what the 0.6 research finds the TCK has standardized.
 
 A linter or language server:: Built on the ASG and the warnings we already log
 (unresolved xrefs, unreadable includes, dropped titles), which are most of a
@@ -613,8 +839,11 @@ linter already.
 
 == Not currently planned
 
-These match "Not Currently Planned" in `LIMITATIONS.adoc`. Any of them could
-come back if the TCK requires them.
+The language features here match "Not Currently Planned" in `LIMITATIONS.adoc`.
+Any of those could come back if the TCK requires them.
+
+Browser playground:: A page that converts AsciiDoc live in the browser. Other
+tools already do this well enough.
 
 Thin spaces around em dashes:: `+ -- +` becomes a plain em dash, on purpose.
 Matching Asciidoctor exactly isn't the goal of this tool; only reconsider this
