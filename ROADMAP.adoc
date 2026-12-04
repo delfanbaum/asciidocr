@@ -411,6 +411,7 @@ document
 
 ==== Tasks
 
+* [x] Drop the "experimental" label
 * [x] List continuations and list titles (easier once the 0.3 list work lands)
 * [x] Headers on tables, table borders and table titles
 * [x] Thematic break styling is correct (i.e., centered)
@@ -468,8 +469,8 @@ chapter may come later)
 * [ ] Map our errors to Python exceptions that keep the line number
 
 *Done when:* the DOCX backend drops "experimental" from the README and
-`LIMITATIONS.adoc` and opens cleanly in LibreOffice (there's no Word to check
-it with; reports are welcome as issues); a `book` parses into parts and
+`LIMITATIONS.adoc` (done) and opens cleanly in LibreOffice (there's no Word to
+check it with; reports are welcome as issues); a `book` parses into parts and
 chapters; and `pip install asciidocr` works on macOS and Linux.
 
 == 0.5: In the terminal

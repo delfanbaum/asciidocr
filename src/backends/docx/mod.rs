@@ -39,7 +39,7 @@ fn running_header_name(header: &Header) -> Option<&str> {
         .find(|name| !name.is_empty())
 }
 
-/// !Experimental! Renders a Docx file. Some [`Asg`] blocks are still unsupported.
+/// Renders a DOCX file. Some things are still left out, such as inline images.
 pub fn render_docx(graph: &Asg, output_path: &Path) -> Result<(), ConversionError> {
     render_docx_with(graph, output_path, &DocxOptions::default())
 }

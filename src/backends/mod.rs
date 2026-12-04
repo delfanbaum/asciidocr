@@ -32,6 +32,6 @@ pub enum Backends {
     Json,
 
     #[cfg(feature = "docx")]
-    /// !Experimental! Produces a "manuscript-styled" DOCX document.
+    /// Produces a "manuscript-styled" DOCX document.
     Docx,
 }
