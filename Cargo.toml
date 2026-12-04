@@ -1,6 +1,15 @@
+# `python/` holds the Python bindings, a crate of their own so that they change nothing about this
+# one. `cargo build` and `cargo test` here build only this crate
+[workspace]
+members = ["python"]
+
+# shared by the crate and the Python package
+[workspace.package]
+version = "0.3.1"
+
 [package]
 name = "asciidocr"
-version = "0.3.1"
+version.workspace = true
 readme = "README.md"
 license = "MIT"
 edition = "2024"
