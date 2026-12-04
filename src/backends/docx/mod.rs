@@ -77,6 +77,7 @@ pub fn render_docx_to_bytes(
     let mut writer = writer::DocxWriter::new();
     writer.set_base_directory(graph.base_directory.clone());
     writer.set_cross_reference_targets(&graph.blocks);
+    writer.set_layout(graph);
     let author = graph.header.as_ref().and_then(running_header_name);
     let mut docx = page::asciidocr_default_docx(author);
 

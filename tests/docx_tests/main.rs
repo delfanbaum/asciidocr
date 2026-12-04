@@ -6,6 +6,8 @@ pub mod common;
 #[cfg(feature = "docx")]
 mod blocks;
 #[cfg(feature = "docx")]
+mod books;
+#[cfg(feature = "docx")]
 mod files;
 #[cfg(feature = "docx")]
 mod links;

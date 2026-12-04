@@ -6,6 +6,7 @@ mod images;
 mod indent;
 mod inlines;
 mod lists;
+mod sections;
 mod verse;
 
 use crate::graph::substitutions::decode_references;
@@ -16,7 +17,7 @@ use docx_rs::{Docx, Paragraph, Run, Style};
 
 use crate::errors::DocxRenderError;
 use crate::graph::{
-    blocks::{Block, BreakVariant, ParentBlock, ParentBlockName, Section},
+    blocks::{Block, BreakVariant, ParentBlock, ParentBlockName},
     inlines::Inline,
 };
 
@@ -81,6 +82,10 @@ pub struct DocxWriter {
     text: TextState,
     /// whether a page break is waiting for something to go ahead of
     page_break_before: bool,
+    /// what the document's shape means for its sections
+    layout: sections::Layout,
+    /// how much the document held before its first block was written
+    blocks_start: Option<usize>,
     /// the IDs that cross references can jump to
     targets: HashSet<String>,
     /// the number in the name of each ID's bookmark
@@ -125,6 +130,8 @@ impl DocxWriter {
             context: Context::default(),
             text: TextState::default(),
             page_break_before: false,
+            layout: sections::Layout::default(),
+            blocks_start: None,
             targets: HashSet::new(),
             bookmarks: HashMap::new(),
             bookmarked: HashSet::new(),
@@ -148,6 +155,7 @@ impl DocxWriter {
     /// Writes a block
     pub fn write_block(&mut self, docx: &mut Docx, block: &Block) -> Result<(), DocxRenderError> {
         let start = docx.document.children.len();
+        self.blocks_start.get_or_insert(start);
         self.write_block_content(docx, block)?;
         self.place_bookmark(docx, start, target_id(block));
         Ok(())
@@ -202,22 +210,6 @@ impl DocxWriter {
             Block::TableCell(_) => {} // handled directly in the parent block
         }
         Ok(())
-    }
-
-    fn add_section(&mut self, docx: &mut Docx, section: &Section) -> Result<(), DocxRenderError> {
-        let title = section.title();
-        if !title.is_empty() {
-            self.in_style(
-                docx,
-                DocumentStyles::Heading(section.level),
-                |writer, docx| {
-                    let para = writer.add_inlines_to_para(Paragraph::new().keep_next(true), &title);
-                    writer.add_paragraph(docx, para);
-                    Ok(())
-                },
-            )?;
-        }
-        self.write_blocks(docx, &section.blocks)
     }
 
     /// Writes a block title above its block, if there is one. `indent` is for a block that is

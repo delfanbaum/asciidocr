@@ -96,8 +96,8 @@ stylesheet. Known gaps:
 * Attribute values that go on to further lines (ending `\` or `+ \`)
 * https://docs.asciidoctor.org/asciidoc/latest/document/doctype/[Document types]:
   `article` and `book` are recognized, and so are a book's parts, chapters and
-  special sections, but only the Asciidoctor-style backend renders them as
-  Asciidoctor does (labelling appendixes, say). `manpage` and `inline` are
+  special sections, and the Asciidoctor-style and DOCX backends render them
+  (HTMLBook doesn't yet mark up a book as one). `manpage` and `inline` are
   treated as `article`, with a warning
 * Bibliography anchors (`[[[label]]]`) stay as text
 * https://docs.asciidoctor.org/asciidoc/latest/sections/section-ref/[Section
@@ -182,4 +182,6 @@ The DOCX backend is experimental.
 * Images have to be BMP, GIF, JPEG, PNG or TIFF files (not SVG)
 * A link in a footnote is its text only, not clickable (the address is lost if
   the link has text of its own), until `docx-rs` can write links there
-* Only checked in LibreOffice so far (not in Word)
+* Only checked in LibreOffice, not in Word. If Word complains about a file,
+  please open an issue. (One suspect: every picture gets the same drawing ID
+  from the DOCX library, which the format doesn't allow)

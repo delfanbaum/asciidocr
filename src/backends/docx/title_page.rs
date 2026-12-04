@@ -8,14 +8,11 @@ use docx_rs::{
 
 use crate::graph::{asg::Asg, header::Header};
 
-use super::page::{PAGE_HEIGHT, PAGE_WIDTH, TEXT_WIDTH, page_margins};
+use super::page::{PAGE_HEIGHT, PAGE_WIDTH, TEXT_WIDTH, TITLE_DEPTH, page_margins};
 use super::writer::DocxWriter;
 
 /// The attributes that add lines of contact details, in the order the lines are written
 const CONTACT_ATTRIBUTES: [&str; 4] = ["address", "address2", "address3", "phone"];
-
-/// Where the title starts, below the top margin: about a third of the way down the page
-const TITLE_DEPTH: u32 = 3840;
 
 /// The height of a single-spaced line of 12pt text, about
 const LINE_HEIGHT: u32 = 276;

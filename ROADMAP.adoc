@@ -423,8 +423,6 @@ document
 * [x] Real footnotes instead of highlighted in-line text
 * [x] Schema element order in the generated XML (`sz` before `rFonts`, `ind`
   before `spacing`), and `rFonts` set for more than `ascii`
-* [ ] Check the output in Word, not only LibreOffice, and fix what Word
-  complains about
 * [ ] Move to a `docx-rs` release that depends on `zip` 9.0.5 or later. 0.4.22
   (the latest as of 0.2.1) needs `zip` 8.x, which is in the range of a critical
   advisory (a parser differential when reading archives). `docx-rs` only writes
@@ -439,7 +437,7 @@ document
 * [x] Handle the `book` structure: level-0 sections as parts, level-1 sections
   as chapters, and the special section styles (`[preface]`, `[appendix]`,
   `[glossary]`, `[bibliography]`, `[index]`, ...)
-* [ ] DOCX: lay out a `book` as below
+* [x] DOCX: lay out a `book` as below
 * [x] Asciidoctor-style backend: the `book` body class and part and chapter
   markup, checked against Asciidoctor
 * [ ] Check the default (HTMLBook) output against the HTMLBook specification
@@ -470,7 +468,8 @@ chapter may come later)
 * [ ] Map our errors to Python exceptions that keep the line number
 
 *Done when:* the DOCX backend drops "experimental" from the README and
-`LIMITATIONS.adoc` and opens cleanly in Word; a `book` parses into parts and
+`LIMITATIONS.adoc` and opens cleanly in LibreOffice (there's no Word to check
+it with; reports are welcome as issues); a `book` parses into parts and
 chapters; and `pip install asciidocr` works on macOS and Linux.
 
 == 0.5: In the terminal
@@ -858,7 +857,7 @@ track.
   written as nothing; the HTML backends show `[missing]`
 * [ ] DOCX: an output file that can't be written is reported with the reason
   twice
-* [ ] DOCX: a level 0 section gets a made-up "Heading 0" style, which Word
+* [x] DOCX: a level 0 section gets a made-up "Heading 0" style, which Word
   doesn't treat as a heading
 
 === Conformance (M)

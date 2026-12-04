@@ -48,6 +48,9 @@ pub(super) fn asciidocr_default_docx(author: Option<&str>) -> Docx {
 /// US Letter
 pub(super) const PAGE_WIDTH: u32 = DXA_INCH as u32 * 17 / 2;
 pub(super) const PAGE_HEIGHT: u32 = DXA_INCH as u32 * 11;
+/// Where a title with a page of its own starts, below the top margin: about a third of the way
+/// down the page
+pub(super) const TITLE_DEPTH: u32 = 3840;
 
 /// One-inch margins
 pub(super) fn page_margins() -> PageMargin {

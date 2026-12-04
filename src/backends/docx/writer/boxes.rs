@@ -261,11 +261,15 @@ impl DocxWriter {
     }
 
     /// A page break goes on the paragraph that follows it, which a table doesn't have, so one
-    /// that is waiting gets a paragraph of its own, as small as can be, ahead of the table
+    /// that is waiting gets a paragraph of its own ahead of the table
     fn break_page_before_table(&mut self, docx: &mut Docx) {
-        if !std::mem::take(&mut self.page_break_before) {
-            return;
+        if self.page_break_before {
+            self.add_small_paragraph(docx);
         }
+    }
+
+    /// Adds an empty paragraph, as small as can be, which takes a page break that is waiting
+    pub(super) fn add_small_paragraph(&mut self, docx: &mut Docx) {
         let spacing = LineSpacing::new()
             .line_rule(LineSpacingType::Exact)
             .line(20)
@@ -273,7 +277,7 @@ impl DocxWriter {
         let para = Paragraph::new()
             .style(&DocumentStyles::NoSpacing.style_id())
             .line_spacing(spacing)
-            .page_break_before(true);
+            .page_break_before(std::mem::take(&mut self.page_break_before));
         append(docx, |docx| docx.add_paragraph(para));
     }
 }
