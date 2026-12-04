@@ -1019,6 +1019,12 @@ impl BlockMacro {
         }
         self
     }
+
+    /// The line the macro is on, for messages about it
+    #[cfg(feature = "docx")]
+    pub(crate) fn line(&self) -> usize {
+        self.location.first().map_or(0, |start| start.line)
+    }
 }
 
 /// A block that holds text rather than other blocks

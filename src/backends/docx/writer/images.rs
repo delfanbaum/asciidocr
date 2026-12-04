@@ -3,6 +3,7 @@
 use std::fs;
 
 use docx_rs::{Docx, LineSpacing, Paragraph, Pic, Run};
+use log::warn;
 
 use crate::errors::DocxRenderError;
 use crate::graph::blocks::{BlockMacro, BlockMacroName};
@@ -26,6 +27,30 @@ impl DocxWriter {
                 block.name
             )));
         }
+        if self.skip_images {
+            let line = block.line();
+            warn!(
+                "Line {line}: Images are not being read; leaving out {}",
+                block.target
+            );
+        } else {
+            self.add_picture(docx, block)?;
+        }
+        if block.caption.is_empty() {
+            return Ok(());
+        }
+        self.figure_count += 1;
+        let number = format!("Figure {}. ", self.figure_count);
+        self.in_style(docx, DocumentStyles::Caption, |writer, docx| {
+            let para = Paragraph::new().add_run(Run::new().add_text(number));
+            let para = writer.add_inlines_to_para(para, &block.caption);
+            writer.add_paragraph(docx, para);
+            Ok(())
+        })
+    }
+
+    /// Reads a block image's file and writes the picture
+    fn add_picture(&mut self, docx: &mut Docx, block: &BlockMacro) -> Result<(), DocxRenderError> {
         let buf = fs::read(self.base_directory.join(&block.target))
             .map_err(|e| DocxRenderError::ImageError(block.target.clone(), e))?;
         let mut image = read_picture(buf).map_err(|e| {
@@ -42,17 +67,6 @@ impl DocxWriter {
             } else {
                 para.keep_next(true)
             };
-            writer.add_paragraph(docx, para);
-            Ok(())
-        })?;
-        if block.caption.is_empty() {
-            return Ok(());
-        }
-        self.figure_count += 1;
-        let number = format!("Figure {}. ", self.figure_count);
-        self.in_style(docx, DocumentStyles::Caption, |writer, docx| {
-            let para = Paragraph::new().add_run(Run::new().add_text(number));
-            let para = writer.add_inlines_to_para(para, &block.caption);
             writer.add_paragraph(docx, para);
             Ok(())
         })

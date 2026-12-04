@@ -108,6 +108,8 @@ pub struct DocxWriter {
     bullet_numbering: Option<usize>,
     /// the directory the document's images are found from
     base_directory: PathBuf,
+    /// whether to leave images out rather than read their files
+    skip_images: bool,
 }
 
 impl Default for DocxWriter {
@@ -144,12 +146,18 @@ impl DocxWriter {
             next_numbering_id: 2,
             bullet_numbering: None,
             base_directory: PathBuf::new(),
+            skip_images: false,
         }
     }
 
     /// Finds the document's images from this directory
     pub fn set_base_directory(&mut self, directory: PathBuf) {
         self.base_directory = directory;
+    }
+
+    /// Whether to leave images out rather than read their files
+    pub fn set_skip_images(&mut self, skip: bool) {
+        self.skip_images = skip;
     }
 
     /// Writes a block

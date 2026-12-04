@@ -161,9 +161,46 @@ pub enum TokenError {
     CharacterMatch,
 }
 
+impl ScannerError {
+    /// The line the problem is on, if it is known
+    pub fn line(&self) -> Option<usize> {
+        match self {
+            ScannerError::TagError(line, _) => Some(*line),
+            ScannerError::Token(_) => None,
+        }
+    }
+}
+
+impl ParserError {
+    /// The line the problem is on, if it is known
+    pub fn line(&self) -> Option<usize> {
+        match self {
+            ParserError::Scanner(error) => error.line(),
+            ParserError::Block(_) | ParserError::Asg(_) => None,
+            ParserError::UnexpectedToken(line, _)
+            | ParserError::OpenParse(line)
+            | ParserError::DelimitedBlock(line)
+            | ParserError::ParentBlock(line)
+            | ParserError::TargetResolution(line, _)
+            | ParserError::BlockStack(line)
+            | ParserError::InternalError(line, _)
+            | ParserError::AttributeError(line, _) => Some(*line),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn errors_give_their_line() {
+        let scanner = ScannerError::TagError(3, "x".into());
+        assert_eq!(ParserError::Scanner(scanner).line(), Some(3));
+        let missing = ParserError::TargetResolution(7, "a.adoc".into());
+        assert_eq!(missing.line(), Some(7));
+        assert_eq!(ParserError::Block(BlockError::Location).line(), None);
+    }
 
     #[test]
     fn attribute_error_shows_line_and_description() {

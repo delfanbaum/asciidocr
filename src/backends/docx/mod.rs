@@ -27,6 +27,10 @@ pub struct DocxOptions {
     pub title_page: bool,
     /// Round the title page's word count to the nearest hundred
     pub round_word_count: bool,
+    /// Don't read the files of block images: each is left out, with a warning, and keeps its
+    /// caption. For a document from someone who shouldn't be able to put local files in the
+    /// output
+    pub skip_images: bool,
 }
 
 /// The name the running header gives: the first author's last name, or their full name if no
@@ -76,6 +80,7 @@ pub fn render_docx_to_bytes(
 ) -> Result<Vec<u8>, ConversionError> {
     let mut writer = writer::DocxWriter::new();
     writer.set_base_directory(graph.base_directory.clone());
+    writer.set_skip_images(options.skip_images);
     writer.set_cross_reference_targets(&graph.blocks);
     writer.set_layout(graph);
     let author = graph.header.as_ref().and_then(running_header_name);

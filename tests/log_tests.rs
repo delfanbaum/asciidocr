@@ -30,6 +30,47 @@ fn test_missing_references_warns() {
     assert!(log_str.contains("Unable to find xref:"));
 }
 
+#[test]
+fn test_include_turned_off_warns() {
+    let mut logger = logger();
+    let mut parser = Parser::default();
+    parser.read_includes = false;
+    parser
+        .parse(Scanner::new("\ninclude::part.adoc[]\n"))
+        .expect("Failed to parse");
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w == "Line 2: Includes are turned off; skipping part.adoc"),
+        "{warnings:?}"
+    );
+}
+
+#[cfg(feature = "docx")]
+#[test]
+fn test_docx_skipped_image_warns() {
+    use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
+    let mut logger = logger();
+    let graph = Parser::new_no_target_resolution(std::path::PathBuf::new())
+        .parse(Scanner::new("\nimage::picture.png[]\n"))
+        .expect("Failed to parse");
+    let mut options = DocxOptions::default();
+    options.skip_images = true;
+    render_docx_to_bytes(&graph, &options).expect("Failed to render");
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w == "Line 2: Images are not being read; leaving out picture.png"),
+        "{warnings:?}"
+    );
+}
+
 /// An xref to a generated section id finds it
 #[test]
 fn test_xref_to_generated_id_does_not_warn() {

@@ -1,10 +1,13 @@
 //! Tables, images and their captions
 
-use std::fs;
+use std::{
+    fs,
+    io::{Cursor, Read},
+};
 
 use crate::common::docx::*;
 use crate::common::{generate_temp_image, rendered_docx_part};
-use asciidocr::backends::docx::render_docx;
+use asciidocr::backends::docx::{DocxOptions, render_docx, render_docx_to_bytes};
 use asciidocr::parser::Parser;
 use asciidocr::scanner::Scanner;
 use rstest::rstest;
@@ -257,4 +260,35 @@ fn images_are_found_from_the_document() {
         .expect("Failed to parse document");
     let output = NamedTempFile::new().unwrap();
     render_docx(&graph, output.path()).expect("Failed to render docx");
+}
+
+/// With images skipped, a file that is there isn't read; its caption stays
+#[test]
+fn images_can_be_skipped() {
+    let image = generate_temp_image();
+    let adoc = format!(
+        ".A caption\nimage::{}[]\n\nAfter.\n",
+        image.path().display()
+    );
+    let graph = Parser::new_no_target_resolution(Default::default())
+        .parse(Scanner::new(&adoc))
+        .expect("Failed to parse document");
+    let mut options = DocxOptions::default();
+    options.skip_images = true;
+    let file = render_docx_to_bytes(&graph, &options).expect("Failed to render docx");
+    let mut archive = zip::ZipArchive::new(Cursor::new(file)).unwrap();
+    assert!(
+        !archive
+            .file_names()
+            .any(|name| name.unwrap().starts_with("word/media/")),
+        "an image was embedded"
+    );
+    let mut document = String::new();
+    archive
+        .by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut document)
+        .unwrap();
+    assert!(!document.contains("<w:drawing"), "{document}");
+    assert!(document.contains("A caption"), "{document}");
 }

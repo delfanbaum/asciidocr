@@ -398,6 +398,46 @@ fn section_kinds(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(sections(adoc), expected);
 }
 
+/// With includes turned off, nothing is read, even from a file that is there, and the include
+/// is reported as left out
+#[test]
+fn test_includes_can_be_turned_off() {
+    let directory = tempfile::tempdir().unwrap();
+    let part = directory.path().join("part.adoc");
+    fs::write(&part, "Secret.\n").unwrap();
+    let adoc = format!(
+        "Before.\n\ninclude::{}[leveloffset=+1]\n\n== After\n",
+        part.display()
+    );
+    let mut parser = Parser::new(directory.path().join("main.adoc"));
+    parser.read_includes = false;
+    // the setting lasts from one document to the next
+    for _ in 0..2 {
+        let graph = parser.parse(Scanner::new(&adoc)).expect("Failed to parse");
+        let text = format!("{:?}", graph.blocks);
+        assert!(!text.contains("Secret"), "{text}");
+        // the include's level offset doesn't outlive it
+        let Some(Block::Section(section)) = graph.blocks.last() else {
+            panic!("Expected a section: {text}");
+        };
+        assert_eq!(section.level, 1);
+        assert!(parser.included_files().is_empty());
+        let skipped = parser.unresolved_includes();
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0].line, 3);
+    }
+}
+
+/// A missing file is no error when includes are off
+#[test]
+fn test_missing_include_with_includes_off() {
+    let mut parser = Parser::default();
+    parser.read_includes = false;
+    parser
+        .parse(Scanner::new("include::no-such-file.adoc[]\n"))
+        .expect("Failed to parse");
+}
+
 /// Appendix letters carry on past Z
 #[test]
 fn many_appendixes() {

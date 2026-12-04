@@ -59,6 +59,16 @@ impl Parser {
             }
         }
 
+        if !self.read_includes {
+            warn!(
+                "Line {}: Includes are turned off; skipping {target}",
+                token.line
+            );
+            self.record_unresolved_include(token.line, target);
+            self.level_offset = outer_level_offset;
+            return Ok(());
+        }
+
         // calculate target, given that it's relative; if there is something on the stack, use
         // that, else use self.origin
         let resolved_target = match self.resolve_target(token.line, &target) {
