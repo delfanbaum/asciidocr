@@ -442,6 +442,11 @@ document
 * [x] Asciidoctor-style backend: the `book` body class and part and chapter
   markup, checked against Asciidoctor
 * [ ] Check the default (HTMLBook) output against the HTMLBook specification
+  (https://oreillymedia.github.io/HTMLBook/). Not started. *Decide* what gets
+  fixed now: rendering a `book` and the document header the HTMLBook way is
+  planned for 0.6 (see "HTMLBook" there). To check first: a level 0 section
+  comes out as `data-type="sect0"`, and the HTMLBook backend doesn't use the
+  sections' kinds or appendix labels (`Section::kind`, `Section::caption`)
 
 .A `book` in DOCX
 [cols="1,3"]
@@ -457,6 +462,11 @@ without, chapters are Heading 1
 chapter may come later)
 | Running header | As in an article, chapter opening pages included
 | Title page | Only with `--title-page`
+| First page without a title page | The first section follows the book's title,
+rather than leaving the title alone on a page
+| Special sections outside the parts | Styled as chapters are (Heading 2 in a
+book with parts)
+| Appendix labels | In articles too
 |===
 
 === Python bindings (L)
