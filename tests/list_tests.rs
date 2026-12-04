@@ -79,6 +79,25 @@ fn test_list_item_text(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
 }
 
+/// Inside a section, the paragraph attached to an item stays there when the next item starts
+/// (it used to be added to the section's title)
+#[rstest]
+#[case::list(
+    "== Head\n\n* a\n+\nmore\n* b\n",
+    "section \"Head\"(list(* \"a\"(paragraph \"more\"), * \"b\"))"
+)]
+#[case::nested_list(
+    "== Head\n\n* a\n+\nmore\n** b\n",
+    "section \"Head\"(list(* \"a\"(paragraph \"more\", list(** \"b\"))))"
+)]
+#[case::dlist(
+    "== Head\n\nA:: a\n+\nmore\nB:: b\n",
+    "section \"Head\"(dlist(\"A\":: \"a\"(paragraph \"more\"), \"B\":: \"b\"))"
+)]
+fn test_attached_paragraph_in_section(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
 /// Like Asciidoctor, the indentation of an item's lazy lines is not part of its text, while a
 /// paragraph's (attached or not) keeps it
 #[rstest]

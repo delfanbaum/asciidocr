@@ -90,8 +90,6 @@ impl Parser {
             return self.parse_text(token);
         }
         self.dangling_newline = None;
-        // ensure we're not forcing a new block, given that all sorts of things can follow
-        self.force_new_block = false;
         // each marker (`::`, `:::`, `::::`, `;;`) is its own list, as with other lists
         let key = token.lexeme.trim().to_string();
         let mut term = Vec::from(self.take_current_line_inlines());
@@ -103,6 +101,9 @@ impl Parser {
         }
 
         self.add_inlines_to_block_stack()?;
+        // ensure we're not forcing a new block, given that all sorts of things can follow
+        // (only now: the text before may be a paragraph attached with a `+`, which needs one)
+        self.force_new_block = false;
         self.drop_admonition_above_list();
         // a term directly after a term is another term for the same description
         let term = match self.lists.active(depth) {
@@ -216,13 +217,12 @@ impl Parser {
         let marker = token.lexeme.trim().to_string();
         let key = marker_key(&marker);
         let item = Block::ListItem(ListItem::new(token.lexeme.clone(), token.locations()));
-        // the item's text follows on this line even if an attribute line or a section heading
-        // asked for a new block
-        self.force_new_block = false;
-
         // the previous item's text (or the paragraph attached to it), or whatever came before the
         // list (e.g., a section title), is complete
         self.add_inlines_to_block_stack()?;
+        // the item's text follows on this line even if an attribute line or a section heading
+        // asked for a new block (only now: an attached paragraph needs a block of its own)
+        self.force_new_block = false;
         self.drop_admonition_above_list();
         if let Some(scope) = self.lists.active(depth) {
             if let Some(item) = scope.add_item(&key, item)? {
