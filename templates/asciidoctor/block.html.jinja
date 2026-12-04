@@ -139,7 +139,7 @@ HTMLBook's.
 {#- a bibliography is an unordered list marked as one, or one without a style directly in a
     bibliography section -#}
 {%- set style = block.metadata.attributes.positional_1 if block.metadata and block.metadata.attributes else none %}
-{%- set bibliography = not ordered and (style == "bibliography" or (in_bibliography and (not style or style[:1] in ["#", ".", "%"]))) %}
+{%- set bibliography = not ordered and (style == "bibliography" or (in_bibliography and not style)) %}
 {%- set numeral_style = numeral_style(block.marker) -%}
 {#- Asciidoctor adds a `type` only for the dot markers (`..`), not the lettered ones (`a.`) -#}
 {%- set numeral_type = {"loweralpha": "a", "lowerroman": "i", "upperalpha": "A", "upperroman": "I"}[numeral_style] if block.marker[:1] == "." -%}

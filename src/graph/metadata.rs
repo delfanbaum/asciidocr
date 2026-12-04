@@ -148,13 +148,50 @@ impl ElementMetadata {
         } else {
             let attribute_list = token.lexeme[1..token.lexeme.len() - 1].to_string();
             let earlier_roles = self.roles.len();
-            self.process_attributes(extract_attributes(&attribute_list));
+            let mut attributes = extract_attributes(&attribute_list);
+            if let Some(first) = attributes.first_mut() {
+                *first = self.expand_shorthand(first);
+            }
+            self.process_attributes(attributes);
             // roles replace an admonition label's
             if self.roles_replaceable && self.roles.len() > earlier_roles {
                 self.roles.drain(..earlier_roles);
                 self.roles_replaceable = false;
             }
         }
+    }
+
+    /// A block's first attribute, if it isn't named or quoted and has no spaces, can be a
+    /// shorthand (`style#id.role%option`). Takes its ID, roles and options, and returns the
+    /// style, which may be empty
+    fn expand_shorthand(&mut self, attribute: &str) -> String {
+        const MARKS: [char; 3] = ['#', '.', '%'];
+        let Some(start) = attribute.find(MARKS) else {
+            return attribute.to_string();
+        };
+        if attribute.contains(' ')
+            || attribute.starts_with(['"', '\''])
+            || RE_NAMED.is_match(attribute)
+        {
+            return attribute.to_string();
+        }
+        let mut rest = &attribute[start..];
+        while let Some(mark) = rest.chars().next() {
+            // (the marks are one byte each)
+            let end = rest[1..].find(MARKS).map_or(rest.len(), |at| at + 1);
+            let value = rest[1..end].to_string();
+            if !value.is_empty() {
+                match mark {
+                    '#' => {
+                        self.attributes.insert("id".to_string(), value);
+                    }
+                    '.' => self.roles.push(value),
+                    _ => self.options.push(value),
+                }
+            }
+            rest = &rest[end..];
+        }
+        attribute[..start].to_string()
     }
 
     /// The inside of an anchor: an ID, with reference text after a comma if it has any. An
@@ -176,22 +213,18 @@ impl ElementMetadata {
         }
     }
 
-    /// The attributes an admonition's label line gives it (`[NOTE,id=x]`): the named ones
-    /// after the label, if any
+    /// The attributes an admonition's label line gives it (`[NOTE#x,role=y]`): the label's
+    /// shorthand and the named ones after it, if any
     pub(crate) fn new_admonition_meta_from_token(token: &Token) -> Option<Self> {
         let list = token.lexeme.strip_prefix('[')?.strip_suffix(']')?;
-        let (_label, list) = list.split_once(',')?;
+        let (label, list) = list.split_once(',').unwrap_or((list, ""));
         let mut metadata = ElementMetadata {
             location: token.locations(),
             line: token.line,
             ..Default::default()
         };
-        metadata.process_attributes(
-            extract_attributes(list)
-                .iter()
-                .map(|attribute| attribute.trim().to_string())
-                .collect(),
-        );
+        metadata.expand_shorthand(label.trim());
+        metadata.process_attributes(extract_attributes(list));
         // (positional attributes mean nothing here)
         metadata
             .attributes
@@ -222,7 +255,7 @@ impl ElementMetadata {
         }
         // combine options and roles
         self.options.extend(incoming.options.clone());
-        self.roles.extend(incoming.options.clone());
+        self.roles.extend(incoming.roles.clone());
     }
 
     pub(crate) fn process_attributes(&mut self, mut attributes: Vec<String>) {
@@ -481,6 +514,38 @@ mod tests {
     fn attribute_lists(#[case] list: &str, #[case] expected: &str) {
         let mut metadata = ElementMetadata::default();
         metadata.process_attributes(extract_attributes(list));
+        assert_eq!(describe(&metadata), expected);
+    }
+
+    /// The first positional attribute of a block's attribute list can be a shorthand for its
+    /// style, ID, roles and options
+    #[rstest]
+    #[case::all("style#i.a.b%o%p", "1=style id=i .a .b %o %p")]
+    #[case::any_order("%o.a#i", "id=i .a %o")]
+    #[case::style_alone("style", "1=style")]
+    #[case::role(".a", ".a")]
+    #[case::with_more("source%linenums,ruby", "language=ruby %linenums")]
+    #[case::quote("quote.big,Name", "attribution=Name .big")]
+    #[case::empty_parts("x..a#", "1=x .a")]
+    #[case::spaces("a b.c", "1=a b.c")]
+    #[case::quoted("\"a.b\"", "1=a.b")]
+    #[case::named("a.b=c.d", "a.b=c.d")]
+    #[case::not_first("x,.a", "1=x 2=.a")]
+    fn shorthand_attributes(#[case] list: &str, #[case] expected: &str) {
+        let token = Token::new_default(
+            TokenType::ElementAttributes,
+            format!("[{list}]"),
+            None,
+            1,
+            1,
+            list.len() + 2,
+        );
+        let metadata = ElementMetadata::new_block_meta_from_token(token);
+        assert_eq!(describe(&metadata), expected);
+    }
+
+    /// Positional attributes, then named ones, roles and options
+    fn describe(metadata: &ElementMetadata) -> String {
         let mut found: Vec<String> = metadata
             .attributes
             .iter()
@@ -488,7 +553,8 @@ mod tests {
             .collect();
         found.sort();
         found.extend(metadata.roles.iter().map(|role| format!(".{role}")));
-        assert_eq!(found.join(" "), expected);
+        found.extend(metadata.options.iter().map(|option| format!("%{option}")));
+        found.join(" ")
     }
 
     #[test]

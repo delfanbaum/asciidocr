@@ -59,10 +59,7 @@ fn open_block_style(block: &Value) -> Option<String> {
         .get_attr("positional_1")
         .ok()?;
     let style = style.as_str()?.trim();
-    // (the shorthand form, `[style#id.role%option]`, isn't supported)
-    let usable = !style.is_empty()
-        && !style.contains(['.', '#', '%'])
-        && !OPEN_BLOCK_STYLES.contains(&style);
+    let usable = !style.is_empty() && !OPEN_BLOCK_STYLES.contains(&style);
     usable.then(|| style.to_string())
 }
 

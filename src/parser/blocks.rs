@@ -220,8 +220,8 @@ impl Parser {
     }
 
     /// `[NOTE]` directly above a list has no paragraph to hold (its paragraph, if any, has just
-    /// been completed), so it is dropped; Asciidoctor makes it a role on the list, and we don't
-    /// support roles in that shorthand form (see LIMITATIONS)
+    /// been completed), so it is dropped; Asciidoctor makes it the list's style, which we don't
+    /// do
     pub(super) fn drop_admonition_above_list(&mut self) {
         self.pending_admonition = None;
     }

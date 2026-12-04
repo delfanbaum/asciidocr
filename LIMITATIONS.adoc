@@ -75,6 +75,14 @@ stylesheet. Known gaps:
 * Text with markup on a line after the header's attribute or revision lines, with
   no blank line between, is added to the document title
 * An ID or other attributes above a page break (`<<<`) fail the document
+* A block title given as an attribute (`[title="..."]`) is not shown; use a
+  `.Title` line
+* A block image's width and height (`image::x.png[alt,100]`, `width=100`) are
+  not applied
+* The attribute shorthand works above blocks, but not before inline text:
+  `[#id]#text#` comes out as written, and `[.role#id]#text#` has no ID
+* An appendix inside another appendix is lettered after it, where Asciidoctor
+  letters the inner one first
 
 == Language Features Planned for Inclusion Later
 
@@ -115,10 +123,6 @@ Thin spaces around em dashes:: `+ -- +` becomes a plain em dash with ordinary
 spaces, including at the end of a line, where Asciidoctor puts thin spaces
 around it (and joins the next line to it). This is on purpose: matching
 Asciidoctor exactly isn't the goal of this tool.
-
-https://docs.asciidoctor.org/asciidoc/latest/attributes/positional-and-named-attributes/#block-style-and-attribute-shorthand[Block
-style attribute shorthand]:: I'm not a fan (just use `role=` and `[[id]]`,
-etc.!), and parsing it is going to be semi-annoying.
 
 https://docs.asciidoctor.org/asciidoc/latest/blocks/blockquotes/#markdown-style-blockquotes[Markdown-style
 quotes]:: Write quotes the AsciiDoc way; a line starting `>` is text.

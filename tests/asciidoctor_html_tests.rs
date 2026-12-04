@@ -59,6 +59,7 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::admonition_attributes("asciidoctor-html/embedded/admonition-attributes")]
 #[case::reference_text("asciidoctor-html/embedded/reference-text")]
 #[case::hyphenated_marks("asciidoctor-html/embedded/hyphenated-marks")]
+#[case::attribute_shorthand("asciidoctor-html/embedded/attribute-shorthand")]
 #[case::book_structure("asciidoctor-html/embedded/book-structure")]
 #[case::book_part_intros("asciidoctor-html/embedded/book-part-intros")]
 #[case::book_untitled("asciidoctor-html/embedded/book-untitled")]
