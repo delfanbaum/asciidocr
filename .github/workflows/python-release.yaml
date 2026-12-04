@@ -1,0 +1,111 @@
+name: Python release
+
+# Publishing a GitHub release builds the Python package and uploads it to PyPI. Run by hand, it
+# only builds (and tests) the files, which are kept as artifacts of the run
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  version:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Check that the release's tag is the crate's version
+      if: github.event_name == 'release'
+      env:
+        TAG: ${{ github.event.release.tag_name }}
+      run: |
+        python3 - <<'EOF'
+        import os, sys, tomllib
+        with open("Cargo.toml", "rb") as manifest:
+            version = tomllib.load(manifest)["workspace"]["package"]["version"]
+        tag = os.environ["TAG"].removeprefix("v")
+        if tag != version:
+            sys.exit(f"The tag is {tag}, but Cargo.toml has version {version}")
+        EOF
+
+  wheels:
+
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64, test: true }
+          - { os: ubuntu-24.04-arm, target: aarch64, test: true }
+          - { os: macos-latest, target: aarch64, test: true }
+          # built on Apple silicon, so not tested
+          - { os: macos-latest, target: x86_64, test: false }
+          - { os: windows-latest, target: x64, test: true }
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.13"
+    - name: Build the wheel
+      uses: PyO3/maturin-action@v1
+      with:
+        working-directory: python
+        target: ${{ matrix.target }}
+        manylinux: auto
+        args: --release --locked --out dist
+    - name: Test the wheel
+      if: matrix.test
+      shell: bash
+      run: |
+        python -m pip install python/dist/*.whl pytest
+        pytest python
+    - uses: actions/upload-artifact@v4
+      with:
+        name: dist-${{ matrix.os }}-${{ matrix.target }}
+        path: python/dist
+
+  sdist:
+
+    needs: version
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.13"
+    - name: Build the source distribution
+      uses: PyO3/maturin-action@v1
+      with:
+        working-directory: python
+        command: sdist
+        args: --out dist
+    - name: Test an install from it
+      run: |
+        python -m pip install python/dist/*.tar.gz pytest
+        pytest python
+    - uses: actions/upload-artifact@v4
+      with:
+        name: dist-sdist
+        path: python/dist
+
+  publish:
+
+    if: github.event_name == 'release'
+    needs: [wheels, sdist]
+    runs-on: ubuntu-latest
+    # PyPI trusts this workflow, in this environment, to upload the package (no token to keep)
+    environment: pypi
+    permissions:
+      id-token: write
+
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: dist-*
+        merge-multiple: true
+        path: dist
+    - uses: pypa/gh-action-pypi-publish@release/v1

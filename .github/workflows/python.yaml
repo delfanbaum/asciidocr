@@ -1,0 +1,45 @@
+name: Python
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.13"]
+        include:
+          # the oldest Python the package supports
+          - os: ubuntu-latest
+            python: "3.10"
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python }}
+    - name: Build and install the package
+      run: python -m pip install ./python pytest
+    - name: Run the Python tests
+      run: pytest python
+
+  # (the Rust workflow builds only the main crate)
+  lint:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Lint the bindings
+      run: cargo clippy -p asciidocr-python -- -D warnings
