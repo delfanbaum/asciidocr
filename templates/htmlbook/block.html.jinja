@@ -62,6 +62,21 @@ loading code simple.
     {%- if block.metadata and block.metadata.attributes and block.metadata.attributes.id %} id="{{ block.metadata.attributes.id | escape_attr }}"{%- endif -%}
 {%- endmacro -%}
 
+{#- ` class="..."` for a block that was given roles -#}
+{%- macro class_attr(block) -%}
+    {%- if block.metadata and block.metadata.roles %} class="{{ block.metadata.roles | join(" ") | escape_attr }}"{%- endif -%}
+{%- endmacro -%}
+
+{#- Who a quote or verse is by, and where it's from -#}
+{%- macro render_attribution(attrs) -%}
+    {%- if attrs.attribution or attrs.citation -%}
+        <p data-type="attribution">
+        {%- if attrs.attribution -%}{{ attrs.attribution | escape_text }}{%- endif -%}
+        {%- if attrs.attribution and attrs.citation -%}, {% endif -%}
+        {%- if attrs.citation -%}{{ attrs.citation | escape_text }}{%- endif -%}</p>
+    {%- endif -%}
+{%- endmacro -%}
+
 {% macro render_title_for_block(block, level=none) %}
         {%- if level -%}
             {%- set title_heading_level = level -%}
@@ -131,7 +146,7 @@ loading code simple.
 
 {%- macro render_dlist(block) -%}
     {{- warn_unrendered_list_title(block) -}}
-    <dl{{ id_attr(block) }}>
+    <dl{{ class_attr(block) }}{{ id_attr(block) }}>
     {%- for item in block.items -%}
         {{ render_block(item) }}
     {%- endfor -%}
@@ -170,6 +185,9 @@ loading code simple.
         {%- set data_type = block.variant -%}
     {%- else -%}
         {%- set tag = "div" -%}
+        {%- if block.name == "example" -%}
+            {%- set data_type = "example" -%}
+        {%- endif -%}
     {%- endif -%}
     {%- set classes = block.metadata.roles if block.metadata and block.metadata.roles else [] -%}
     {%- if block.name == "open" and open_block_style(block) -%}
@@ -180,7 +198,12 @@ loading code simple.
     {%- if attrs.id %} id="{{ attrs.id | escape_attr }}"{%- endif -%}
     {%- if data_type %} data-type="{{ data_type }}"{%- endif -%}>
     {%- if block.title -%}
-        {{ render_title_for_block(block) }}
+        {#- HTMLBook allows no heading in a blockquote -#}
+        {%- if block.name == "quote" -%}
+            <div class="title">{%- for inline in block.title -%}{{- render_inline(inline) -}}{%- endfor -%}</div>
+        {%- else -%}
+            {{ render_title_for_block(block) }}
+        {%- endif -%}
     {%- endif -%}
     {%- for child in block.blocks -%}
         {#- the block syntax for admonitions wraps its content in an example block (from the ==== delimiter); unwrap it -#}
@@ -196,27 +219,25 @@ loading code simple.
             {{ render_block(child) }}
         {%- endif -%}
     {%- endfor -%}
-    {%- if block.name == "quote" and attrs.attribution -%}
-        <p data-type="attribution">{{ attrs.attribution | escape_text }}
-        {%- if attrs.citation -%}, {{ attrs.citation | escape_text }}{%- endif -%}</p>
+    {%- if block.name == "quote" -%}
+        {{- render_attribution(attrs) -}}
     {%- endif -%}
     </{{tag}}>
 {%- endmacro -%}
 
 {%- macro render_image(block) -%}
     {%- set attrs = block.metadata.attributes if block.metadata and block.metadata.attributes else {} -%}
-    <figure
-    {%- if attrs.id %} id="{{ attrs.id | escape_attr }}"{%- endif -%}>
+    <figure{{ class_attr(block) }}{{ id_attr(block) }}>
     {%- if block.title -%}
         {{ render_title_for_block(block) }}
     {%- endif -%}
     <img src="{{ block.target | escape_attr }}"
-    {%- if attrs.positional_1 %} alt="{{ attrs.positional_1 | escape_attr }}"{%- endif -%}/>
-    {%- if block.caption -%}
-        <figcaption>{%- for inline in block.caption -%}
-            {{- render_inline(inline) -}}
-        {%- endfor -%}</figcaption>
-    {%- endif -%}
+    {%- set alt = attrs.alt or attrs.positional_1 -%}
+    {%- if alt %} alt="{{ alt | escape_attr }}"{%- endif -%}/>
+    {#- HTMLBook requires a caption, empty for an image without a title -#}
+    <figcaption>{%- for inline in block.caption -%}
+        {{- render_inline(inline) -}}
+    {%- endfor -%}</figcaption>
     </figure>
 {%- endmacro -%}
 
@@ -254,9 +275,13 @@ loading code simple.
         {%- set tag = "pre" -%}
         {%- set titled = true -%}
     {%- endif -%}
+{%- set attrs = block.metadata.attributes if block.metadata and block.metadata.attributes else {} -%}
+{#- a verse that says who it's by is quoted, so that the attribution can go with it -#}
+{%- set attributed = block.name == "verse" and (attrs.attribution or attrs.citation) -%}
 {%- if titled and block.title -%}
 <div data-type="example">{{ render_title_for_block(block, 5) }}
 {%- endif -%}
+{%- if attributed -%}<blockquote>{%- endif -%}
 {%- if tag -%}<{{tag}}
 {%- if block.metadata and block.metadata.roles %} class="{{ block.metadata.roles | join(" ") | escape_attr }}" {%- endif -%}
 {{- id_attr(block) -}}
@@ -272,6 +297,7 @@ loading code simple.
     {%- endset -%}
     {%- if tag == "pre" -%}{{- content | trim("\n") -}}{%- else -%}{{- content -}}{%- endif -%}
 {%- if tag -%}</{{tag}}>{%- endif -%}
+{%- if attributed -%}{{ render_attribution(attrs) }}</blockquote>{%- endif -%}
 {%- if titled and block.title -%}</div>{%- endif -%}
 {%- endmacro -%}
 
@@ -284,7 +310,7 @@ loading code simple.
 {%- set header = true -%}
 {%- set body_start = cols -%}
 {%- endif -%}
-    <table{{ id_attr(block) }}>
+    <table{{ class_attr(block) }}{{ id_attr(block) }}>
     {%- if block.title -%}
     <caption>{%- for inline in block.title -%}
         {{- render_inline(inline) -}}

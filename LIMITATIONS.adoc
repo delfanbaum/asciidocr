@@ -31,6 +31,12 @@ Block titles:: Titles on listing, literal and verse blocks, tables,
 admonitions, examples, sidebars and images are rendered. Titles on passthrough
 blocks are parsed but not rendered.
 
+HTMLBook conformance:: Blocks and inlines follow the HTMLBook specification, but
+sections and the full document don't yet: every section is
+`data-type="sect__N__"` (a book's part is `sect0`) with an `<h1>`, content before
+the first section sits directly in `<body>`, and the document is HTML5 rather
+than XHTML5, so named character references you type (`&mdash;`) stay as they are.
+
 Titles on lists:: A block title above a list (`.Title` then `* item`) is
 parsed and kept in the ASG, and is rendered by the Asciidoctor-style HTML
 and DOCX backends. It is intentionally not rendered by the HTMLBook backend yet,

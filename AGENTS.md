@@ -200,6 +200,7 @@ cargo clippy --all-features --all-targets
   | admonition (both forms) | `<h1>` | `<div class="title">` in the content cell |
   | table | `<caption>` | `<caption class="title">`, numbered ("Table 1.") |
   | image | `<figcaption>` | `<div class="title">`, numbered ("Figure 1.") |
+  | quote | `<div class="title">` (a blockquote can't hold a heading) | `<div class="title">` |
   | list, description list | kept in the ASG, not rendered; a `warn!` is logged | rendered |
   | paragraph | not supported: dropped with a warning (the paragraph is kept) | same |
 

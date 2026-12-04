@@ -441,12 +441,12 @@ document
 * [x] DOCX: lay out a `book` as below
 * [x] Asciidoctor-style backend: the `book` body class and part and chapter
   markup, checked against Asciidoctor
-* [ ] Check the default (HTMLBook) output against the HTMLBook specification
-  (https://oreillymedia.github.io/HTMLBook/). Not started. *Decide* what gets
-  fixed now: rendering a `book` and the document header the HTMLBook way is
-  planned for 0.6 (see "HTMLBook" there). To check first: a level 0 section
-  comes out as `data-type="sect0"`, and the HTMLBook backend doesn't use the
-  sections' kinds or appendix labels (`Section::kind`, `Section::caption`)
+* [x] Check the default (HTMLBook) output against the HTMLBook specification
+  (https://oreillymedia.github.io/HTMLBook/). *Decided* (2026-12-03): 0.4 fixes
+  blocks and inlines (`data-type` on examples and cross references, no heading in
+  a blockquote, a `<figcaption>` on every figure, alt text on inline images,
+  verse attributions, roles on tables, description lists and images). Sections
+  and the document shell wait for 0.6 (see "HTMLBook" there)
 
 .A `book` in DOCX
 [cols="1,3"]
@@ -741,9 +741,21 @@ track.
 
 * [ ] Render the 0.3 header (title, author and metadata in the HTMLBook
   `<head>` and the title page)
+* [ ] *Decide* first whether the HTML we want ourselves (easier to style than
+  Asciidoctor's) is the HTMLBook backend, or a backend of its own that is free to
+  differ, with `htmlbook` kept strict for people who need it (an O'Reilly
+  author, say). The items below assume a strict HTMLBook
 * [ ] Render a `book` the HTMLBook way: `data-type="book"` on the body,
-  `data-type="part"` and `data-type="chapter"` sections, and the matching
-  `data-type` for prefaces, appendixes, glossaries, bibliographies and indexes
+  `<div data-type="part">`, `data-type="chapter"` for `==` sections, and the
+  matching `data-type` for prefaces, appendixes, glossaries, bibliographies and
+  indexes. Leave appendix labels to the stylesheet. *Decide* whether `==` is a
+  chapter in an article too
+* [ ] Section headings by level (`<h1>` in `sect1`, `<h2>` in `sect2`, etc.),
+  and sections one level apart even when a heading skips one
+* [ ] Content before the first section, which `<body>` can't hold directly.
+  *Decide* how to wrap it
+* [ ] A full document that is XHTML5: the `xmlns`, closed `<meta>` elements, and
+  no named character references (`&mdash;`) other than XML's own
 
 === Blocks (S–M each)
 
