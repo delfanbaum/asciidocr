@@ -24,6 +24,10 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
 - `src/bin/asciidocr/`: the CLI (`clap` derive in `cli.rs`).
 - `templates/`: HTML templates, embedded at compile time with `include_str!`. Changing a
   template requires a rebuild.
+- `python/`: the Python bindings (PyO3, built with maturin), a workspace member of its own that
+  is published to PyPI as `asciidocr`. Text parsed from a string must read no files unless the
+  caller passes `base_dir`. A change to the public Python API also goes in
+  `asciidocr/_asciidocr.pyi` and `python/README.md`.
 
 ## Build, lint, test
 
@@ -39,6 +43,15 @@ Also run:
 ```console
 cargo fmt                      # default rustfmt settings; there is no rustfmt.toml
 cargo clippy --all-features --all-targets
+```
+
+Those build only the main crate. For the Python bindings (`.github/workflows/python.yaml`), in a
+virtual environment with `maturin` and `pytest`:
+
+```console
+cd python && maturin develop && pytest
+cargo clippy -p asciidocr-python
+cargo fmt --all
 ```
 
 - Always pass `--all-features`. The `docx` and `json` code and tests only compile with their

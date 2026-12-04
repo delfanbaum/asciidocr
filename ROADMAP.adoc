@@ -471,12 +471,27 @@ book with parts)
 
 === Python bindings (L)
 
-* [ ] Start from the existing `py03` branch and decide what to keep
-* [ ] *Decide* the API surface. A suggested minimum: `parse(str)` returning the
-  ASG, `to_html(str, backend=..., embedded=False)` and `to_docx(str, path)`,
-  behind a `python` feature
-* [ ] Package with `maturin`, build wheels in CI and publish to PyPI
-* [ ] Map our errors to Python exceptions that keep the line number
+Decisions (2026-12-03):
+
+* A fresh start: the `py03` branch was a two-function proof of concept
+* The bindings are a crate of their own in `python/`, in a workspace with the
+  library, rather than a `python` feature, which would have changed the crate
+  that every library user builds
+* `parse()` returns a `Document` to query and render; `to_html` and `to_docx`
+  are one-step helpers
+* Text parsed from a string reads no files (includes, and images for DOCX)
+  unless `base_dir` says where they are
+* Wheels for macOS, Linux and Windows
+
+* [x] Start from the existing `py03` branch and decide what to keep
+* [x] The API and the bindings
+* [x] Map our errors to Python exceptions that keep the line number
+* [x] Package with `maturin`, with workflows to test it and to publish it
+* [ ] Prove the workflows on GitHub: the tests run on the pull request into
+  `main`; run "Python release" by hand once it is there
+* [ ] Before the release: add a trusted publisher on PyPI (project `asciidocr`,
+  workflow `python-release.yaml`, environment `pypi`) and create that
+  environment on GitHub
 
 *Done when:* the DOCX backend drops "experimental" from the README and
 `LIMITATIONS.adoc` (done) and opens cleanly in LibreOffice (there's no Word to

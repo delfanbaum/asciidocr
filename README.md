@@ -184,8 +184,7 @@ A non-exhaustive list:
 * HTML output that is compatible with Asciidoctor's stylesheets (✓)
 * Native "document" (`docx`) output in a "manuscript" 
   template, like what you might send to a publisher or literary journal (✓ with `docx` feature)
-* PyO3 hooks/project for use inside Python contexts (will be behind a feature
-  flag)
+* PyO3 hooks/project for use inside Python contexts (✓, see "Usage (Python)")
 
 ## Similar Projects
 
@@ -223,6 +222,22 @@ graph implements `serde::Serialize`, so serialize it with `serde_json` (the
 `json` feature is for the command-line tool's `json` backend). See
 [docs.rs](https://docs.rs/asciidocr) for the rest; the library API isn't stable
 yet.
+
+## Usage (Python)
+
+```console
+$ pip install asciidocr
+```
+
+```python
+import asciidocr
+
+html = asciidocr.to_html("== A Section\n\nWith *a paragraph*.\n")
+asciidocr.parse_file("story.adoc").to_docx("story.docx", title_page=True)
+```
+
+Text parsed from a string reads no files unless you pass `base_dir`. See
+[`python/README.md`](python/README.md) for the rest.
 
 ## Known Bugs
 
