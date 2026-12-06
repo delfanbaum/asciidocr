@@ -41,10 +41,14 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.13"
     - name: Lint the bindings
       run: cargo clippy -p asciidocr-python -- -D warnings
     - name: Lint and check the format of the Python files
+      # pinned, since a new version can change what the formatter wants
       run: |
-        python3 -m pip install ruff
+        python -m pip install ruff==0.12.7
         ruff check python
         ruff format --check python
