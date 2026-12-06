@@ -52,7 +52,24 @@ def parse(
     *,
     base_dir: str | PathLike[str] | None = None,
     skip_missing_includes: bool = False,
-) -> Document: ...
+) -> Document:
+    """Parses AsciiDoc text.
+
+    It reads no files (includes are skipped with a warning, and images are
+    left out of DOCX) unless ``base_dir`` names the directory to find them
+    from.
+
+    ``base_dir`` is a switch, not a sandbox: once files are read, the text can
+    name any file the process can read, by an absolute path or with ``../``.
+    Don't pass it for text from someone you don't trust.
+    """
+
 def parse_file(
     path: str | PathLike[str], *, skip_missing_includes: bool = False
-) -> Document: ...
+) -> Document:
+    """Parses an AsciiDoc file, finding its includes and images from its
+    directory.
+
+    Like ``parse`` with a ``base_dir``, it is not a sandbox: the file can name
+    any file the process can read.
+    """

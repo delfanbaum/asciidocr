@@ -62,7 +62,7 @@ pub fn render_docx_with(
 }
 
 /// Renders a DOCX file to memory, for a caller that has somewhere other than a file to put it.
-/// The images the document names are still read from disk.
+/// The images the document names are read from disk, unless `options.skip_images` is set.
 ///
 /// ```
 /// use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};

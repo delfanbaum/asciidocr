@@ -271,6 +271,10 @@ impl Document {
 
 /// Parses AsciiDoc text. It reads no files (includes are skipped with a warning, and images are
 /// left out of DOCX) unless `base_dir` names the directory to find them from.
+///
+/// `base_dir` is a switch, not a sandbox: once files are read, the text can name any file the
+/// process can read, by an absolute path or with `../`. Don't pass it for text from someone you
+/// don't trust.
 #[pyfunction]
 #[pyo3(signature = (source, *, base_dir = None, skip_missing_includes = false))]
 fn parse(
@@ -284,7 +288,8 @@ fn parse(
     Document::new(py, source, origin, skip_missing_includes)
 }
 
-/// Parses an AsciiDoc file, finding its includes and images from its directory.
+/// Parses an AsciiDoc file, finding its includes and images from its directory. Like `parse` with
+/// a `base_dir`, it is not a sandbox: the file can name any file the process can read.
 #[pyfunction]
 #[pyo3(signature = (path, *, skip_missing_includes = false))]
 fn parse_file(py: Python<'_>, path: PathBuf, skip_missing_includes: bool) -> PyResult<Document> {
