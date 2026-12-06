@@ -29,5 +29,13 @@ module-name = "asciidocr._asciidocr"
 # ("mis-aligned LINKEDIT string pool", seen with rustc 1.93 on macOS 27)
 config = ['profile.release.strip=false']
 
+# for people working on the package; it has no effect on the package itself
+[tool.ruff]
+line-length = 80
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes and import order
+select = ["E", "F", "I"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

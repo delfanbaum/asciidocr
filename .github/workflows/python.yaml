@@ -43,3 +43,8 @@ jobs:
     - uses: actions/checkout@v4
     - name: Lint the bindings
       run: cargo clippy -p asciidocr-python -- -D warnings
+    - name: Lint and check the format of the Python files
+      run: |
+        python3 -m pip install ruff
+        ruff check python
+        ruff format --check python

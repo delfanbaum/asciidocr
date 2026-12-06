@@ -4,8 +4,9 @@
 >>> asciidocr.to_html("Some *bold* text.", embedded=True).strip()
 '<p>Some <strong>bold</strong> text.</p>'
 
-Text parsed from a string reads no files unless ``base_dir`` says where to find them.
-Warnings about a document go to the ``logging`` module, under ``asciidocr``.
+Text parsed from a string reads no files unless ``base_dir`` says where to find
+them. Warnings about a document go to the ``logging`` module, under
+``asciidocr``.
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ def to_html(
     embedded: bool = False,
     base_dir: str | PathLike[str] | None = None,
 ) -> str:
-    """Converts AsciiDoc text to HTML. See ``parse`` and ``Document.to_html``."""
+    "Converts AsciiDoc text to HTML. See ``parse`` and ``Document.to_html``."
     document = parse(source, base_dir=base_dir)
     return document.to_html(backend=backend, embedded=embedded)
 
@@ -57,6 +58,11 @@ def to_docx(
     title_page: bool = False,
     round_word_count: bool = False,
 ) -> None:
-    """Converts AsciiDoc text to a DOCX file. See ``parse`` and ``Document.to_docx``."""
+    """
+    Converts AsciiDoc text to a DOCX file. See ``parse`` and
+    ``Document.to_docx``.
+    """
     document = parse(source, base_dir=base_dir)
-    document.to_docx(path, title_page=title_page, round_word_count=round_word_count)
+    document.to_docx(
+        path, title_page=title_page, round_word_count=round_word_count
+    )
