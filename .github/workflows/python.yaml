@@ -49,6 +49,6 @@ jobs:
     - name: Lint and check the format of the Python files
       # pinned, since a new version can change what the formatter wants
       run: |
-        python -m pip install ruff==0.12.7
+        python -m pip install ruff==0.17.6
         ruff check python
         ruff format --check python

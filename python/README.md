@@ -17,9 +17,9 @@ doc = asciidocr.parse_file("story.adoc")
 doc.to_html(backend="asciidoctor", embedded=True)
 doc.to_docx("story.docx", title_page=True)
 doc.to_docx_bytes()
-doc.to_dict()        # the Abstract Syntax Graph
+doc.to_dict()  # the Abstract Syntax Graph
 doc.word_count()
-doc.doctype          # "article" or "book"
+doc.doctype  # "article" or "book"
 ```
 
 ## Reading files
