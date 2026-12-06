@@ -61,7 +61,7 @@ impl Inline {
         match self {
             Inline::InlineSpan(span) => span.inlines.push(child),
             Inline::InlineRef(iref) => iref.inlines.push(child),
-            _ => panic!("Inlines of type {} do not accept child inlines!", &self),
+            _ => panic!("Inlines of type {} do not accept child inlines!", self),
         }
     }
     /// Where the inline starts and ends in the source

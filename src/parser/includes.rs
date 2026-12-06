@@ -32,7 +32,7 @@ impl Parser {
         let mut current_tag: Option<String> = None;
 
         let (target, meta) = target_and_attrs_from_token(&token)?;
-        info!("Parsing included file: {}", &target);
+        info!("Parsing included file: {}", target);
         // an include's level offset is only for the file it includes
         let outer_level_offset = self.level_offset;
         let mut offsets_levels = false;
