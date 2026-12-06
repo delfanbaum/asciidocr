@@ -5,7 +5,10 @@
 //! (`base_dir`), since the string may come from someone who shouldn't be able to put local files
 //! in the output.
 
-use std::{fs, io, path::PathBuf};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 use asciidocr::{
     backends::{
@@ -55,9 +58,28 @@ fn parse_error(py: Python<'_>, error: ParserError) -> PyErr {
 /// An `OSError` (or the subclass for its kind, such as `FileNotFoundError`) naming the file
 fn os_error(error: &io::Error, path: PathBuf) -> PyErr {
     match error.raw_os_error() {
+        // On Windows the number is a Windows error code, which Python only reads as one when it is
+        // given as the `winerror` (the fourth argument); as the `errno` it would be taken for a
+        // Unix one (3, "path not found", becoming `ProcessLookupError`)
+        #[cfg(windows)]
+        Some(number) => PyOSError::new_err((number, error.kind().to_string(), path, number)),
+        #[cfg(not(windows))]
         Some(number) => PyOSError::new_err((number, error.kind().to_string(), path)),
         None => PyOSError::new_err(format!("{}: {error}", path.display())),
     }
+}
+
+/// A path without the `\\?\` prefix that Windows' `canonicalize` adds, which Python's own
+/// `Path.resolve()` leaves off, so that the two can be compared
+fn plain_path(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(rest) = path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        return match rest.strip_prefix(r"UNC\") {
+            Some(share) => PathBuf::from(format!(r"\\{share}")),
+            None => PathBuf::from(rest),
+        };
+    }
+    path.to_path_buf()
 }
 
 fn conversion_error(error: RenderError) -> PyErr {
@@ -133,7 +155,11 @@ impl Document {
             Ok(Document {
                 graph,
                 reads_files,
-                included_files: parser.included_files().to_vec(),
+                included_files: parser
+                    .included_files()
+                    .iter()
+                    .map(|file| plain_path(file))
+                    .collect(),
                 unresolved_includes: parser
                     .unresolved_includes()
                     .iter()
