@@ -428,6 +428,24 @@ fn test_includes_can_be_turned_off() {
     }
 }
 
+/// Like Asciidoctor, an include is only one at the start of a line: in a table cell, or in a cross
+/// reference's text, it is text, and the file is not read
+#[rstest]
+#[case::cell_on_its_own_line("|===\n|include::part.adoc[]\n|===\n")]
+#[case::cell_after_another("|===\n|x |include::part.adoc[]\n|===\n")]
+#[case::xref_text("See <<a,include::part.adoc[]>>.\n\n[[a]]\nTarget.\n")]
+fn test_include_not_at_line_start_is_text(#[case] adoc: &str) {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("part.adoc"), "Secret.\n").unwrap();
+    let mut parser = Parser::new(directory.path().join("main.adoc"));
+    let graph = parser.parse(Scanner::new(adoc)).expect("Failed to parse");
+    let text = format!("{:?}", graph.blocks);
+    assert!(!text.contains("Secret"), "{text}");
+    assert!(text.contains("include::part.adoc[]"), "{text}");
+    assert!(parser.included_files().is_empty());
+    assert!(parser.unresolved_includes().is_empty());
+}
+
 /// A missing file is no error when includes are off
 #[test]
 fn test_missing_include_with_includes_off() {

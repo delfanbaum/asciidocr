@@ -239,6 +239,11 @@ impl Parser {
                     if text_token.token_type() == TokenType::Eof {
                         continue;
                     }
+                    // the text is scanned as if it started a line, but an include is only one
+                    // at the start of a line of the document
+                    if text_token.token_type() == TokenType::Include {
+                        text_token.make_text();
+                    }
                     text_token.update_token_loc_offsets_by(line, offset);
                     self.token_into(text_token, asg)?;
                 }

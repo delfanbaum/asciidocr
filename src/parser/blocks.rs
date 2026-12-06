@@ -527,8 +527,12 @@ impl Parser {
                     // case my vague memory of multi-line cells is correct
                     inline_token.update_token_loc_offsets_by(cell_line, cell_col);
                     // the cell is scanned as if it started a line, but its text is only text
-                    // (see `token_into`), a `|` that was escaped included
-                    if inline_token.token_type() == TokenType::TableCell {
+                    // (see `token_into`), a `|` that was escaped included, and an include,
+                    // which is only one at the start of a line of the document
+                    if matches!(
+                        inline_token.token_type(),
+                        TokenType::TableCell | TokenType::Include
+                    ) {
                         inline_token.make_text();
                     }
                     self.token_into(inline_token, asg)?;
