@@ -16,7 +16,7 @@ The crate provides an `asciidocr` executable with a default HTML build
 (HTMLBook) as well as an Asciidoctor-style HTML backend. Behind the `json`
 feature, it provides a `json` backend that can be used to check against
 the still-in-progress asciidoc official spec/technology compatibility toolkit.
-A `docx` backend is also provided behind a feature flag.
+A `docx` backend is included by default (the `docx` feature).
 
 To install from `crates.io`:
 
@@ -30,19 +30,18 @@ To install from source, clone and `cd` into the repo and run:
 $ cargo install --path .
 ```
 
-To include the docx backend, enable the `docx` feature:
+The `docx` backend is included. To leave it out (and its dependencies), turn off
+the default features and keep the command-line tool:
 
 ```console
-$ cargo install --features "docx" asciidocr
+$ cargo install asciidocr --no-default-features --features cli
 ```
 
-```console
-$ cargo install --path . --features "docx"
-```
+The `json` backend is not included by default; add it with `--features json`.
 
 ## Usage (Command-Line)
 
-Here's the usage with the all features enabled:
+Here's the usage with all features enabled (the `json` backend needs `--features json`):
 
 ```console
 $ asciidocr --help

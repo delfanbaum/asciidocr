@@ -61,7 +61,7 @@ name = "cli_tests"
 required-features = ["cli"]
 
 [features]
-default = ["cli"]
+default = ["cli", "docx"]
 # the command-line tool; a library user can leave it out with `default-features = false`
 cli = ["dep:anyhow", "dep:clap", "dep:simple_logger"]
 docx = ["dep:docx-rs", "dep:image"]

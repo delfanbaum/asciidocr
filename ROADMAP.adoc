@@ -424,6 +424,9 @@ document
 * [x] Real footnotes instead of highlighted in-line text
 * [x] Schema element order in the generated XML (`sz` before `rFonts`, `ind`
   before `spacing`), and `rFonts` set for more than `ascii`
+* [x] Make `docx` a default feature, now that it is out of "experimental"
+  (`json` stays opt-in: it is for the TCK and for people who build tools on
+  the graph)
 * [ ] Move to a `docx-rs` release that depends on `zip` 9.0.5 or later. 0.4.22
   (the latest as of 0.2.1) needs `zip` 8.x, which is in the range of a critical
   advisory (a parser differential when reading archives). `docx-rs` only writes

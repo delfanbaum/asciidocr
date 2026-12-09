@@ -27,7 +27,7 @@
 //! ```
 //!
 //! Use [`Parser::new`](parser::Parser::new) with a file's path to find its includes from its
-//! directory. The command-line tool's dependencies come with the default `cli` feature, so a
+//! directory. The command-line tool's dependencies come with the default `cli` feature, and the DOCX backend's with the default `docx` feature, so a
 //! library user can leave them out with `default-features = false`.
 //!
 //! NOTE: This crate is still in progress and nothing, including library elements, should be
@@ -49,7 +49,7 @@
 //! - [`HTMLBook`]: fairly good support; can be used as a relatively "unadorned" HTML generator
 //! - Asciidoctor-style HTML: the same classes and structure Asciidoctor produces, so Asciidoctor's
 //!   stylesheets apply (the stylesheets themselves are not included)
-//! - Docx (behind `docx` feature): a manuscript-styled document, still maturing; it writes prose,
+//! - Docx (the `docx` feature, on by default): a manuscript-styled document, still maturing; it writes prose,
 //!   headings, lists, tables, block images, footnotes and links (see `LIMITATIONS.adoc` for what
 //!   it leaves out)
 //!
