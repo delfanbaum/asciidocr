@@ -32,7 +32,7 @@ impl Parser {
         let mut current_tag: Option<String> = None;
 
         let (target, meta) = target_and_attrs_from_token(&token)?;
-        info!("Parsing included file: {}", &target);
+        info!("Parsing included file: {}", target);
         // an include's level offset is only for the file it includes
         let outer_level_offset = self.level_offset;
         let mut offsets_levels = false;
@@ -57,6 +57,16 @@ impl Parser {
             if let Some(value) = metadata.attributes.get("tags") {
                 included_tags.extend(value.split(";").map(|tag| tag.to_string()));
             }
+        }
+
+        if !self.read_includes {
+            warn!(
+                "Line {}: Includes are turned off; skipping {target}",
+                token.line
+            );
+            self.record_unresolved_include(token.line, target);
+            self.level_offset = outer_level_offset;
+            return Ok(());
         }
 
         // calculate target, given that it's relative; if there is something on the stack, use

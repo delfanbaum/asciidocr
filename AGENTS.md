@@ -17,12 +17,17 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   `metadata`, `substitutions`). They roughly follow the official Asciidoc ASG schema and are all
   `serde`-serializable. That serialization is how the JSON/TCK output and the templates work.
 - `src/backends/`: `htmlbook.rs` and `asciidoctor.rs` (the HTML backends, rendered with minijinja,
-  with what they share in `html.rs`) and `docx/` (behind the `docx` feature). The `Backends` enum
-  in `backends/mod.rs` is also the CLI's `--backend` value enum.
+  with what they share in `html.rs`) and `docx/` (behind the `docx` feature: `writer/` turns blocks
+  into `docx-rs` elements, and `postprocess/` changes the XML that `docx-rs` writes). The
+  `Backends` enum in `backends/mod.rs` is also the CLI's `--backend` value enum.
 - `src/errors.rs`: every error type, defined with `thiserror`.
 - `src/bin/asciidocr/`: the CLI (`clap` derive in `cli.rs`).
 - `templates/`: HTML templates, embedded at compile time with `include_str!`. Changing a
   template requires a rebuild.
+- `python/`: the Python bindings (PyO3, built with maturin), a workspace member of its own that
+  is published to PyPI as `asciidocr`. Text parsed from a string must read no files unless the
+  caller passes `base_dir`. A change to the public Python API also goes in
+  `asciidocr/_asciidocr.pyi` and `python/README.md`.
 
 ## Build, lint, test
 
@@ -38,6 +43,15 @@ Also run:
 ```console
 cargo fmt                      # default rustfmt settings; there is no rustfmt.toml
 cargo clippy --all-features --all-targets
+```
+
+Those build only the main crate. For the Python bindings (`.github/workflows/python.yaml`), in a
+virtual environment with `maturin` and `pytest`:
+
+```console
+cd python && maturin develop && pytest
+cargo clippy -p asciidocr-python
+cargo fmt --all
 ```
 
 - Always pass `--all-features`. The `docx` and `json` code and tests only compile with their
@@ -81,7 +95,8 @@ cargo clippy --all-features --all-targets
   fixture cut off and mutated, checked for panics and hangs; the full run is
   `cargo test --all-features --test fuzz_tests -- --ignored`, which CI runs for PRs into `main`, and
   anything it finds becomes a test of its own in the area's test file), and `cli_tests` (which
-  runs the `asciidocr` binary itself). Each one starts
+  runs the `asciidocr` binary itself). `docx_tests` is a directory, with a module for each area
+  and its helpers in `tests/common/docx.rs`. Each one starts
   with `pub mod common;` (except `cli_tests`) and uses the shared helpers in `tests/common/mod.rs`:
   - `assert_parsed_doc_matches_expected_asg(adoc_fn, json_fn)`
   - `assert_parsed_doc_matches_expected_asg_from_str(adoc, json)`
@@ -168,7 +183,7 @@ cargo clippy --all-features --all-targets
   with its own block and inline templates.
 - The Asciidoctor-style templates copy Asciidoctor's markup, and Asciidoctor itself (2.0.17) is the
   oracle: fixtures in `tests/data/asciidoctor-html/embedded/` are `asciidoctor -s -o - name.adoc`
-  output (embedded mode, i.e., document contents only), and the five full-document fixtures in
+  output (embedded mode, i.e., document contents only), and the full-document fixtures in
   `tests/data/asciidoctor-html/` cover the shell (header, content, footer). Numbering
   ("Figure 1."), section ids, footnotes and image alt text need per-render state or helpers, so
   they are template functions registered in `src/backends/asciidoctor.rs` (`next_number`,
@@ -176,8 +191,10 @@ cargo clippy --all-features --all-targets
   (`section_id`, `warn`). `section_id(block)` returns the section's ID:
   its explicit one, or the one the parser generated (`src/graph/ids.rs`, which follows
   Asciidoctor's algorithm). Generated IDs are kept out of the JSON output (a `#[serde(skip)]`
-  field), because the TCK's expected ASG has none. Those tests compare whitespace as it renders
-  (see `assert_html_eq`).
+  field), because the TCK's expected ASG has none. So are the document type and each section's
+  kind and label (`src/graph/sections.rs`), which the Asciidoctor-style templates ask for with
+  `doctype()`, `section_kind(block)` and `section_caption(block)`. Those tests compare whitespace
+  as it renders (see `assert_html_eq`).
 - minijinja environments (set up in `src/backends/html.rs`) have autoescape turned off, because the parser
   makes character references (`&#8217;`, `&amp;`) of replacements and of references the author
   wrote, and those must not be escaped again. Templates escape the rest themselves, with the
@@ -196,10 +213,13 @@ cargo clippy --all-features --all-targets
   | admonition (both forms) | `<h1>` | `<div class="title">` in the content cell |
   | table | `<caption>` | `<caption class="title">`, numbered ("Table 1.") |
   | image | `<figcaption>` | `<div class="title">`, numbered ("Figure 1.") |
+  | quote | `<div class="title">` (a blockquote can't hold a heading) | `<div class="title">` |
   | list, description list | kept in the ASG, not rendered; a `warn!` is logged | rendered |
   | paragraph | not supported: dropped with a warning (the paragraph is kept) | same |
 
-  The DOCX backend renders none of the list titles.
+  The DOCX backend writes list, listing, literal, example
+  and quote titles in italics above the block, a sidebar's inside its box, a table's above it
+  (numbered), a verse's in its heading and an admonition's after its label.
 - HTMLBook block macros live in one file (`templates/htmlbook/block.html.jinja`) so they can
   recurse through `render_block`. minijinja filters take positional args (`join(" ")`, not
   `join(sep=" ")`), and attribute access on a missing `metadata` errors, so guard it first.

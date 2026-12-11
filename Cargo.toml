@@ -1,6 +1,15 @@
+# `python/` holds the Python bindings, a crate of their own so that they change nothing about this
+# one. `cargo build` and `cargo test` here build only this crate
+[workspace]
+members = ["python"]
+
+# shared by the crate and the Python package
+[workspace.package]
+version = "0.4.0"
+
 [package]
 name = "asciidocr"
-version = "0.3.1"
+version.workspace = true
 readme = "README.md"
 license = "MIT"
 edition = "2024"
@@ -16,6 +25,8 @@ categories = ["command-line-utilities", "parser-implementations", "text-processi
 anyhow = {version="1.0.89", optional=true}
 clap = {version = "4.5.20", features=["derive"], optional=true}
 docx-rs = {version="=0.4.22", optional=true}
+# reads images for the docx backend (docx-rs uses it too, but panics on what it can't read)
+image = {version="0.25.6", default-features = false, features=["bmp", "gif", "jpeg", "png", "tiff"], optional=true}
 jiff = "1.0.3"
 log = "0.4.22"
 minijinja = {version = "3.1.0", features=["serde"]}
@@ -50,10 +61,10 @@ name = "cli_tests"
 required-features = ["cli"]
 
 [features]
-default = ["cli"]
+default = ["cli", "docx"]
 # the command-line tool; a library user can leave it out with `default-features = false`
 cli = ["dep:anyhow", "dep:clap", "dep:simple_logger"]
-docx = ["dep:docx-rs"]
+docx = ["dep:docx-rs", "dep:image"]
 json = ["dep:serde_json"]
 
 [lints.clippy]

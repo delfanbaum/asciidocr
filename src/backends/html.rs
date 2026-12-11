@@ -1,5 +1,6 @@
 //! What the HTML backends share: rendering their templates, escaping and section IDs
 
+use crate::graph::inlines::{first_footnote, without_footnotes};
 use jiff::ZonedDateTime;
 use log::warn;
 use minijinja::{AutoEscape, Environment, Value, context, value::Serde};
@@ -58,15 +59,12 @@ fn open_block_style(block: &Value) -> Option<String> {
         .get_attr("positional_1")
         .ok()?;
     let style = style.as_str()?.trim();
-    // (the shorthand form, `[style#id.role%option]`, isn't supported)
-    let usable = !style.is_empty()
-        && !style.contains(['.', '#', '%'])
-        && !OPEN_BLOCK_STYLES.contains(&style);
+    let usable = !style.is_empty() && !OPEN_BLOCK_STYLES.contains(&style);
     usable.then(|| style.to_string())
 }
 
 /// Where a block starts, as a key to find it by
-fn location_key(line: usize, col: usize, files: &[String]) -> String {
+pub(super) fn location_key(line: usize, col: usize, files: &[String]) -> String {
     format!("{line}:{col}:{}", files.join("\u{0}"))
 }
 
@@ -89,7 +87,7 @@ fn section_ids_by_location(graph: &Asg) -> HashMap<String, String> {
 }
 
 /// The `location_key` of a block, as the templates see it
-fn location_key_of(block: &Value) -> Option<String> {
+pub(super) fn location_key_of(block: &Value) -> Option<String> {
     let start = block
         .get_attr("location")
         .ok()?
@@ -104,6 +102,12 @@ fn location_key_of(block: &Value) -> Option<String> {
         .map(|files| files.map(|file| file.to_string()).collect())
         .unwrap_or_default();
     Some(location_key(line, col, &files))
+}
+
+/// What is left of some HTML without its tags, for places that can only hold text
+fn strip_tags(html: &str) -> String {
+    static TAG: Lazy<Regex> = Lazy::new(|| Regex::new(r"<[^>]*>").unwrap());
+    TAG.replace_all(html, "").trim().to_string()
 }
 
 /// Renders the template named `base_template` after loading all of `templates` into a fresh
@@ -137,6 +141,7 @@ pub(super) fn render(
     // attribute values themselves
     env.add_filter("escape_text", |text: String| escape_text(&text));
     env.add_filter("escape_attr", |text: String| escape_attr(&text));
+    env.add_filter("strip_tags", |html: String| strip_tags(&html));
     // what the backend's own templates need
     add_helpers(&mut env);
     for &(name, template) in templates {
@@ -156,7 +161,20 @@ pub(super) fn render(
         .header
         .as_ref()
         .and_then(|header| header.revision.clone());
-    Ok(tmpl.render(context!(graph => Serde(graph), revision => Serde(revision), ..build_ctx))?)
+    // the page's `<title>` can only hold text, so it takes the title without its footnotes (and
+    // rendering them there would register them a second time)
+    let title = graph.header.as_ref().map(|header| header.title.as_slice());
+    let page_title = without_footnotes(title.unwrap_or_default());
+    let title_footnote_line = title
+        .and_then(first_footnote)
+        .and_then(|inline| inline.locations().first().map(|location| location.line));
+    Ok(tmpl.render(context!(
+        graph => Serde(graph),
+        revision => Serde(revision),
+        page_title => Serde(page_title),
+        title_footnote_line => title_footnote_line,
+        ..build_ctx
+    ))?)
 }
 
 #[cfg(test)]

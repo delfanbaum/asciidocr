@@ -1,0 +1,28 @@
+[package]
+name = "asciidocr-python"
+version.workspace = true
+edition = "2024"
+license = "MIT"
+description = "Python bindings for asciidocr"
+repository = "https://github.com/delfanbaum/asciidocr"
+# published to PyPI (as `asciidocr`), not to crates.io
+publish = false
+
+[lib]
+name = "_asciidocr"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+# an extension module has nothing of its own to test from Rust; see tests/ for the Python tests
+test = false
+doctest = false
+
+[dependencies]
+asciidocr = { path = "..", default-features = false, features = ["docx"] }
+log = "0.4.22"
+# one build for every CPython from 3.10 on
+pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
+pyo3-log = "0.13.5"
+pythonize = "0.30.0"
+
+[lints.rust]
+missing_docs = "warn"

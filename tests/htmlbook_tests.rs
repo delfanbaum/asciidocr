@@ -1,7 +1,7 @@
 use common::{
     assert_rendered_htmlbook_embedded_matches_expected, assert_rendered_htmlbook_matches_expected,
     html::{assert_html_eq, select},
-    render_htmlbook_embedded_from_str,
+    render_htmlbook_embedded_from_str, render_htmlbook_from_str,
 };
 use rstest::rstest;
 
@@ -385,7 +385,7 @@ fn generated_section_ids_and_xrefs() {
     assert_html_eq(
         &select(&html, "section"),
         "<section data-type=\"sect1\" id=\"_my_section\"><h1>My Section</h1>\
-         <p>See <a href=\"#_my_section\">My Section</a>.</p></section>",
+         <p>See <a data-type=\"xref\" href=\"#_my_section\">My Section</a>.</p></section>",
     );
 }
 
@@ -420,4 +420,119 @@ fn open_block_style_is_a_class() {
 fn test_empty_table(#[case] adoc: &str) {
     let html = render_htmlbook_embedded_from_str(adoc);
     assert_html_eq(&select(&html, "table"), "<table></table>");
+}
+
+/// The page's `<title>` is plain text
+#[test]
+fn test_markup_in_the_page_title() {
+    let html = render_htmlbook_from_str("= My *Title* footnote:[A note.]\n\nbody\n");
+    assert!(html.contains("<title>My Title</title>"), "{html}");
+}
+
+/// HTMLBook marks examples with their `data-type`; open blocks, which look alike, have none
+#[rstest]
+#[case::untitled("====\nx\n====\n", "<div data-type=\"example\"><p>x</p></div>")]
+#[case::titled(
+    ".T\n[[e]]\n====\nx\n====\n",
+    "<div id=\"e\" data-type=\"example\"><h5>T</h5><p>x</p></div>"
+)]
+#[case::open("--\nx\n--\n", "<div><p>x</p></div>")]
+fn test_example_data_type(#[case] adoc: &str, #[case] expected: &str) {
+    assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
+}
+
+/// HTMLBook marks cross references apart from other links
+#[test]
+fn test_cross_reference_data_type() {
+    let html = render_htmlbook_embedded_from_str("[[p]]\ntext\n\n<<p,here>> http://a.com[a]\n");
+    assert_html_eq(
+        &select(&html, "p:last-of-type"),
+        "<p><a data-type=\"xref\" href=\"#p\">here</a> <a href=\"http://a.com\">a</a></p>",
+    );
+}
+
+/// A blockquote can't hold a heading
+#[test]
+fn test_quote_title_is_not_a_heading() {
+    let html = render_htmlbook_embedded_from_str(".A *title*\n____\nx\n____\n");
+    assert_html_eq(
+        &html,
+        "<blockquote><div class=\"title\">A <strong>title</strong></div><p>x</p></blockquote>",
+    );
+}
+
+/// A `<figure>` needs a `<figcaption>`, empty if the image has no title
+#[rstest]
+#[case::untitled(
+    "image::a.png[Alt]\n",
+    "<figure><img src=\"a.png\" alt=\"Alt\"/><figcaption></figcaption></figure>"
+)]
+#[case::titled(
+    ".T\nimage::a.png[Alt]\n",
+    "<figure><img src=\"a.png\" alt=\"Alt\"/><figcaption>T</figcaption></figure>"
+)]
+#[case::named_alt(
+    "image::a.png[alt=Named]\n",
+    "<figure><img src=\"a.png\" alt=\"Named\"/><figcaption></figcaption></figure>"
+)]
+#[case::roles(
+    "[.big.red#i]\nimage::a.png[]\n",
+    "<figure class=\"big red\" id=\"i\"><img src=\"a.png\"/><figcaption></figcaption></figure>"
+)]
+fn test_block_images(#[case] adoc: &str, #[case] expected: &str) {
+    assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
+}
+
+#[rstest]
+#[case::positional("image:a.png[My alt]\n", "<img src=\"a.png\" alt=\"My alt\"/>")]
+#[case::named("image:a.png[alt=Named]\n", "<img src=\"a.png\" alt=\"Named\"/>")]
+#[case::with_size("image:a.png[Alt,20]\n", "<img src=\"a.png\" alt=\"Alt\"/>")]
+#[case::escaped(
+    "image:a.png[A \"b\" <c>]\n",
+    "<img src=\"a.png\" alt=\"A &quot;b&quot; &lt;c&gt;\"/>"
+)]
+#[case::none("image:a.png[]\n", "<img src=\"a.png\"/>")]
+fn test_inline_image_alt(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_htmlbook_embedded_from_str(adoc);
+    assert_html_eq(&select(&html, "img"), expected);
+}
+
+/// A verse with an attribution or a citation is wrapped in a blockquote that holds both
+#[rstest]
+#[case::both(
+    "[verse,A <B>,C]\n____\nline\n____\n",
+    "<blockquote><pre data-type=\"verse\">line</pre>\
+     <p data-type=\"attribution\">A &lt;B&gt;, C</p></blockquote>"
+)]
+#[case::paragraph(
+    "[verse,A]\nline\n",
+    "<blockquote><pre data-type=\"verse\">line</pre>\
+     <p data-type=\"attribution\">A</p></blockquote>"
+)]
+#[case::citation_only(
+    "[verse,,C]\n____\nline\n____\n",
+    "<blockquote><pre data-type=\"verse\">line</pre>\
+     <p data-type=\"attribution\">C</p></blockquote>"
+)]
+#[case::titled(
+    ".T\n[verse,A]\n____\nline\n____\n",
+    "<div data-type=\"example\"><h5>T</h5><blockquote><pre data-type=\"verse\">line</pre>\
+     <p data-type=\"attribution\">A</p></blockquote></div>"
+)]
+#[case::quote_with_citation_only(
+    "[quote,,C]\n____\nx\n____\n",
+    "<blockquote><p>x</p><p data-type=\"attribution\">C</p></blockquote>"
+)]
+fn test_attributions(#[case] adoc: &str, #[case] expected: &str) {
+    assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
+}
+
+#[rstest]
+#[case::table(
+    "[.a.b]\n|===\n|x\n|===\n",
+    "<table class=\"a b\"><tr><td>x</td></tr></table>"
+)]
+#[case::dlist("[.a]\nT:: d\n", "<dl class=\"a\"><dt>T</dt><dd><p>d</p></dd></dl>")]
+fn test_roles_on_tables_and_description_lists(#[case] adoc: &str, #[case] expected: &str) {
+    assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
 }

@@ -131,6 +131,10 @@ pub struct Parser {
     /// stopping the parse (see [`unresolved_includes`](Self::unresolved_includes)). Off by
     /// default
     pub skip_unresolved_includes: bool,
+    /// Whether `include::` directives read their files. Without them, each one is skipped with a
+    /// warning and listed in [`unresolved_includes`](Self::unresolved_includes): for text from
+    /// someone who shouldn't be able to put local files in the output. On by default
+    pub read_includes: bool,
 }
 
 impl Default for Parser {
@@ -183,6 +187,7 @@ impl Parser {
             line: 1,
             resolve_targets: true,
             skip_unresolved_includes: false,
+            read_includes: true,
         }
     }
 
@@ -258,6 +263,7 @@ impl Parser {
         // cleanup the final tree locations and xrefs
         // the IDs of sections that weren't given one, before cross references are resolved
         asg.generate_section_ids(&self.document_attributes);
+        asg.classify_sections(&self.document_attributes);
         self.add_reference_texts(&mut asg)?;
         asg.consolidate();
         Ok(asg)
@@ -270,6 +276,7 @@ impl Parser {
         fresh.origin_file = std::mem::take(&mut self.origin_file);
         fresh.resolve_targets = self.resolve_targets;
         fresh.skip_unresolved_includes = self.skip_unresolved_includes;
+        fresh.read_includes = self.read_includes;
         *self = fresh;
     }
 
@@ -281,10 +288,9 @@ impl Parser {
             return Ok(());
         }
         // if we are not starting with a document-heading acceptable token, get out
-        if self.document_header.is_some()
-            && !token.can_be_in_document_header()
-            && !self.is_comment(&token)
-        {
+        let fits_header = token.can_be_in_document_header()
+            || (self.header_line == HeaderLine::Title && token.can_be_in_document_title());
+        if self.document_header.is_some() && !fits_header && !self.is_comment(&token) {
             self.check_and_move_header(asg)?;
         }
         self.open_or_close_verse_paragraph(&token, asg)?;
@@ -398,7 +404,7 @@ impl Parser {
             TokenType::Heading6 => self.parse_section_headings(token, asg),
 
             // document attributes
-            TokenType::Attribute => self.parse_attribute(token),
+            TokenType::Attribute => self.parse_attribute(token, asg),
 
             // block titles, metadata, etc.
             TokenType::BlockLabel => {

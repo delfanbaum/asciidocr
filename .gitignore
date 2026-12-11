@@ -23,3 +23,9 @@ notes/
 local-tests/
 *.docx
 **/*.local.md
+
+# Python
+__pycache__/
+.pytest_cache/
+*.so
+*.pyd

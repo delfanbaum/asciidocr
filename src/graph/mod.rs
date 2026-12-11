@@ -16,6 +16,7 @@ pub mod inlines;
 pub mod lists;
 pub mod location;
 pub mod metadata;
+pub mod sections;
 pub(crate) mod substitutions;
 mod word_count;
 

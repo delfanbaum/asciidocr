@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 
 use log::warn;
 
+use crate::graph::asg::Doctype;
 use crate::scanner::{Token, TokenType};
 use crate::{errors::ParserError, scanner::Scanner};
 use crate::{
@@ -134,12 +135,7 @@ impl Parser {
     ) -> Result<(), ParserError> {
         let level = self.get_heading_level(&token)?;
         // like Asciidoctor, report it and carry on (only a book may have these, as parts)
-        if level == 0
-            && self
-                .document_attributes
-                .get("doctype")
-                .is_none_or(|doctype| doctype != "book")
-        {
+        if level == 0 && asg.doctype != Doctype::Book {
             warn!(
                 "Line {}: Level 0 headings are only allowed at the top of a document",
                 token.line
@@ -224,8 +220,8 @@ impl Parser {
     }
 
     /// `[NOTE]` directly above a list has no paragraph to hold (its paragraph, if any, has just
-    /// been completed), so it is dropped; Asciidoctor makes it a role on the list, and we don't
-    /// support roles in that shorthand form (see LIMITATIONS)
+    /// been completed), so it is dropped; Asciidoctor makes it the list's style, which we don't
+    /// do
     pub(super) fn drop_admonition_above_list(&mut self) {
         self.pending_admonition = None;
     }
@@ -531,8 +527,12 @@ impl Parser {
                     // case my vague memory of multi-line cells is correct
                     inline_token.update_token_loc_offsets_by(cell_line, cell_col);
                     // the cell is scanned as if it started a line, but its text is only text
-                    // (see `token_into`), a `|` that was escaped included
-                    if inline_token.token_type() == TokenType::TableCell {
+                    // (see `token_into`), a `|` that was escaped included, and an include,
+                    // which is only one at the start of a line of the document
+                    if matches!(
+                        inline_token.token_type(),
+                        TokenType::TableCell | TokenType::Include
+                    ) {
                         inline_token.make_text();
                     }
                     self.token_into(inline_token, asg)?;

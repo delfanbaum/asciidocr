@@ -1,0 +1,58 @@
+= A Book
+:doctype: book
+
+Before the parts.
+
+[dedication]
+== Dedication
+
+For someone.
+
+[preface]
+= Preface
+
+Read this first.
+
+=== About
+
+More.
+
+= Part One
+
+== Chapter One
+
+=== A Section
+
+See <<_extras>> and <<_part_one>>.
+
+[appendix]
+== Extras & <More>
+
+=== Inside the Appendix
+
+text
+
+[role="wide"]
+= Part Two
+
+== Chapter Two
+
+text
+
+[appendix]
+= More Extras
+
+text
+
+[glossary]
+== Glossary
+
+term:: meaning
+
+[index]
+== Index
+
+[colophon]
+== Colophon
+
+The end.

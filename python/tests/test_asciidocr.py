@@ -1,0 +1,225 @@
+"""Tests of the `asciidocr` Python package.
+
+They check the bindings (arguments, return values, exceptions, logging), not
+the conversions themselves, which the Rust test suite covers. The rule they pin
+down most carefully is that text parsed from a string reads no files unless
+`base_dir` says where to find them.
+"""
+
+import io
+import json
+import logging
+import struct
+import zipfile
+import zlib
+from pathlib import Path
+
+import pytest
+
+import asciidocr
+
+# the Rust tests' fixtures, which hold the expected graph of some documents
+DATA = Path(__file__).parents[2] / "tests" / "data"
+
+
+def png_chunk(kind: bytes, data: bytes) -> bytes:
+    """One chunk of a PNG file: length, type, data and checksum."""
+    length = struct.pack(">I", len(data))
+    return length + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+# a white 1x1 grayscale PNG, small enough to write out here
+PIXEL = (
+    b"\x89PNG\r\n\x1a\n"
+    + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
+    + png_chunk(b"IDAT", zlib.compress(b"\x00\xff"))
+    + png_chunk(b"IEND", b"")
+)
+
+
+def docx_part(file: bytes, name: str) -> str:
+    """The text of one part of a DOCX file (a zip archive), such as
+    `word/document.xml`."""
+    with zipfile.ZipFile(io.BytesIO(file)) as archive:
+        return archive.read(name).decode()
+
+
+def media(file: bytes) -> list[str]:
+    """The names of the images a DOCX file holds."""
+    with zipfile.ZipFile(io.BytesIO(file)) as archive:
+        return [
+            name
+            for name in archive.namelist()
+            if name.startswith("word/media/") and not name.endswith("/")
+        ]
+
+
+def test_htmlbook_is_the_default():
+    """Without a backend, HTMLBook is used, as on the command line, and
+    `embedded` leaves out the page around the body."""
+    html = asciidocr.to_html("== A\n\ntext\n", embedded=True)
+    assert '<section data-type="sect1" id="_a">' in html
+    assert "<!DOCTYPE" not in html
+    assert asciidocr.to_html("text\n").startswith("<!DOCTYPE html>")
+
+
+def test_asciidoctor_backend():
+    """The Asciidoctor-style backend can be asked for by name."""
+    html = asciidocr.to_html("text\n", backend="asciidoctor", embedded=True)
+    assert '<div class="paragraph">' in html
+
+
+def test_unknown_backend():
+    """A backend that doesn't exist is a ValueError, not a silent fallback."""
+    with pytest.raises(ValueError, match="unknown backend"):
+        asciidocr.parse("x").to_html(backend="docbook")
+
+
+def test_to_dict_is_the_asg():
+    """`to_dict` gives the same graph as the `json` backend, so it is checked
+    against one of the Rust tests' expected files."""
+    source = (DATA / "blocks" / "para-single-line.adoc").read_text()
+    expected_file = DATA / "blocks" / "para-single-line.json"
+    expected = json.loads(expected_file.read_text())
+    assert asciidocr.parse(source).to_dict() == expected
+
+
+def test_word_count_and_doctype():
+    """A document can be asked its length and kind (`article` is the
+    default)."""
+    document = asciidocr.parse("= T\n:doctype: book\n\n== One\n\ntwo three\n")
+    assert document.word_count() == 4
+    assert document.doctype == "book"
+    assert asciidocr.parse("x").doctype == "article"
+
+
+def test_docx(tmp_path):
+    """A DOCX file can be written to a path (given as a Path or a string) or
+    returned as bytes, and holds the document's text."""
+    document = asciidocr.parse("= A Story\nJane Doe\n\nIt was a dark night.\n")
+    path = tmp_path / "story.docx"
+    document.to_docx(path, title_page=True, round_word_count=True)
+    assert "dark night" in docx_part(path.read_bytes(), "word/document.xml")
+    assert document.to_docx_bytes().startswith(b"PK")
+    asciidocr.to_docx("text\n", str(tmp_path / "text.docx"))
+
+
+def test_round_word_count_needs_a_title_page():
+    """Rounding the word count only means something on the title page, so
+    asking for it without one is a mistake worth reporting."""
+    with pytest.raises(ValueError, match="title_page"):
+        asciidocr.parse("x").to_docx_bytes(round_word_count=True)
+
+
+def test_unwritable_output(tmp_path):
+    """A DOCX file that can't be written raises the usual OSError, which
+    names the file."""
+    with pytest.raises(FileNotFoundError) as raised:
+        asciidocr.parse("x").to_docx(tmp_path / "missing" / "a.docx")
+    assert raised.value.filename.name == "a.docx"
+
+
+def test_a_string_reads_no_files(tmp_path, monkeypatch, caplog):
+    """Text parsed from a string is skipped over where it names files: no
+    include is read, and no image goes into a DOCX file, even if the file is
+    in the current directory or is given by an absolute path. The caller is
+    told through the document and the log."""
+    (tmp_path / "part.adoc").write_text("Secret.\n")
+    (tmp_path / "pixel.png").write_bytes(PIXEL)
+    monkeypatch.chdir(tmp_path)
+    for target in ("part.adoc", str(tmp_path / "part.adoc")):
+        document = asciidocr.parse(
+            f"include::{target}[]\n\nimage::pixel.png[]\n"
+        )
+        assert "Secret" not in document.to_html()
+        assert document.included_files == []
+        [skipped] = document.unresolved_includes
+        assert (skipped.target, skipped.line, skipped.files) == (target, 1, [])
+        assert media(document.to_docx_bytes()) == []
+    assert "Includes are turned off" in caplog.text
+    assert "Images are not being read" in caplog.text
+
+
+def test_base_dir_reads_files(tmp_path):
+    """With `base_dir`, includes and images are found from that directory,
+    through `parse` and through the one-step helpers."""
+    (tmp_path / "part.adoc").write_text("Included.\n")
+    (tmp_path / "pixel.png").write_bytes(PIXEL)
+    document = asciidocr.parse(
+        "include::part.adoc[]\n\nimage::pixel.png[]\n", base_dir=tmp_path
+    )
+    assert "Included." in document.to_html()
+    assert document.included_files == [(tmp_path / "part.adoc").resolve()]
+    assert len(media(document.to_docx_bytes())) == 1
+    assert "Included." in asciidocr.to_html(
+        "include::part.adoc[]\n", base_dir=tmp_path
+    )
+
+
+def test_parse_file(tmp_path):
+    """A file is read with its own directory as the base, and can be named
+    with a Path or a string."""
+    (tmp_path / "part.adoc").write_text("Included.\n")
+    main = tmp_path / "main.adoc"
+    main.write_text("include::part.adoc[]\n")
+    assert "Included." in asciidocr.parse_file(main).to_html()
+    assert "Included." in asciidocr.parse_file(str(main)).to_html()
+
+
+def test_parse_file_that_cannot_be_read(tmp_path):
+    """A missing file is a FileNotFoundError, and a file that isn't UTF-8 is a
+    ValueError that says so."""
+    with pytest.raises(FileNotFoundError):
+        asciidocr.parse_file(tmp_path / "missing.adoc")
+    latin = tmp_path / "latin.adoc"
+    latin.write_bytes(b"caf\xe9\n")
+    with pytest.raises(ValueError, match="not UTF-8"):
+        asciidocr.parse_file(latin)
+
+
+def test_missing_include(tmp_path):
+    """An include that can't be found stops the parse with an error that gives
+    its line, unless `skip_missing_includes` asks to go on without it."""
+    source = "text\n\ninclude::missing.adoc[]\n"
+    with pytest.raises(asciidocr.ParseError) as raised:
+        asciidocr.parse(source, base_dir=tmp_path)
+    assert raised.value.line == 3
+    assert "missing.adoc" in str(raised.value)
+    assert isinstance(raised.value, asciidocr.AsciidocrError)
+
+    document = asciidocr.parse(
+        source, base_dir=tmp_path, skip_missing_includes=True
+    )
+    assert [include.target for include in document.unresolved_includes] == [
+        "missing.adoc"
+    ]
+
+
+def test_unreadable_image(tmp_path):
+    """An image that can't be read stops a DOCX conversion, since the file
+    can't be written without it."""
+    document = asciidocr.parse("image::missing.png[]\n", base_dir=tmp_path)
+    with pytest.raises(asciidocr.ConversionError, match="missing.png"):
+        document.to_docx_bytes()
+
+
+def test_warnings_go_to_logging(caplog):
+    """Problems in a document that don't stop the conversion are warnings in
+    the `logging` module, under the `asciidocr` logger, and follow its
+    configuration."""
+    with caplog.at_level(logging.WARNING, logger="asciidocr"):
+        asciidocr.parse("<<nowhere>>\n")
+    [record] = [r for r in caplog.records if "Unable to find xref" in r.message]
+    assert record.name.startswith("asciidocr.")
+    assert record.levelno == logging.WARNING
+
+    # a change to the configuration takes effect
+    caplog.clear()
+    with caplog.at_level(logging.ERROR, logger="asciidocr"):
+        asciidocr.parse("<<nowhere>>\n")
+    assert caplog.records == []
+
+
+def test_version():
+    """The package has a version, which is the crate's."""
+    assert asciidocr.__version__.count(".") == 2

@@ -30,6 +30,47 @@ fn test_missing_references_warns() {
     assert!(log_str.contains("Unable to find xref:"));
 }
 
+#[test]
+fn test_include_turned_off_warns() {
+    let mut logger = logger();
+    let mut parser = Parser::default();
+    parser.read_includes = false;
+    parser
+        .parse(Scanner::new("\ninclude::part.adoc[]\n"))
+        .expect("Failed to parse");
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w == "Line 2: Includes are turned off; skipping part.adoc"),
+        "{warnings:?}"
+    );
+}
+
+#[cfg(feature = "docx")]
+#[test]
+fn test_docx_skipped_image_warns() {
+    use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
+    let mut logger = logger();
+    let graph = Parser::new_no_target_resolution(std::path::PathBuf::new())
+        .parse(Scanner::new("\nimage::picture.png[]\n"))
+        .expect("Failed to parse");
+    let mut options = DocxOptions::default();
+    options.skip_images = true;
+    render_docx_to_bytes(&graph, &options).expect("Failed to render");
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w == "Line 2: Images are not being read; leaving out picture.png"),
+        "{warnings:?}"
+    );
+}
+
 /// An xref to a generated section id finds it
 #[test]
 fn test_xref_to_generated_id_does_not_warn() {
@@ -212,23 +253,19 @@ fn test_missing_inline_image_target_warns_and_renders() {
     );
 }
 
-/// The docx backend can't render footnotes yet, so it warns once per footnote (not once per run
-/// of text inside it), through the logger rather than straight to stderr
+/// The docx backend writes footnotes as footnotes, so there's nothing to warn about
 #[cfg(feature = "docx")]
 #[test]
-fn test_docx_footnote_warns_once() {
+fn test_docx_footnotes_do_not_warn() {
     let mut logger = logger();
     common::rendered_docx_runs("Some text.\n\nA footnote:[With *bold* and plain text.] here.\n");
-    let mut warnings = vec![];
     while let Some(record) = logger.pop() {
-        warnings.push(record.args().to_owned());
+        assert!(
+            record.level() > log::Level::Warn || !record.args().contains("Footnote"),
+            "{}",
+            record.args()
+        );
     }
-    let footnote_warnings: Vec<_> = warnings
-        .iter()
-        .filter(|w| w.contains("Footnotes are not well supported"))
-        .collect();
-    assert_eq!(footnote_warnings.len(), 1, "{warnings:?}");
-    assert!(footnote_warnings[0].contains("Line 3"), "{warnings:?}");
 }
 
 /// A delimited block with no closing delimiter is reported
@@ -287,5 +324,76 @@ fn test_recursive_include_warns() {
             .iter()
             .any(|w| w.contains("Line 1: a.adoc includes itself; skipping the include")),
         "{warnings:?}"
+    );
+}
+
+/// HTMLBook output has no title heading, so a footnote in the title has nowhere to go
+#[rstest]
+#[case::plain("= T footnote:[A note.]\n\nbody\n")]
+#[case::in_a_link("= T http://x.com[a footnote:[A note.]]\n\nbody\n")]
+#[case::in_bold("= T *a footnote:[A note.]*\n\nbody\n")]
+fn test_htmlbook_title_footnote_warns(#[case] adoc: &str) {
+    let mut logger = logger();
+    common::render_htmlbook_from_str(adoc);
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        warnings.push(record.args().to_owned());
+    }
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("Line 1") && w.contains("footnote in the document title")),
+        "{warnings:?}"
+    );
+}
+
+/// Only articles and books are supported; other document types are reported
+#[rstest]
+#[case::manpage(
+    "= T\n:doctype: manpage\n\nx\n",
+    "Line 2: The \"manpage\" document type"
+)]
+#[case::wrong_case(":doctype: Book\n\nx\n", "Line 1: The \"Book\" document type")]
+fn test_unsupported_doctype_warns(#[case] adoc: &str, #[case] message: &str) {
+    let mut logger = logger();
+    common::parsed_asg(adoc);
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        warnings.push(record.args().to_owned());
+    }
+    assert!(warnings.iter().any(|w| w.contains(message)), "{warnings:?}");
+}
+
+/// A `:doctype:` after the header doesn't make a book, so its parts are still reported
+#[test]
+fn test_late_book_doctype_still_reports_parts() {
+    let mut logger = logger();
+    common::parsed_asg("= T\n\ntext\n\n:doctype: book\n\n= Part\n");
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        warnings.push(record.args().to_owned());
+    }
+    assert!(
+        warnings.iter().any(|w| w.contains("Level 0 headings")),
+        "{warnings:?}"
+    );
+}
+
+/// Like Asciidoctor, a part with no chapter (or other section) in it is reported
+#[test]
+fn test_empty_part_warns() {
+    let mut logger = logger();
+    common::parsed_asg("= Book\n:doctype: book\n\n= One\n\ntext\n\n= Two\n\n== C\n\n= Three\n");
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        warnings.push(record.args().to_owned());
+    }
+    let parts: Vec<_> = warnings.iter().filter(|w| w.contains("A part")).collect();
+    assert_eq!(
+        parts,
+        [
+            "Line 4: A part must have at least one section",
+            "Line 12: A part must have at least one section"
+        ]
     );
 }

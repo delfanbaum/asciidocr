@@ -16,6 +16,7 @@ use crate::graph::{
     lists::{DList, DListItem, List, ListItem},
     location::Location,
     metadata::ElementMetadata,
+    sections::SectionKind,
 };
 use crate::scanner::{Token, TokenType};
 
@@ -235,15 +236,13 @@ impl Block {
         };
         let asks_for = |wanted: &str| {
             table.metadata.as_ref().is_some_and(|metadata| {
-                metadata
-                    .attributes
-                    .iter()
-                    .any(|(name, value)| match name.as_str() {
-                        "options" | "opts" => {
-                            value.split([',', ' ']).any(|option| option == wanted)
-                        }
-                        "positional_1" => value.split('%').skip(1).any(|option| option == wanted),
-                        _ => false,
+                // `[%header]`, `[options="header"]` or `[opts="header"]`
+                metadata.options.iter().any(|option| option == wanted)
+                    || ["options", "opts"].iter().any(|name| {
+                        metadata
+                            .attributes
+                            .get(*name)
+                            .is_some_and(|value| value.split([',', ' ']).any(|o| o == wanted))
                     })
             })
         };
@@ -437,16 +436,12 @@ impl Block {
                 metadata
                     .attributes
                     .get("positional_1")
-                    .is_some_and(|style| {
-                        // the style ends where a shorthand ID, role or option starts
-                        let style = style.split(['#', '.', '%']).next().unwrap_or_default();
-                        style.trim() == "comment"
-                    })
+                    .is_some_and(|style| style == "comment")
             })
     }
 
     /// The blocks directly inside this one, to change them
-    fn child_blocks_mut(&mut self) -> Option<&mut Vec<Block>> {
+    pub(super) fn child_blocks_mut(&mut self) -> Option<&mut Vec<Block>> {
         match self {
             Block::Section(block) => Some(&mut block.blocks),
             Block::ParentBlock(block) => Some(&mut block.blocks),
@@ -850,6 +845,12 @@ pub struct Section {
     pub level: usize,
     /// The blocks in the section, subsections included
     pub blocks: Vec<Block>,
+    /// What the section is in its document (not part of the JSON (TCK) output)
+    #[serde(skip)]
+    pub kind: SectionKind,
+    /// the label that goes before the title (see [`Section::caption`])
+    #[serde(skip)]
+    pub(crate) caption: Option<String>,
     location: Vec<Location>,
     /// the ID generated for a section that wasn't given one (see [`crate::graph::ids`]); not part
     /// of the JSON (TCK) output
@@ -875,9 +876,28 @@ impl Section {
             metadata: None,
             level,
             blocks: vec![],
+            kind: SectionKind::default(),
+            caption: None,
             location: vec![first_location],
             generated_id: None,
         }
+    }
+
+    /// The label that goes before the title, such as an appendix's `Appendix A: `, if the
+    /// section has one
+    pub fn caption(&self) -> Option<&str> {
+        self.caption.as_deref()
+    }
+
+    /// The style in the attribute list above the heading (`[appendix]`), if there is one
+    pub(crate) fn style(&self) -> Option<&str> {
+        let style = self.metadata.as_ref()?.attributes.get("positional_1")?;
+        Some(style.as_str())
+    }
+
+    /// The line of the heading
+    pub(crate) fn line(&self) -> usize {
+        self.location.first().map_or(0, |location| location.line)
     }
 
     /// The heading's text
@@ -998,6 +1018,12 @@ impl BlockMacro {
             None => self.metadata = Some(incoming_metadata.clone()),
         }
         self
+    }
+
+    /// The line the macro is on, for messages about it
+    #[cfg(feature = "docx")]
+    pub(crate) fn line(&self) -> usize {
+        self.location.first().map_or(0, |start| start.line)
     }
 }
 

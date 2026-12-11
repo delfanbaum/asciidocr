@@ -344,6 +344,36 @@ fn test_count_words(#[case] document: &str, #[case] args: &[&str], #[case] expec
     assert_eq!(file_names(dir.path()), ["doc.adoc"]);
 }
 
+#[cfg(feature = "docx")]
+#[test]
+fn test_docx_title_page() {
+    let dir = dir_with("doc.adoc", "= Title\nJane Smith\n\nbody\n");
+    let output = run_in(
+        dir.path(),
+        &[
+            "-b",
+            "docx",
+            "--title-page",
+            "--round-word-count",
+            "doc.adoc",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(dir.path().join("doc.docx").exists());
+}
+
+#[cfg(feature = "docx")]
+#[rstest]
+#[case::other_backend(&["--title-page", "doc.adoc"], "only for the docx backend")]
+#[case::rounding_alone(&["-b", "docx", "--round-word-count", "doc.adoc"], "--title-page")]
+fn test_title_page_option_refusals(#[case] args: &[&str], #[case] message: &str) {
+    let dir = dir_with("doc.adoc", "= Title\n\nbody\n");
+    let output = run_in(dir.path(), args);
+    assert!(!output.status.success(), "{output:?}");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(errors.contains(message), "{errors}");
+}
+
 /// A DOCX conversion that can't read an image says why, once
 #[cfg(feature = "docx")]
 #[test]

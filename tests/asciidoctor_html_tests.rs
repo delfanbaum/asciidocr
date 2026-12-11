@@ -3,6 +3,7 @@ pub mod common;
 use common::{
     assert_rendered_asciidoctor_embedded_matches_expected,
     assert_rendered_asciidoctor_html_matches_expected, render_asciidoctor_embedded_from_str,
+    render_asciidoctor_from_str,
 };
 use rstest::rstest;
 
@@ -14,6 +15,7 @@ use rstest::rstest;
 #[case::code("asciidoctor-html/blocks-code")]
 #[case::open("asciidoctor-html/blocks-open")]
 #[case::header_details("asciidoctor-html/header-details")]
+#[case::book("asciidoctor-html/book")]
 fn test_full_documents(#[case] fn_pattern: &str) {
     let adoc_fn = format!("{}.adoc", fn_pattern);
     let html_fn = format!("{}.html", fn_pattern);
@@ -57,6 +59,14 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::admonition_attributes("asciidoctor-html/embedded/admonition-attributes")]
 #[case::reference_text("asciidoctor-html/embedded/reference-text")]
 #[case::hyphenated_marks("asciidoctor-html/embedded/hyphenated-marks")]
+#[case::attribute_shorthand("asciidoctor-html/embedded/attribute-shorthand")]
+#[case::book_structure("asciidoctor-html/embedded/book-structure")]
+#[case::book_part_intros("asciidoctor-html/embedded/book-part-intros")]
+#[case::book_untitled("asciidoctor-html/embedded/book-untitled")]
+#[case::book_without_sections("asciidoctor-html/embedded/book-without-sections")]
+#[case::bibliography("asciidoctor-html/embedded/bibliography")]
+#[case::appendix_caption("asciidoctor-html/embedded/appendix-caption")]
+#[case::no_appendix_caption("asciidoctor-html/embedded/no-appendix-caption")]
 #[case::headings_in_blocks("asciidoctor-html/embedded/headings-in-blocks")]
 #[case::admonition_after_text("asciidoctor-html/embedded/admonition-after-text")]
 #[case::block_styles("asciidoctor-html/embedded/block-styles")]
@@ -137,4 +147,15 @@ fn test_inline_passthrough_is_not_escaped() {
 fn test_text_after_bare_url(#[case] adoc: &str, #[case] expected: &str) {
     let html = render_asciidoctor_embedded_from_str(adoc);
     assert!(html.contains(expected), "{html}");
+}
+
+/// The page's `<title>` is plain text, and a footnote in the title is only registered once
+#[test]
+fn test_footnote_in_the_document_title() {
+    let html =
+        render_asciidoctor_from_str("= My *Title* footnote:[A note.]\n\nbody.footnote:[Two.]\n");
+    assert!(html.contains("<title>My Title</title>"), "{html}");
+    assert!(html.contains(r##"href="#_footnotedef_1""##), "{html}");
+    assert_eq!(html.matches("A note.").count(), 1, "{html}");
+    assert!(!html.contains("_footnotedef_3"), "{html}");
 }

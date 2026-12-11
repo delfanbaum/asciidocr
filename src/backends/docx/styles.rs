@@ -1,14 +1,25 @@
-use docx_rs::{AlignmentType, LineSpacing, RunFonts, SpecialIndentType, Style, StyleType};
+use super::page::ADMONITION_INDENT;
+use docx_rs::{
+    AlignmentType, LineSpacing, RunFonts, SpecialIndentType, Style, StyleType, VertAlignType,
+};
 
-#[derive(Debug)]
+/// A font for all the text but East Asian scripts, which keep the word processor's choice
+pub fn font(name: &str) -> RunFonts {
+    RunFonts::new().ascii(name).hi_ansi(name).cs(name)
+}
+
+#[derive(Debug, Clone)]
 pub enum DocumentStyles {
     Normal,
     NoSpacing,
     Monospace,
     Title,
     Heading(usize),
-    SectionTitle(String),
-    SectionText(String),
+    BlockTitle,
+    AdmonitionText,
+    ExampleText,
+    SidebarTitle,
+    SidebarText,
     Quote,
     Verse,
     ListParagraph,
@@ -18,6 +29,9 @@ pub enum DocumentStyles {
     Definition,
     ThematicBreak,
     Table,
+    TableHeader,
+    Figure,
+    Caption,
 }
 
 impl DocumentStyles {
@@ -28,8 +42,11 @@ impl DocumentStyles {
             DocumentStyles::Monospace => "Monospace".into(),
             DocumentStyles::Title => "Title".into(),
             DocumentStyles::Heading(level) => format!("Heading {}", level),
-            DocumentStyles::SectionTitle(section_name) => format!("{} Title", section_name),
-            DocumentStyles::SectionText(section_name) => format!("{} Text", section_name),
+            DocumentStyles::BlockTitle => "Block Title".into(),
+            DocumentStyles::AdmonitionText => "Admonition Text".into(),
+            DocumentStyles::ExampleText => "Example Text".into(),
+            DocumentStyles::SidebarTitle => "Sidebar Title".into(),
+            DocumentStyles::SidebarText => "Sidebar Text".into(),
             DocumentStyles::Quote => "Quote".into(),
             DocumentStyles::Verse => "Verse".into(),
             DocumentStyles::ListParagraph => "ListParagraph".into(),
@@ -37,8 +54,11 @@ impl DocumentStyles {
             DocumentStyles::OrderedListParagraph(id) => format!("NumberedListParagraph_{}", id),
             DocumentStyles::DefinitionTerm => "Definition Term".into(),
             DocumentStyles::Definition => "Definition".into(),
-            DocumentStyles::ThematicBreak => "ThematicBreak".into(),
+            DocumentStyles::ThematicBreak => "Thematic Break".into(),
             DocumentStyles::Table => "Table".into(),
+            DocumentStyles::TableHeader => "Table Header".into(),
+            DocumentStyles::Figure => "Figure".into(),
+            DocumentStyles::Caption => "Caption".into(),
         }
     }
 
@@ -49,19 +69,21 @@ impl DocumentStyles {
             DocumentStyles::Normal => Style::new("Normal", StyleType::Paragraph)
                 .name("Normal")
                 .size(24)
-                .fonts(RunFonts::new().ascii("Times New Roman"))
+                .fonts(font("Times New Roman"))
                 .line_spacing(LineSpacing::new().line(480))
                 .indent(None, Some(SpecialIndentType::FirstLine(720)), None, None),
             DocumentStyles::NoSpacing => Style::new("No Spacing", StyleType::Paragraph)
                 .name("No Spacing")
                 .size(24)
-                .fonts(RunFonts::new().ascii("Times New Roman"))
+                .fonts(font("Times New Roman"))
+                .line_spacing(LineSpacing::new().line(240))
                 .indent(None, Some(SpecialIndentType::FirstLine(720)), None, None),
             DocumentStyles::Monospace => Style::new("Monospace", StyleType::Paragraph)
                 .name("Monospace")
-                .size(24)
-                .fonts(RunFonts::new().ascii("Courier New"))
-                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+                .size(20)
+                .fonts(font("Courier New"))
+                .line_spacing(LineSpacing::new().line(240).after(240))
+                .indent(Some(720), Some(SpecialIndentType::FirstLine(0)), None, None),
             DocumentStyles::Title => Style::new("Title", StyleType::Paragraph)
                 .name("Title")
                 .based_on("Normal")
@@ -69,50 +91,57 @@ impl DocumentStyles {
                 .bold(),
             DocumentStyles::Heading(level) => {
                 let heading_style_name = format!("Heading {}", level);
+                // (Word knows its own headings by their lowercase names)
                 Style::new(&heading_style_name, StyleType::Paragraph)
-                    .name(&heading_style_name)
+                    .name(heading_style_name.to_lowercase())
+                    // (outline levels count from 0, and Word has nine)
+                    .outline_lvl(level.saturating_sub(1).min(8))
                     .based_on("Normal")
                     .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None)
                     .bold()
             }
-            DocumentStyles::SectionTitle(section_name) => {
-                let style_name = format!("{} Title", section_name);
-                Style::new(&style_name, StyleType::Paragraph)
-                    .name(&style_name)
-                    .based_on("Title")
-                    .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None)
-                    .bold()
-            }
-            DocumentStyles::SectionText(section_name) => {
-                let style_name = format!("{} Text", section_name);
-                Style::new(&style_name, StyleType::Paragraph)
-                    .name(&style_name)
-                    .based_on("Normal")
-                    .indent(
-                        Some(720),
-                        Some(SpecialIndentType::FirstLine(360)),
-                        Some(720),
-                        None,
-                    )
-            }
-            DocumentStyles::Quote => Style::new("Quote", StyleType::Paragraph)
-                .name("Quote")
-                .based_on("No Spacing")
+            DocumentStyles::BlockTitle => Style::new("Block Title", StyleType::Paragraph)
+                .name("Block Title")
+                .based_on("Normal")
                 .italic()
-                .next("Normal")
+                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+            DocumentStyles::AdmonitionText => Style::new("Admonition Text", StyleType::Paragraph)
+                .name("Admonition Text")
+                .based_on("Normal")
+                .line_spacing(LineSpacing::new().line(240).after(240))
                 .indent(
-                    Some(720),
+                    Some(ADMONITION_INDENT),
                     Some(SpecialIndentType::FirstLine(0)),
-                    Some(720),
+                    Some(ADMONITION_INDENT),
                     None,
                 ),
+            DocumentStyles::ExampleText => Style::new("Example Text", StyleType::Paragraph)
+                .name("Example Text")
+                .based_on("Normal")
+                .indent(Some(720), Some(SpecialIndentType::FirstLine(0)), None, None),
+            DocumentStyles::SidebarTitle => Style::new("Sidebar Title", StyleType::Paragraph)
+                .name("Sidebar Title")
+                .based_on("Normal")
+                .bold()
+                .align(AlignmentType::Center)
+                .line_spacing(LineSpacing::new().line(240).after(240))
+                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+            // the box sets it apart; its text is like the body's
+            DocumentStyles::SidebarText => Style::new("Sidebar Text", StyleType::Paragraph)
+                .name("Sidebar Text")
+                .based_on("Normal"),
+            DocumentStyles::Quote => Style::new("Quote", StyleType::Paragraph)
+                .name("Quote")
+                .based_on("Normal")
+                .next("Normal")
+                .indent(Some(720), Some(SpecialIndentType::FirstLine(0)), None, None),
             DocumentStyles::Verse => Style::new("Verse", StyleType::Paragraph)
                 .name("Verse")
                 .based_on("No Spacing")
-                .italic()
                 .next("Normal")
+                // no left margin: the first line starts at it, and wrapped lines hang in
                 .indent(
-                    Some(0),
+                    Some(720),
                     Some(SpecialIndentType::Hanging(720)),
                     Some(0),
                     None,
@@ -120,11 +149,13 @@ impl DocumentStyles {
             DocumentStyles::ListParagraph => Style::new("ListParagraph", StyleType::Paragraph)
                 .name("ListParagraph")
                 .based_on("No Spacing")
+                .line_spacing(LineSpacing::new().line(480))
                 .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
             DocumentStyles::ListParagraphContinue => {
                 Style::new("ListParagraphContinue", StyleType::Paragraph)
                     .name("ListParagraphContinue")
                     .based_on("No Spacing")
+                    .line_spacing(LineSpacing::new().line(480))
                     .indent(Some(720), Some(SpecialIndentType::FirstLine(0)), None, None)
             }
             DocumentStyles::OrderedListParagraph(id) => {
@@ -146,13 +177,74 @@ impl DocumentStyles {
             DocumentStyles::ThematicBreak => Style::new("Thematic Break", StyleType::Paragraph)
                 .name("Thematic Break")
                 .based_on("Normal")
-                .align(AlignmentType::Center)
-                .bold(),
+                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None)
+                .align(AlignmentType::Center),
             DocumentStyles::Table => Style::new("Table", StyleType::Paragraph)
                 .name("Table")
                 .based_on("Normal")
+                .line_spacing(LineSpacing::new().line(240))
+                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+            DocumentStyles::TableHeader => Style::new("Table Header", StyleType::Paragraph)
+                .name("Table Header")
+                .based_on("Table")
+                .bold(),
+            // an image's paragraph, which double spacing would pad out
+            DocumentStyles::Figure => Style::new("Figure", StyleType::Paragraph)
+                .name("Figure")
+                .based_on("Normal")
+                .line_spacing(LineSpacing::new().line(240).after(0))
+                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+            DocumentStyles::Caption => Style::new("Caption", StyleType::Paragraph)
+                .name("caption")
+                .based_on("Normal")
+                .italic()
+                .line_spacing(LineSpacing::new().line(240).after(240))
                 .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
         }
+    }
+
+    /// The text of a footnote
+    pub fn footnote_text() -> Style {
+        Style::new("FootnoteText", StyleType::Paragraph)
+            .name("footnote text")
+            .based_on("Normal")
+            .size(20)
+            .line_spacing(LineSpacing::new().line(240).after(0))
+            .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None)
+    }
+
+    /// A footnote's number, in the text and in the note
+    pub fn footnote_reference() -> Style {
+        let mut style =
+            Style::new("FootnoteReference", StyleType::Character).name("footnote reference");
+        style.run_property = style.run_property.vert_align(VertAlignType::SuperScript);
+        style
+    }
+
+    /// The text of a link to an address
+    pub fn hyperlink() -> Style {
+        Style::new("Hyperlink", StyleType::Character)
+            .name("Hyperlink")
+            .color("0563C1")
+            .underline("single")
+    }
+
+    /// A line of the contact details on a title page
+    pub fn contact() -> Style {
+        Style::new("Contact", StyleType::Paragraph)
+            .name("Contact")
+            .based_on("Normal")
+            .line_spacing(LineSpacing::new().line(240))
+            .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None)
+    }
+
+    /// The authors, under the title on a title page
+    pub fn byline() -> Style {
+        Style::new("Byline", StyleType::Paragraph)
+            .name("Byline")
+            .based_on("Normal")
+            .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None)
+            .align(AlignmentType::Center)
     }
 
     // convenience functions for common styles

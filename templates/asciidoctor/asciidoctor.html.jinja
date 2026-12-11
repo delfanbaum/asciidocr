@@ -17,13 +17,13 @@
 {%- endif %}
 <title>
 {%- if graph.header and graph.header.title -%}
-{{- render_inlines(graph.header.title) -}}
+{{- render_inlines(page_title) | strip_tags -}}
 {%- else -%}
 Untitled
 {%- endif -%}
 </title>
 </head>
-<body class="article">
+<body class="{{ doctype() }}">
 <div id="header">
 {%- if graph.header and graph.header.title %}
 <h1>{{ render_inlines(graph.header.title) }}</h1>

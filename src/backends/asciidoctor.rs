@@ -5,13 +5,14 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use minijinja::Environment;
+use minijinja::{Environment, Value};
 
 use crate::errors::ConversionError;
-use crate::graph::asg::Asg;
+use crate::graph::asg::{Asg, Doctype};
+use crate::graph::blocks::Block;
 use crate::graph::lists::NumeralStyle;
 
-use super::html;
+use super::html::{self, location_key, location_key_of};
 
 static ASCIIDOCTOR_TEMPLATE: (&str, &str) = (
     "asciidoctor.html",
@@ -34,18 +35,67 @@ static ASCIIDOCTOR_INLINES_TEMPLATE: (&str, &str) = (
 /// that Asciidoctor's stylesheets apply. Note that this does not include any stylesheet itself.
 pub fn render_asciidoctor_html(graph: &Asg) -> Result<String, ConversionError> {
     let templates = gather_asciidoctor_templates(true);
-    html::render(graph, &templates, ASCIIDOCTOR_TEMPLATE.0, add_helpers)
+    html::render(graph, &templates, ASCIIDOCTOR_TEMPLATE.0, |env| {
+        add_helpers(env, graph)
+    })
 }
 
 /// Renders only the document contents as Asciidoctor-styled HTML, like running Asciidoctor with
 /// its `-s` (standalone off) option, for embedding in another page.
 pub fn render_asciidoctor_html_embedded(graph: &Asg) -> Result<String, ConversionError> {
     let templates = gather_asciidoctor_templates(false);
-    html::render(graph, &templates, ASCIIDOCTOR_EMBED_TEMPLATE.0, add_helpers)
+    html::render(graph, &templates, ASCIIDOCTOR_EMBED_TEMPLATE.0, |env| {
+        add_helpers(env, graph)
+    })
+}
+
+/// What a section is in its document, which the serialized graph doesn't say
+#[derive(Clone)]
+struct SectionPlace {
+    /// its [`SectionKind`](crate::graph::sections::SectionKind), in lowercase
+    kind: String,
+    /// an appendix's label
+    caption: Option<String>,
+}
+
+/// Every section's kind and label, by where the section starts
+fn sections_by_location(graph: &Asg) -> HashMap<String, SectionPlace> {
+    fn collect(block: &Block, sections: &mut HashMap<String, SectionPlace>) {
+        if let Block::Section(section) = block
+            && let Some(start) = block.locations().first()
+        {
+            let place = SectionPlace {
+                kind: format!("{:?}", section.kind).to_lowercase(),
+                caption: section.caption().map(str::to_string),
+            };
+            sections.insert(location_key(start.line, start.col, &start.file), place);
+        }
+        for child in block.child_blocks() {
+            collect(child, sections);
+        }
+    }
+    let mut sections = HashMap::new();
+    for block in &graph.blocks {
+        collect(block, &mut sections);
+    }
+    sections
 }
 
 /// The functions only these templates use
-fn add_helpers(env: &mut Environment<'static>) {
+fn add_helpers(env: &mut Environment<'static>, graph: &Asg) {
+    let doctype = match graph.doctype {
+        Doctype::Article => "article",
+        Doctype::Book => "book",
+    };
+    env.add_function("doctype", move || doctype);
+    let sections = Arc::new(sections_by_location(graph));
+    let kinds = Arc::clone(&sections);
+    env.add_function("section_kind", move |section: Value| -> Option<String> {
+        Some(kinds.get(&location_key_of(&section)?)?.kind.clone())
+    });
+    env.add_function("section_caption", move |section: Value| -> Option<String> {
+        sections.get(&location_key_of(&section)?)?.caption.clone()
+    });
     // Asciidoctor numbers captioned blocks by kind ("Figure 1.", "Figure 2.", ...); the templates
     // ask for the next number as they go
     let counters: Mutex<HashMap<String, usize>> = Mutex::new(HashMap::new());

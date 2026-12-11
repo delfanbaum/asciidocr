@@ -1,6 +1,13 @@
 use std::{fs, path::PathBuf};
 
-use asciidocr::{parser::Parser, scanner::Scanner};
+use asciidocr::{
+    graph::{
+        asg::{Asg, Doctype},
+        blocks::Block,
+    },
+    parser::Parser,
+    scanner::Scanner,
+};
 use common::{
     assert_parsed_doc_matches_expected_asg, assert_parsed_doc_matches_expected_asg_from_str,
 };
@@ -229,4 +236,233 @@ fn test_word_count(#[case] adoc: &str, #[case] expected: usize) {
         .parse(Scanner::new(adoc))
         .expect("Unable to parse");
     assert_eq!(graph.word_count(), expected);
+}
+
+/// Markup in the document title stays in the title, and the author line under it is still read
+#[rstest]
+#[case::footnote("T footnote:[A note.]")]
+#[case::footnote_then_text("T footnote:[A note.] and more")]
+#[case::footnote_first("footnote:[A note.] T")]
+#[case::link_macro("T link:a.html[a link]")]
+#[case::url("T http://example.com[a link]")]
+#[case::bare_url("T at http://example.com")]
+#[case::cross_reference("T <<somewhere,there>>")]
+#[case::image("T image:a.png[alt]")]
+#[case::passthrough("T pass:[<b>p</b>]")]
+#[case::code("T `code`")]
+#[case::unconstrained_code("T``co``de")]
+#[case::superscript("T^up^")]
+#[case::subscript("T~down~")]
+#[case::curly_quotes("\"`T`\" and '`U`'")]
+fn test_markup_in_the_title(#[case] title: &str) {
+    let adoc = format!("= {title}\nJane Smith\n\nbody\n");
+    let graph = Parser::new_no_target_resolution(PathBuf::from("a.adoc"))
+        .parse(Scanner::new(&adoc))
+        .expect("Unable to parse");
+    let header = graph.header.as_ref().expect("No header");
+    let authors = header.authors.as_ref().expect("No authors");
+    assert_eq!(authors[0].fullname, "Jane Smith");
+    assert_eq!(common::top_level_block_names(&adoc), ["paragraph"]);
+    assert_eq!(graph.blocks[0].inlines().len(), 1);
+}
+
+/// After the title, markup on a line of its own still ends the header, as the first of the body
+#[test]
+fn test_markup_after_the_header_lines_is_body_text() {
+    let adoc = "= T\nJane Smith\nv1\nlink:a.html[a link]\n";
+    let graph = Parser::new_no_target_resolution(PathBuf::from("a.adoc"))
+        .parse(Scanner::new(adoc))
+        .expect("Unable to parse");
+    assert_eq!(graph.header.as_ref().expect("No header").title.len(), 1);
+    assert_eq!(common::top_level_block_names(adoc), ["paragraph"]);
+}
+
+/// The document type comes from a `:doctype:` entry in the header, with or without a title; as
+/// in Asciidoctor, one further down changes nothing
+#[rstest]
+#[case::by_default("= T\n\nx\n", Doctype::Article)]
+#[case::no_header("x\n", Doctype::Article)]
+#[case::under_the_title("= T\n:doctype: book\n\nx\n", Doctype::Book)]
+#[case::above_the_title(":doctype: book\n= T\n\nx\n", Doctype::Book)]
+#[case::after_the_author("= T\nAn Author\n:doctype: book\n\nx\n", Doctype::Book)]
+#[case::without_a_title(":doctype: book\n\n== A\n", Doctype::Book)]
+#[case::after_a_comment("// c\n\n:doctype: book\n\nx\n", Doctype::Book)]
+#[case::header_ends_the_document("= T\n:doctype: book\n", Doctype::Book)]
+#[case::article("= T\n:doctype: article\n\nx\n", Doctype::Article)]
+#[case::unset("= T\n:doctype: book\n:doctype!:\n\nx\n", Doctype::Article)]
+#[case::after_the_header("= T\n\n:doctype: book\n\nx\n", Doctype::Article)]
+#[case::after_text("= T\n\ntext\n\n:doctype: book\n", Doctype::Article)]
+#[case::in_the_first_paragraph("text\n:doctype: book\n", Doctype::Article)]
+#[case::after_a_section("== A\n\n:doctype: book\n", Doctype::Article)]
+#[case::unsupported("= T\n:doctype: manpage\n\nx\n", Doctype::Article)]
+fn document_type(#[case] adoc: &str, #[case] expected: Doctype) {
+    let graph: Asg = adoc.parse().expect("Failed to parse document");
+    assert_eq!(graph.doctype, expected);
+}
+
+/// A parser used again forgets the last document's type
+#[test]
+fn document_type_is_each_documents_own() {
+    let mut parser = Parser::default();
+    for (adoc, expected) in [
+        (":doctype: book\n\nx\n", Doctype::Book),
+        ("x\n", Doctype::Article),
+    ] {
+        let graph = parser.parse(Scanner::new(adoc)).expect("Failed to parse");
+        assert_eq!(graph.doctype, expected);
+    }
+}
+
+/// Each section's kind, level, generated ID and label, in document order, with its subsections
+/// in parentheses
+fn sections(adoc: &str) -> String {
+    fn outline(blocks: &[Block]) -> String {
+        blocks
+            .iter()
+            .filter_map(|block| {
+                let Block::Section(section) = block else {
+                    return None;
+                };
+                let mut text = format!(
+                    "{:?}{} {}",
+                    section.kind,
+                    section.level,
+                    block.section_id().unwrap_or_default()
+                );
+                if let Some(caption) = section.caption() {
+                    text.push_str(&format!(" {caption:?}"));
+                }
+                let inner = outline(&section.blocks);
+                if !inner.is_empty() {
+                    text.push_str(&format!(" ({inner})"));
+                }
+                Some(text)
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+    let graph: Asg = adoc.parse().expect("Failed to parse document");
+    outline(&graph.blocks)
+}
+
+/// Sections are classified as Asciidoctor classifies them
+#[rstest]
+#[case::article("== A\n\n=== B\n", "Section1 _a (Section2 _b)")]
+#[case::parts_and_chapters(
+    "= Book\n:doctype: book\n\n= P\n\n== C\n\n=== S\n\n= Q\n\n== D\n",
+    "Part0 _p (Chapter1 _c (Section2 _s)), Part0 _q (Chapter1 _d)"
+)]
+#[case::chapters_alone(":doctype: book\n\n== C\n\n== D\n", "Chapter1 _c, Chapter1 _d")]
+#[case::special_sections(
+    ":doctype: book\n\n[preface]\n== A\n\n[dedication]\n== B\n\n[glossary]\n== C\n\n[bibliography]\n== D\n\n[index]\n== E\n\n[colophon]\n== F\n\n[acknowledgments]\n== G\n",
+    "Preface1 _a, Dedication1 _b, Glossary1 _c, Bibliography1 _d, Index1 _e, Colophon1 _f, Acknowledgments1 _g"
+)]
+#[case::other_styles(
+    ":doctype: book\n\n[abstract]\n== A\n\n[mystery]\n== B\n\n[discrete]\n== C\n",
+    "Chapter1 _a, Chapter1 _b, Section1 _c"
+)]
+#[case::style_with_shorthand_or_more(
+    ":doctype: book\n\n[preface%opt]\n== A\n\n[preface,foo=bar]\n== B\n",
+    "Preface1 _a, Preface1 _b"
+)]
+#[case::level_zero_special_sections(
+    "= Book\n:doctype: book\n\n[preface]\n= A\n\np\n\n=== Sub\n\n== B\n\n= P\n\n== C\n\n[appendix]\n= D\n\n== E\n",
+    "Preface1 _a (Section2 _sub), Chapter1 _b, Part0 _p (Chapter1 _c), Appendix1 _d \"Appendix A: \", Chapter1 _e"
+)]
+#[case::level_zero_abstract("= Book\n:doctype: book\n\n[abstract]\n= A\n", "Chapter1 _a")]
+#[case::appendixes(
+    "= Book\n:doctype: book\n\n= P\n\n[appendix]\n== A\n\n=== S\n\n[appendix]\n== B\n",
+    "Part0 _p (Appendix1 _a \"Appendix A: \" (Section2 _s), Appendix1 _b \"Appendix B: \")"
+)]
+#[case::appendix_in_an_article(
+    "[appendix]\n== A\n\n[appendix]\n=== B\n",
+    "Appendix1 _a \"Appendix A: \" (Appendix2 _b \"Appendix B: \")"
+)]
+#[case::appendix_caption(
+    "= T\n:appendix-caption: Annex\n\n[appendix]\n== A\n",
+    "Appendix1 _a \"Annex A: \""
+)]
+#[case::no_appendix_caption(
+    "= T\n:appendix-caption!:\n\n[appendix]\n== A\n",
+    "Appendix1 _a \"A. \""
+)]
+#[case::empty_appendix_caption(
+    "= T\n:appendix-caption:\n\n[appendix]\n== A\n",
+    "Appendix1 _a \"A. \""
+)]
+#[case::level_offset(
+    ":doctype: book\n:leveloffset: -1\n\n== P\n\n=== C\n",
+    "Part0 _p (Chapter1 _c)"
+)]
+fn section_kinds(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(sections(adoc), expected);
+}
+
+/// With includes turned off, nothing is read, even from a file that is there, and the include
+/// is reported as left out
+#[test]
+fn test_includes_can_be_turned_off() {
+    let directory = tempfile::tempdir().unwrap();
+    let part = directory.path().join("part.adoc");
+    fs::write(&part, "Secret.\n").unwrap();
+    let adoc = format!(
+        "Before.\n\ninclude::{}[leveloffset=+1]\n\n== After\n",
+        part.display()
+    );
+    let mut parser = Parser::new(directory.path().join("main.adoc"));
+    parser.read_includes = false;
+    // the setting lasts from one document to the next
+    for _ in 0..2 {
+        let graph = parser.parse(Scanner::new(&adoc)).expect("Failed to parse");
+        let text = format!("{:?}", graph.blocks);
+        assert!(!text.contains("Secret"), "{text}");
+        // the include's level offset doesn't outlive it
+        let Some(Block::Section(section)) = graph.blocks.last() else {
+            panic!("Expected a section: {text}");
+        };
+        assert_eq!(section.level, 1);
+        assert!(parser.included_files().is_empty());
+        let skipped = parser.unresolved_includes();
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0].line, 3);
+    }
+}
+
+/// Like Asciidoctor, an include is only one at the start of a line: in a table cell, or in a cross
+/// reference's text, it is text, and the file is not read
+#[rstest]
+#[case::cell_on_its_own_line("|===\n|include::part.adoc[]\n|===\n")]
+#[case::cell_after_another("|===\n|x |include::part.adoc[]\n|===\n")]
+#[case::xref_text("See <<a,include::part.adoc[]>>.\n\n[[a]]\nTarget.\n")]
+fn test_include_not_at_line_start_is_text(#[case] adoc: &str) {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("part.adoc"), "Secret.\n").unwrap();
+    let mut parser = Parser::new(directory.path().join("main.adoc"));
+    let graph = parser.parse(Scanner::new(adoc)).expect("Failed to parse");
+    let text = format!("{:?}", graph.blocks);
+    assert!(!text.contains("Secret"), "{text}");
+    assert!(text.contains("include::part.adoc[]"), "{text}");
+    assert!(parser.included_files().is_empty());
+    assert!(parser.unresolved_includes().is_empty());
+}
+
+/// A missing file is no error when includes are off
+#[test]
+fn test_missing_include_with_includes_off() {
+    let mut parser = Parser::default();
+    parser.read_includes = false;
+    parser
+        .parse(Scanner::new("include::no-such-file.adoc[]\n"))
+        .expect("Failed to parse");
+}
+
+/// Appendix letters carry on past Z
+#[test]
+fn many_appendixes() {
+    let adoc: String = (0..28)
+        .map(|n| format!("[appendix]\n== A{n}\n\n"))
+        .collect();
+    let outline = sections(&adoc);
+    assert!(outline.contains("_a25 \"Appendix Z: \""), "{outline}");
+    assert!(outline.ends_with("_a27 \"Appendix AB: \""), "{outline}");
 }

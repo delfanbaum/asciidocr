@@ -1,0 +1,48 @@
+# asciidocr for Python
+
+Python bindings for [`asciidocr`](https://github.com/delfanbaum/asciidocr), an
+AsciiDoc parser written in Rust. It converts AsciiDoc to HTML (HTMLBook, or the
+markup Asciidoctor produces) and to manuscript-styled DOCX.
+
+```console
+$ pip install asciidocr
+```
+
+```python
+import asciidocr
+
+html = asciidocr.to_html("== A Section\n\nWith *a paragraph*.\n")
+
+doc = asciidocr.parse_file("story.adoc")
+doc.to_html(backend="asciidoctor", embedded=True)
+doc.to_docx("story.docx", title_page=True)
+doc.to_docx_bytes()
+doc.to_dict()  # the Abstract Syntax Graph
+doc.word_count()
+doc.doctype  # "article" or "book"
+```
+
+## Reading files
+
+`parse_file` finds the document's includes and images from its directory. Text
+parsed from a string reads **no files**: each `include::` is skipped with a
+warning, and images are left out of DOCX output. To let a string use files, say
+where they are:
+
+```python
+doc = asciidocr.parse(text, base_dir="book/")
+```
+
+This is a switch, not a sandbox. Once files are read, a document can name any
+file the process can read, by an absolute path or with `../`. Don't pass
+`base_dir`, or use `parse_file`, for text from someone you don't trust.
+
+A missing include raises `ParseError` unless `skip_missing_includes=True`; either
+way, `Document.unresolved_includes` lists the ones left out.
+
+## Warnings and errors
+
+Problems that don't stop a conversion are reported through `logging`, under the
+`asciidocr` logger. Errors that do are `ParseError` (with a `line` attribute) and
+`ConversionError`, both subclasses of `AsciidocrError`. A file that can't be read
+or written raises `OSError`.

@@ -61,7 +61,7 @@ impl Inline {
         match self {
             Inline::InlineSpan(span) => span.inlines.push(child),
             Inline::InlineRef(iref) => iref.inlines.push(child),
-            _ => panic!("Inlines of type {} do not accept child inlines!", &self),
+            _ => panic!("Inlines of type {} do not accept child inlines!", self),
         }
     }
     /// Where the inline starts and ends in the source
@@ -971,6 +971,37 @@ impl LineBreak {
             location: token.locations(),
         }
     }
+}
+
+/// The inlines without any footnotes, however deeply they're nested
+pub(crate) fn without_footnotes(inlines: &[Inline]) -> Vec<Inline> {
+    inlines
+        .iter()
+        .filter(|inline| !is_footnote(inline))
+        .cloned()
+        .map(|mut inline| {
+            match &mut inline {
+                Inline::InlineSpan(span) => span.inlines = without_footnotes(&span.inlines),
+                Inline::InlineRef(iref) => iref.inlines = without_footnotes(&iref.inlines),
+                _ => {}
+            }
+            inline
+        })
+        .collect()
+}
+
+fn is_footnote(inline: &Inline) -> bool {
+    matches!(inline, Inline::InlineSpan(span) if span.variant == InlineSpanVariant::Footnote)
+}
+
+/// The first footnote among the inlines, however deeply it's nested
+pub(crate) fn first_footnote(inlines: &[Inline]) -> Option<&Inline> {
+    inlines.iter().find_map(|inline| match inline {
+        _ if is_footnote(inline) => Some(inline),
+        Inline::InlineSpan(span) => first_footnote(&span.inlines),
+        Inline::InlineRef(iref) => first_footnote(&iref.inlines),
+        _ => None,
+    })
 }
 
 #[cfg(test)]

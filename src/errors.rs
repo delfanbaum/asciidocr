@@ -1,11 +1,5 @@
 //! The crate's error types
 
-#[cfg(feature = "docx")]
-use docx_rs::DocxError;
-
-#[cfg(feature = "docx")]
-use crate::backends::docx::DocxRenderError;
-
 /// Any of the crate's errors, for callers that don't need to tell them apart early
 #[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
@@ -81,6 +75,26 @@ pub enum ParserError {
     AttributeError(usize, String),
 }
 
+/// Why a graph couldn't be written as DOCX
+#[cfg(feature = "docx")]
+#[derive(thiserror::Error, Debug)]
+#[non_exhaustive]
+pub enum DocxRenderError {
+    /// An image couldn't be read, or isn't in a format the backend reads (BMP, GIF, JPEG, PNG
+    /// or TIFF); holds its path and the reason
+    #[error("Docx error: unable to read image {0:?}: {1}")]
+    ImageError(String, std::io::Error),
+    /// A table's column count isn't a number
+    #[error("Docx error: Invalid column designation")]
+    ColumnError,
+    /// The DOCX file (a zip archive) couldn't be put together; holds the reason
+    #[error("Docx error: error writing file")]
+    ZipFileError(#[source] std::io::Error),
+    /// The graph has a block the DOCX backend can't render
+    #[error("Docx error: {0} blocks are not supported")]
+    UnsupportedBlock(String),
+}
+
 /// Why a graph couldn't be rendered
 #[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
@@ -89,10 +103,6 @@ pub enum ConversionError {
     #[cfg(feature = "docx")]
     #[error("Unable to create {0:?}: {1}")]
     OutputFile(std::path::PathBuf, #[source] std::io::Error),
-    /// The DOCX library failed
-    #[cfg(feature = "docx")]
-    #[error(transparent)]
-    Docx(#[from] DocxError),
     /// The graph couldn't be written as DOCX
     #[cfg(feature = "docx")]
     #[error(transparent)]
@@ -151,9 +161,46 @@ pub enum TokenError {
     CharacterMatch,
 }
 
+impl ScannerError {
+    /// The line the problem is on, if it is known
+    pub fn line(&self) -> Option<usize> {
+        match self {
+            ScannerError::TagError(line, _) => Some(*line),
+            ScannerError::Token(_) => None,
+        }
+    }
+}
+
+impl ParserError {
+    /// The line the problem is on, if it is known
+    pub fn line(&self) -> Option<usize> {
+        match self {
+            ParserError::Scanner(error) => error.line(),
+            ParserError::Block(_) | ParserError::Asg(_) => None,
+            ParserError::UnexpectedToken(line, _)
+            | ParserError::OpenParse(line)
+            | ParserError::DelimitedBlock(line)
+            | ParserError::ParentBlock(line)
+            | ParserError::TargetResolution(line, _)
+            | ParserError::BlockStack(line)
+            | ParserError::InternalError(line, _)
+            | ParserError::AttributeError(line, _) => Some(*line),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn errors_give_their_line() {
+        let scanner = ScannerError::TagError(3, "x".into());
+        assert_eq!(ParserError::Scanner(scanner).line(), Some(3));
+        let missing = ParserError::TargetResolution(7, "a.adoc".into());
+        assert_eq!(missing.line(), Some(7));
+        assert_eq!(ParserError::Block(BlockError::Location).line(), None);
+    }
 
     #[test]
     fn attribute_error_shows_line_and_description() {

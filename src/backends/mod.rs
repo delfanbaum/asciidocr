@@ -3,7 +3,7 @@
 //!
 //! - HTMLBook (fairly good support; can be used as a relatively "unadorned" HTML generator)
 //! - Asciidoctor-style HTML (the markup and classes Asciidoctor produces, without its stylesheet)
-//! - Docx (experimental and still very much in-progress; but good enough for "simple" documents without tables, images, etc.)
+//! - Docx (a manuscript-styled document, still maturing; behind the `docx` feature)
 //!
 
 #[cfg(feature = "docx")]
@@ -32,6 +32,6 @@ pub enum Backends {
     Json,
 
     #[cfg(feature = "docx")]
-    /// !Experimental! Produces a "manuscript-styled" DOCX document.
+    /// Produces a "manuscript-styled" DOCX document.
     Docx,
 }

@@ -9,9 +9,15 @@ use docx_rs::{
 /// How many levels of nesting the definitions cover (Word's maximum)
 pub const LEVELS: usize = 9;
 
-/// The left indent of a list item's text at this depth: half an inch per level
+/// How much further in each level of nesting is: half an inch
+pub const LEVEL_STEP: i32 = 720;
+
+/// How far a list item's marker hangs to the left of its text
+pub const MARKER_HANG: i32 = 360;
+
+/// The left indent of a list item's text at this depth
 pub fn level_indent(level: usize) -> i32 {
-    720 * (level as i32 + 1)
+    LEVEL_STEP * (level as i32 + 1)
 }
 
 fn level(level: usize, format: &str, text: String) -> Level {
@@ -24,7 +30,7 @@ fn level(level: usize, format: &str, text: String) -> Level {
     )
     .indent(
         Some(level_indent(level)),
-        Some(SpecialIndentType::Hanging(360)),
+        Some(SpecialIndentType::Hanging(MARKER_HANG)),
         None,
         None,
     )

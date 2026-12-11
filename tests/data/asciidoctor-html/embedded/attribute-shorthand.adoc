@@ -1,0 +1,91 @@
+[#i.a.b]
+Para.
+
+[.lead]
+Another.
+
+[#s.wide]
+== Section
+
+[%header]
+|===
+|a |b
+|===
+
+[#t.r%header]
+|===
+|c |d
+|===
+
+[source%linenums,ruby]
+----
+x
+----
+
+[source.r#c,ruby]
+----
+y
+----
+
+[quote.big#q,Name]
+____
+z
+____
+
+[verse.v,Poet]
+____
+w
+____
+
+[sidebar.s]
+****
+v
+****
+
+[NOTE.n#nn]
+====
+u
+====
+
+[NOTE.m]
+A note paragraph.
+
+[TIP#tip,role=extra]
+A tip.
+
+[.u]
+* item
+
+[#e.ex%unbreakable]
+====
+t
+====
+
+[appendix.r#ap]
+== App
+
+[#x,reftext="X Marks"]
+Marked <<x>> and <<ap>>.
+
+[[an]]
+[.after]
+Anchored.
+
+[#first]
+[#second]
+Twice.
+
+[comment%x]
+Hidden.
+
+[.r]
+image::x.png[v1.0]
+
+[.framed]
+image::y.png[]
+
+[%opt.k]
+--
+open
+--
+

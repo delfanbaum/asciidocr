@@ -1,66 +1,124 @@
 //! This module contains document and style-building code for the docx output
-mod document;
 mod numbering;
+mod page;
+mod postprocess;
 mod styles;
+mod title_page;
+mod writer;
 
 use std::{fs, io::Cursor, path::Path};
 
-use docx_rs::Paragraph;
+use docx_rs::{Docx, PageNumType, Paragraph};
+use log::warn;
 
 use crate::errors::ConversionError;
-use crate::graph::asg::Asg;
+use crate::graph::{asg::Asg, header::Header};
 
-pub use self::document::DocxRenderError;
+pub use crate::errors::DocxRenderError;
 
-/// docx-rs hardcodes `useFELayout` and `balanceSingleByteDoubleByteWidth` into `settings.xml`.
-/// Word and LibreOffice treat those as East Asian layout modes and add extra space at the
-/// boundaries of bold/italic runs, which shows up as doubled spaces around emphasis. docx-rs
-/// offers no way to turn them off, so we remove them from the generated settings part.
-fn strip_east_asian_layout_flags(settings: Vec<u8>) -> Vec<u8> {
-    String::from_utf8_lossy(&settings)
-        .replace("<w:useFELayout />", "")
-        .replace("<w:balanceSingleByteDoubleByteWidth />", "")
-        .into_bytes()
+/// What to put in a DOCX file besides the document itself. Start from the default and set what
+/// you want.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DocxOptions {
+    /// Give the manuscript a title page: contact details (the first author's name and email,
+    /// and the `address`, `address2`, `address3` and `phone` attributes), the word count, the
+    /// title and the authors. It needs a document title.
+    pub title_page: bool,
+    /// Round the title page's word count to the nearest hundred
+    pub round_word_count: bool,
+    /// Don't read the files of block images: each is left out, with a warning, and keeps its
+    /// caption. For a document from someone who shouldn't be able to put local files in the
+    /// output
+    pub skip_images: bool,
 }
 
-/// docx-rs always writes its own empty `Normal` style ahead of the styles we add, so
-/// `styles.xml` ends up with two definitions. Word uses the first one (and so ignores our font,
-/// size, spacing and indent) while LibreOffice uses the last; we drop the empty one.
-fn strip_default_normal_style(styles: Vec<u8>) -> Vec<u8> {
-    const EMPTY_NORMAL: &str = r#"<w:style w:type="paragraph" w:styleId="Normal"><w:name w:val="Normal" /><w:rPr /><w:pPr><w:rPr /></w:pPr><w:qFormat /></w:style>"#;
-    String::from_utf8_lossy(&styles)
-        .replacen(EMPTY_NORMAL, "", 1)
-        .into_bytes()
+/// The name the running header gives: the first author's last name, or their full name if no
+/// last name could be told apart from it
+fn running_header_name(header: &Header) -> Option<&str> {
+    let author = header.authors.as_ref()?.first()?;
+    [&author.lastname, &author.fullname]
+        .into_iter()
+        .map(String::as_str)
+        .find(|name| !name.is_empty())
 }
 
-/// !Experimental! Renders a Docx file. Some [`Asg`] blocks are still unsupported.
+/// Renders a DOCX file. Some things are still left out, such as inline images.
 pub fn render_docx(graph: &Asg, output_path: &Path) -> Result<(), ConversionError> {
-    let mut writer = document::DocxWriter::new();
-    writer.set_base_directory(graph.base_directory.clone());
-    let mut docx = document::asciidocr_default_docx();
+    render_docx_with(graph, output_path, &DocxOptions::default())
+}
 
-    // Add document title if present
-    if let Some(header) = &graph.header
-        && !header.title.is_empty()
-    {
-        let mut para = Paragraph::new().style("Title");
-        para = writer.add_inlines_to_para(para, header.title());
-        docx = docx.add_paragraph(para);
+/// Like [`render_docx`], with options
+pub fn render_docx_with(
+    graph: &Asg,
+    output_path: &Path,
+    options: &DocxOptions,
+) -> Result<(), ConversionError> {
+    // the file is only written once the whole document is, so that a failed conversion leaves
+    // an existing one alone
+    let file = render_docx_to_bytes(graph, options)?;
+    fs::write(output_path, file)
+        .map_err(|e| ConversionError::OutputFile(output_path.to_path_buf(), e))
+}
+
+/// Renders a DOCX file to memory, for a caller that has somewhere other than a file to put it.
+/// The images the document names are read from disk, unless `options.skip_images` is set.
+///
+/// ```
+/// use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
+/// use asciidocr::parser::Parser;
+/// use asciidocr::scanner::Scanner;
+///
+/// let graph = Parser::default().parse(Scanner::new("= A Story\n\nIt was a dark night.\n"))?;
+/// let docx = render_docx_to_bytes(&graph, &DocxOptions::default())?;
+/// assert!(docx.starts_with(b"PK"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn render_docx_to_bytes(
+    graph: &Asg,
+    options: &DocxOptions,
+) -> Result<Vec<u8>, ConversionError> {
+    let mut writer = writer::DocxWriter::new();
+    writer.set_base_directory(graph.base_directory.clone());
+    writer.set_skip_images(options.skip_images);
+    writer.set_cross_reference_targets(&graph.blocks);
+    writer.set_layout(graph);
+    let author = graph.header.as_ref().and_then(running_header_name);
+    let mut docx = page::asciidocr_default_docx(author);
+
+    // the title goes on its own page, or at the top of the text
+    let title = graph
+        .header
+        .as_ref()
+        .filter(|header| !header.title.is_empty());
+    match title {
+        Some(header) if options.title_page => {
+            let page = title_page::title_page(&mut writer, graph, header, options.round_word_count);
+            docx = page
+                .into_iter()
+                .fold(docx, Docx::add_paragraph)
+                .page_num_type(PageNumType::new().start(1));
+        }
+        Some(header) => {
+            let para = Paragraph::new().style("Title");
+            docx = docx.add_paragraph(writer.add_inlines_to_para(para, &header.title));
+        }
+        None if options.title_page => {
+            warn!("A title page needs a document title, so none was written");
+        }
+        None => {}
     }
 
     // Add document contents
     for block in graph.blocks.iter() {
-        docx = writer.add_block_to_doc(docx, block)?
+        writer.write_block(&mut docx, block)?
     }
+    writer.finish(&mut docx);
     let mut xml_docx = docx.build();
-    xml_docx.settings = strip_east_asian_layout_flags(xml_docx.settings);
-    xml_docx.styles = strip_default_normal_style(xml_docx.styles);
-    // the file is only written once the whole document is, so that a failed conversion leaves
-    // an existing one alone
+    postprocess::fix_up(&mut xml_docx);
     let mut file = Cursor::new(Vec::new());
     xml_docx
         .pack(&mut file)
-        .map_err(|_| ConversionError::DocxRender(DocxRenderError::ZipFileError))?;
-    fs::write(output_path, file.into_inner())
-        .map_err(|e| ConversionError::OutputFile(output_path.to_path_buf(), e))
+        .map_err(|e| ConversionError::DocxRender(DocxRenderError::ZipFileError(e.into())))?;
+    Ok(file.into_inner())
 }

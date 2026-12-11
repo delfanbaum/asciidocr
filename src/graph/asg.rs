@@ -12,7 +12,19 @@ use crate::scanner::Scanner;
 use super::blocks::Block;
 use super::ids::IdSettings;
 use super::inlines::Inline;
+use super::sections;
 use super::{NodeTypes, header::Header, location::Location, word_count};
+
+/// The kind of document, as the header's `:doctype:` entry says
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Doctype {
+    /// An article, the default
+    #[default]
+    Article,
+    /// A book, whose level 0 sections are its parts
+    Book,
+}
 
 /// Abstract Syntax Graph used to represent an asciidoc document
 /// roughly meaning to follow the "official" schema:
@@ -28,6 +40,10 @@ pub struct Asg {
     /// The document's attributes (`:name: value`), present when it has a header
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attributes: Option<HashMap<String, String>>, // the value can also be a bool; deal with this later
+    /// The kind of document. (The JSON output has it only as the `doctype` attribute, as the
+    /// ASG schema has no field for it.)
+    #[serde(skip)]
+    pub doctype: Doctype,
     /// The document header, if it has a title
     #[serde(skip_serializing_if = "Option::is_none")]
     pub header: Option<Header>,
@@ -69,6 +85,7 @@ impl Asg {
             name: "document".to_string(),
             node_type: NodeTypes::Block,
             attributes: None,
+            doctype: Doctype::default(),
             header: None,
             document_id: "".to_string(),
             document_id_hash: HashMap::new(),
@@ -98,7 +115,9 @@ impl Asg {
     pub(crate) fn push_block(&mut self, mut block: Block) -> Result<(), AsgError> {
         block.consolidate_locations();
         self.document_id_hash.extend(block.id_hashes());
-        if block.is_section() {
+        if sections::demote_special_part(&mut block, self.doctype) {
+            self.blocks.push(block);
+        } else if block.is_section() {
             if let Some(possible_section) = self.blocks.last_mut() {
                 // only a (higher-level) section can contain this section; other blocks that take
                 // children (sidebars, examples, tables, etc.) are complete once they get here
@@ -114,6 +133,11 @@ impl Asg {
             self.blocks.push(block)
         }
         Ok(())
+    }
+
+    /// Says what each section is in the document (see [`sections`])
+    pub(crate) fn classify_sections(&mut self, attributes: &HashMap<String, String>) {
+        sections::classify(&mut self.blocks, self.doctype, attributes);
     }
 
     /// Generates IDs for the sections that weren't given one, as the document's attributes

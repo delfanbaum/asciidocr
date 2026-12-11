@@ -24,6 +24,7 @@
             {%- set ref = inline.target -%}
             {%- set target_attr = "href" -%}
         {%- elif inline.variant == "xref" -%}
+            {%- set data_type = "xref" -%}
             {%- set ref = "#" ~ inline.target -%}
             {%- set target_attr = "href" -%}
         {%- elif inline.variant == "image" -%}
@@ -42,6 +43,10 @@
     {%- if data_type %} data-type="{{data_type}}"
     {%- endif -%}
     {%- if target %} {{target}}
+    {%- endif -%}
+    {%- if inline.variant == "image" and inline.metadata and inline.metadata.attributes -%}
+        {%- set alt = inline.metadata.attributes.alt or inline.metadata.attributes.positional_1 -%}
+        {%- if alt %} alt="{{ alt | escape_attr }}"{%- endif -%}
     {%- endif -%}{%-if self_close%} /{%-endif-%}>
 {%- endif -%}
     {%- if not self_close -%}

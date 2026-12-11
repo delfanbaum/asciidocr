@@ -1,0 +1,7 @@
+:doctype: book
+
+Before any chapter.
+
+== Chapter
+
+text

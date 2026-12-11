@@ -19,8 +19,10 @@ static RE_COLUMN_SPEC: Lazy<Regex> = Lazy::new(|| {
 });
 /// More columns than this are taken for a mistake
 const MAX_COLUMNS: usize = 1000;
-static RE_NAMED_QUOTED: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(\w*=(?:".*?"|'.*?'))"#).unwrap());
-static RE_NAMED: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(.*?)[=|,](.*)"#).unwrap());
+/// A named attribute: a name (which a positional attribute that has a `=` in it lacks), `=` and
+/// the value
+static RE_NAMED: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?s)^\s*(\w[\w.-]*)\s*=\s*(.*)$").unwrap());
 
 #[derive(PartialEq, Clone, Debug)]
 pub(crate) enum AttributeType {
@@ -146,13 +148,50 @@ impl ElementMetadata {
         } else {
             let attribute_list = token.lexeme[1..token.lexeme.len() - 1].to_string();
             let earlier_roles = self.roles.len();
-            self.process_attributes(extract_attributes(&attribute_list));
+            let mut attributes = extract_attributes(&attribute_list);
+            if let Some(first) = attributes.first_mut() {
+                *first = self.expand_shorthand(first);
+            }
+            self.process_attributes(attributes);
             // roles replace an admonition label's
             if self.roles_replaceable && self.roles.len() > earlier_roles {
                 self.roles.drain(..earlier_roles);
                 self.roles_replaceable = false;
             }
         }
+    }
+
+    /// A block's first attribute, if it isn't named or quoted and has no spaces, can be a
+    /// shorthand (`style#id.role%option`). Takes its ID, roles and options, and returns the
+    /// style, which may be empty
+    fn expand_shorthand(&mut self, attribute: &str) -> String {
+        const MARKS: [char; 3] = ['#', '.', '%'];
+        let Some(start) = attribute.find(MARKS) else {
+            return attribute.to_string();
+        };
+        if attribute.contains(' ')
+            || attribute.starts_with(['"', '\''])
+            || RE_NAMED.is_match(attribute)
+        {
+            return attribute.to_string();
+        }
+        let mut rest = &attribute[start..];
+        while let Some(mark) = rest.chars().next() {
+            // (the marks are one byte each)
+            let end = rest[1..].find(MARKS).map_or(rest.len(), |at| at + 1);
+            let value = rest[1..end].to_string();
+            if !value.is_empty() {
+                match mark {
+                    '#' => {
+                        self.attributes.insert("id".to_string(), value);
+                    }
+                    '.' => self.roles.push(value),
+                    _ => self.options.push(value),
+                }
+            }
+            rest = &rest[end..];
+        }
+        attribute[..start].to_string()
     }
 
     /// The inside of an anchor: an ID, with reference text after a comma if it has any. An
@@ -174,22 +213,18 @@ impl ElementMetadata {
         }
     }
 
-    /// The attributes an admonition's label line gives it (`[NOTE,id=x]`): the named ones
-    /// after the label, if any
+    /// The attributes an admonition's label line gives it (`[NOTE#x,role=y]`): the label's
+    /// shorthand and the named ones after it, if any
     pub(crate) fn new_admonition_meta_from_token(token: &Token) -> Option<Self> {
         let list = token.lexeme.strip_prefix('[')?.strip_suffix(']')?;
-        let (_label, list) = list.split_once(',')?;
+        let (label, list) = list.split_once(',').unwrap_or((list, ""));
         let mut metadata = ElementMetadata {
             location: token.locations(),
             line: token.line,
             ..Default::default()
         };
-        metadata.process_attributes(
-            extract_attributes(list)
-                .iter()
-                .map(|attribute| attribute.trim().to_string())
-                .collect(),
-        );
+        metadata.expand_shorthand(label.trim());
+        metadata.process_attributes(extract_attributes(list));
         // (positional attributes mean nothing here)
         metadata
             .attributes
@@ -220,7 +255,7 @@ impl ElementMetadata {
         }
         // combine options and roles
         self.options.extend(incoming.options.clone());
-        self.roles.extend(incoming.options.clone());
+        self.roles.extend(incoming.roles.clone());
     }
 
     pub(crate) fn process_attributes(&mut self, mut attributes: Vec<String>) {
@@ -248,6 +283,13 @@ impl ElementMetadata {
     }
 
     fn process_attribute(&mut self, idx: usize, attribute: &mut String) {
+        // a quoted value loses its quotes (a lone `"` isn't a quoted value)
+        if let Some(unquoted) = attribute
+            .strip_prefix('"')
+            .and_then(|rest| rest.strip_suffix('"'))
+        {
+            *attribute = unquoted.to_string()
+        }
         match self.declared_type {
             Some(AttributeType::Source) => {
                 if idx == 1 {
@@ -278,13 +320,6 @@ impl ElementMetadata {
                 }
             }
             _ => {
-                // a quoted value loses its quotes (a lone `"` isn't a quoted value)
-                if let Some(unquoted) = attribute
-                    .strip_prefix('"')
-                    .and_then(|rest| rest.strip_suffix('"'))
-                {
-                    *attribute = unquoted.to_string()
-                }
                 self.attributes
                     .insert(format!("positional_{}", idx + 1), attribute.to_string());
             }
@@ -333,18 +368,38 @@ fn count_columns(cols: &str) -> Option<usize> {
     })
 }
 
-/// Splits an attribute list (`role="a b",width=50`) into its entries, keeping quoted values
-/// whole
+/// Splits an attribute list (`role="a b",width=50`) into its entries, in order and without the
+/// space around them. A comma in a quoted entry, or in a quoted value, doesn't end it
 pub(crate) fn extract_attributes(attribute_list: &str) -> Vec<String> {
-    let mut attributes: Vec<String> = vec![];
-    let mut non_quoted_key_values = attribute_list.to_owned();
-    // TK "1,2,4" should be a single attribute, not "1,", 2, 4"
-    for quoted_attr in RE_NAMED_QUOTED.captures_iter(attribute_list) {
-        let (total, [_]) = quoted_attr.extract();
-        attributes.push(total.to_owned());
-        non_quoted_key_values = non_quoted_key_values.replace(total, "");
+    let mut attributes = vec![];
+    let mut start = 0;
+    // the quote that a comma has to be outside of
+    let mut quote: Option<char> = None;
+    // whether a quote here would open a quoted entry or value, rather than be part of one
+    let mut can_open = true;
+    for (at, character) in attribute_list.char_indices() {
+        if let Some(open) = quote {
+            if character == open && !attribute_list[..at].ends_with('\\') {
+                quote = None;
+            }
+            continue;
+        }
+        match character {
+            ',' => {
+                attributes.push(attribute_list[start..at].trim().to_string());
+                start = at + 1;
+                can_open = true;
+            }
+            '=' => can_open = true,
+            // (a quote without its pair is text)
+            '"' | '\'' if can_open && attribute_list[at + 1..].contains(character) => {
+                quote = Some(character);
+                can_open = false;
+            }
+            _ => can_open &= character.is_whitespace(),
+        }
     }
-    attributes.extend(non_quoted_key_values.split(',').map(|s| s.to_string()));
+    attributes.push(attribute_list[start..].trim().to_string());
     attributes
 }
 
@@ -423,6 +478,7 @@ pub(crate) fn target_and_attrs_from_token(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     #[test]
     fn values_from_named_attribute_role() {
@@ -436,6 +492,69 @@ mod tests {
     fn target_from_a_token_without_one_is_an_error() {
         let token = Token::new_default(TokenType::Text, "text".to_string(), None, 1, 1, 4);
         assert!(target_and_attrs_from_token(&token).is_err());
+    }
+
+    /// Attribute lists are read as Asciidoctor reads them: in order, with quoted values whole
+    #[rstest]
+    #[case::quoted_value_after("appendix,reftext=\"R\"", "1=appendix reftext=R")]
+    #[case::quoted_value_between("a,b=\"c, d\",e", "1=a 3=e b=c, d")]
+    #[case::quoted_value_first("role=\"x y\",appendix", "2=appendix .x .y")]
+    #[case::single_quotes("a,b='c, d'", "1=a b=c, d")]
+    #[case::spaces("a , b = \"c\" , d", "1=a 3=d b=c")]
+    #[case::unquoted_after_a_space("a, width=5", "1=a width=5")]
+    #[case::quoted_positional("x,\"A, B\",Book", "1=x 2=A, B 3=Book")]
+    #[case::equals_in_a_quoted_positional("\"x=y\",a", "1=x=y 2=a")]
+    #[case::equals_after_words("a b=c", "1=a b=c")]
+    #[case::pipe("a|b", "1=a|b")]
+    #[case::quotes_inside("a,He said \"hi, all\"", "1=a 2=He said \"hi 3=all\"")]
+    #[case::unpaired_quote("a,\"b,c", "1=a 2=\"b 3=c")]
+    #[case::empty_positions("a, ,c", "1=a 3=c")]
+    #[case::quoted_credits("quote,\"A, B\",\"C\"", "attribution=A, B citation=C")]
+    #[case::quoted_language("source,\"ruby\"", "language=ruby")]
+    fn attribute_lists(#[case] list: &str, #[case] expected: &str) {
+        let mut metadata = ElementMetadata::default();
+        metadata.process_attributes(extract_attributes(list));
+        assert_eq!(describe(&metadata), expected);
+    }
+
+    /// The first positional attribute of a block's attribute list can be a shorthand for its
+    /// style, ID, roles and options
+    #[rstest]
+    #[case::all("style#i.a.b%o%p", "1=style id=i .a .b %o %p")]
+    #[case::any_order("%o.a#i", "id=i .a %o")]
+    #[case::style_alone("style", "1=style")]
+    #[case::role(".a", ".a")]
+    #[case::with_more("source%linenums,ruby", "language=ruby %linenums")]
+    #[case::quote("quote.big,Name", "attribution=Name .big")]
+    #[case::empty_parts("x..a#", "1=x .a")]
+    #[case::spaces("a b.c", "1=a b.c")]
+    #[case::quoted("\"a.b\"", "1=a.b")]
+    #[case::named("a.b=c.d", "a.b=c.d")]
+    #[case::not_first("x,.a", "1=x 2=.a")]
+    fn shorthand_attributes(#[case] list: &str, #[case] expected: &str) {
+        let token = Token::new_default(
+            TokenType::ElementAttributes,
+            format!("[{list}]"),
+            None,
+            1,
+            1,
+            list.len() + 2,
+        );
+        let metadata = ElementMetadata::new_block_meta_from_token(token);
+        assert_eq!(describe(&metadata), expected);
+    }
+
+    /// Positional attributes, then named ones, roles and options
+    fn describe(metadata: &ElementMetadata) -> String {
+        let mut found: Vec<String> = metadata
+            .attributes
+            .iter()
+            .map(|(name, value)| format!("{}={value}", name.trim_start_matches("positional_")))
+            .collect();
+        found.sort();
+        found.extend(metadata.roles.iter().map(|role| format!(".{role}")));
+        found.extend(metadata.options.iter().map(|option| format!("%{option}")));
+        found.join(" ")
     }
 
     #[test]

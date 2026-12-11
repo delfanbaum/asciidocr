@@ -31,10 +31,16 @@ Block titles:: Titles on listing, literal and verse blocks, tables,
 admonitions, examples, sidebars and images are rendered. Titles on passthrough
 blocks are parsed but not rendered.
 
+HTMLBook conformance:: Blocks and inlines follow the HTMLBook specification, but
+sections and the full document don't yet: every section is
+`data-type="sect__N__"` (a book's part is `sect0`) with an `<h1>`, content before
+the first section sits directly in `<body>`, and the document is HTML5 rather
+than XHTML5, so named character references you type (`&mdash;`) stay as they are.
+
 Titles on lists:: A block title above a list (`.Title` then `* item`) is
 parsed and kept in the ASG, and is rendered by the Asciidoctor-style HTML
-backend. It is intentionally not rendered by the HTMLBook backend (or the DOCX
-backend) yet; the HTMLBook backend logs a warning instead.
+and DOCX backends. It is intentionally not rendered by the HTMLBook backend yet,
+which logs a warning instead.
 
 Titles on paragraphs:: Not supported, and not planned. The paragraph is kept,
 and the title is dropped with a warning.
@@ -72,15 +78,34 @@ stylesheet. Known gaps:
   text goes on
 * Attributes (an ID, say) above a document title that isn't on the first line
   are ignored, with a warning
+* Text with markup on a line after the header's attribute or revision lines, with
+  no blank line between, is added to the document title
+* An ID or other attributes above a page break (`<<<`) fail the document
+* A block title given as an attribute (`[title="..."]`) is not shown; use a
+  `.Title` line
+* A block image's width and height (`image::x.png[alt,100]`, `width=100`) are
+  not applied
+* The attribute shorthand works above blocks, but not before inline text:
+  `[#id]#text#` comes out as written, and `[.role#id]#text#` has no ID
+* An appendix inside another appendix is lettered after it, where Asciidoctor
+  letters the inner one first
 
 == Language Features Planned for Inclusion Later
 
 * Hardbreaks-option attribute (which we shall include for our poet friends who
   don't want to have to wrap everything in `[verse]`) 
 * The document header in the HTMLBook and DOCX backends (authors, revision and
-  metadata are parsed, and the Asciidoctor-style backend renders them)
+  metadata are parsed, and the Asciidoctor-style backend renders them; DOCX only
+  puts the first author's name in the running header); HTMLBook output has no
+  title heading, so a footnote in the document title is left out, with a warning
 * `:authors:` (several authors in one attribute entry); use an author line
-* https://docs.asciidoctor.org/asciidoc/latest/document/doctype/[Document types]
+* Attribute values that go on to further lines (ending `\` or `+ \`)
+* https://docs.asciidoctor.org/asciidoc/latest/document/doctype/[Document types]:
+  `article` and `book` are recognized, and so are a book's parts, chapters and
+  special sections, and the Asciidoctor-style and DOCX backends render them
+  (HTMLBook doesn't yet mark up a book as one). `manpage` and `inline` are
+  treated as `article`, with a warning
+* Bibliography anchors (`[[[label]]]`) stay as text
 * https://docs.asciidoctor.org/asciidoc/latest/sections/section-ref/[Section
   Attributes and styles]
 * Paragraph alignment and indented blocks 
@@ -104,10 +129,6 @@ Thin spaces around em dashes:: `+ -- +` becomes a plain em dash with ordinary
 spaces, including at the end of a line, where Asciidoctor puts thin spaces
 around it (and joins the next line to it). This is on purpose: matching
 Asciidoctor exactly isn't the goal of this tool.
-
-https://docs.asciidoctor.org/asciidoc/latest/attributes/positional-and-named-attributes/#block-style-and-attribute-shorthand[Block
-style attribute shorthand]:: I'm not a fan (just use `role=` and `[[id]]`,
-etc.!), and parsing it is going to be semi-annoying.
 
 https://docs.asciidoctor.org/asciidoc/latest/blocks/blockquotes/#markdown-style-blockquotes[Markdown-style
 quotes]:: Write quotes the AsciiDoc way; a line starting `>` is text.
@@ -152,13 +173,26 @@ https://docs.asciidoctor.org/asciidoc/latest/blocks/collapsible/[Collapsible
 blocks]:: Again, this feels a more web-oriented feature; at least for the
 moment, we're targeting document creation.
 
+== Limitations of the Python Package
+
+* Reading files is on or off, and not a sandbox: with `base_dir` (or
+  `parse_file`), a document can include, or put in a DOCX file, anything the
+  process can read, by an absolute path or with `../`
+* There is no command-line tool in the package
+
 == Limitations of the DOCX Backend
 
-The DOCX backend is experimental.
-
-* Blocks attached to list items (with `+`) are written as indented paragraphs
-  of plain text, so an attached listing loses its monospace font, for example
-* Titles on lists
-* Headers on tables
-* Footnotes are included in-line and highlighted, not as footnotes
-* Only checked in LibreOffice so far (not in Word)
+* A table's header row is not repeated when the table runs onto another page
+* A table or sidebar inside an admonition is not indented with it
+* Footnotes are numbered continuously through the document, books included. A
+  flag to number them by chapter may be added later
+* Inline images are left out
+* Only a few named character references (`&copy;`, `&mdash;`, `&lsquo;`, etc.) are
+  written as characters; others you type (`&eacute;`) appear as written. Numbered
+  ones (`&#233;`) all work
+* Images have to be BMP, GIF, JPEG, PNG or TIFF files (not SVG)
+* A link in a footnote is its text only, not clickable (the address is lost if
+  the link has text of its own), until `docx-rs` can write links there
+* Only checked in LibreOffice, not in Word. If Word complains about a file,
+  please open an issue. (One suspect: every picture gets the same drawing ID
+  from the DOCX library, which the format doesn't allow)
