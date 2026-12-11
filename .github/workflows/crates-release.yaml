@@ -1,0 +1,49 @@
+name: Crates.io release
+
+# Publishing a GitHub release tests the crate and publishes it to crates.io. Run by hand, it only
+# tests it and does a dry run of the publish (nothing is uploaded)
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  publish:
+
+    runs-on: ubuntu-latest
+    # crates.io trusts this workflow, in this environment, to publish the crate (no token to keep)
+    environment: crates-io
+    permissions:
+      id-token: write
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Check that the release's tag is the crate's version
+      if: github.event_name == 'release'
+      env:
+        TAG: ${{ github.event.release.tag_name }}
+      run: |
+        python3 - <<'EOF'
+        import os, sys, tomllib
+        with open("Cargo.toml", "rb") as manifest:
+            version = tomllib.load(manifest)["workspace"]["package"]["version"]
+        tag = os.environ["TAG"].removeprefix("v")
+        if tag != version:
+            sys.exit(f"The tag is {tag}, but Cargo.toml has version {version}")
+        EOF
+    - name: Run tests
+      run: cargo test --all-features --locked
+    # (--locked also fails if Cargo.lock has a different version from Cargo.toml)
+    - name: Check the package
+      run: cargo publish --dry-run --locked
+    - uses: rust-lang/crates-io-auth-action@v1
+      if: github.event_name == 'release'
+      id: auth
+    - name: Publish to crates.io
+      if: github.event_name == 'release'
+      run: cargo publish --locked
+      env:
+        CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
