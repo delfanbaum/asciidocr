@@ -492,9 +492,15 @@ Decisions (2026-12-03):
 * [x] Package with `maturin`, with workflows to test it and to publish it
 * [ ] Prove the workflows on GitHub: the tests run on the pull request into
   `main`; run "Python release" by hand once it is there
-* [ ] Before the release: add a trusted publisher on PyPI (project `asciidocr`,
-  workflow `python-release.yaml`, environment `pypi`) and create that
-  environment on GitHub
+* [x] Trusted publishers on PyPI (project `asciidocr`, workflow
+  `python-release.yaml`, environment `pypi`) and on crates.io (workflow
+  `crates-release.yaml`, environment `crates-io`), and those environments on
+  GitHub
+* [x] Publishing a release publishes the crate (`crates-release.yaml`), and the
+  Python package after it (its publish job waits for the version to appear on
+  crates.io), so the two don't end up at different versions
+* [ ] Run both release workflows by hand once they are on `main`: they test,
+  build and dry-run without uploading
 
 *Done when:* the DOCX backend drops "experimental" from the README and
 `LIMITATIONS.adoc` (done) and opens cleanly in LibreOffice (there's no Word to

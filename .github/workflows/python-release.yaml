@@ -103,6 +103,25 @@ jobs:
       id-token: write
 
     steps:
+    # The crate goes first (see crates-release.yaml): if it fails, the package is not uploaded,
+    # so the two don't end up at different versions. The wait covers approval of that workflow's
+    # environment, if it has reviewers
+    - name: Wait for the crate to be published
+      env:
+        TAG: ${{ github.event.release.tag_name }}
+      run: |
+        version="${TAG#v}"
+        for attempt in $(seq 1 120); do
+          if curl -sf -A "asciidocr-release-workflow" \
+            "https://crates.io/api/v1/crates/asciidocr/$version" > /dev/null; then
+            echo "asciidocr $version is on crates.io"
+            exit 0
+          fi
+          echo "Waiting for asciidocr $version on crates.io ($attempt)"
+          sleep 60
+        done
+        echo "asciidocr $version did not appear on crates.io within two hours"
+        exit 1
     - uses: actions/download-artifact@v4
       with:
         pattern: dist-*
