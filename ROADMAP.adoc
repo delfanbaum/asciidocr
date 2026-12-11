@@ -499,8 +499,12 @@ Decisions (2026-12-03):
 * [x] Publishing a release publishes the crate (`crates-release.yaml`), and the
   Python package after it (its publish job waits for the version to appear on
   crates.io), so the two don't end up at different versions
-* [ ] Run both release workflows by hand once they are on `main`: they test,
-  build and dry-run without uploading
+* [x] Run both release workflows by hand once they are on `main`: they test,
+  build and dry-run without uploading. (The `crates-io` and `pypi` environments
+  need to allow the release's tag, not only `main`: a release deploys from its
+  tag, and a rule that names only branches rejects it)
+* [x] Released as 0.4.0 on 2026-12-11, to crates.io and then PyPI, with wheels
+  for Linux (x86_64, aarch64), macOS (Intel, Apple silicon) and Windows (x64)
 
 *Done when:* the DOCX backend drops "experimental" from the README and
 `LIMITATIONS.adoc` (done) and opens cleanly in LibreOffice (there's no Word to
