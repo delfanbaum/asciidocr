@@ -10,10 +10,11 @@ columns-there-are-here.
 漢字漢字
 
 A site (https://example.com),
-https://bare.example.com, a cat and over
+https://bare.example.com, a cat and Over
 there.
 
-Text.[1]
+Example 1. Over there
+│ Text.[1]
 
 ────────────────
 [1] A note that is long enough to need a

@@ -29,6 +29,7 @@ fn plain(adoc: &str) -> String {
 #[case::header("header")]
 #[case::inlines("inlines")]
 #[case::lists("lists")]
+#[case::boxes("boxes")]
 fn test_layout(#[case] name: &str) {
     let read =
         |extension| std::fs::read_to_string(format!("tests/data/term/{name}.{extension}")).unwrap();
@@ -80,6 +81,8 @@ fn test_clickable_links() {
 #[case::in_a_link("link:https://a.example/\x1b]0;x\x07[b]")]
 #[case::in_a_title("= a\x1b[31mb\n\ntext")]
 #[case::in_an_author("= T\nAda\x1b[31m Lovelace\n\ntext")]
+#[case::in_an_image("image::a\x1b[31m.png[b\x1b[31m]")]
+#[case::in_an_attribution("[quote, a\x1b[31m]\n____\nb\n____")]
 fn test_no_control_characters_from_the_document(#[case] adoc: &str) {
     let rendered = plain(adoc);
     assert!(

@@ -73,6 +73,10 @@ impl Line {
         Line::default()
     }
 
+    pub(super) fn width(&self) -> usize {
+        self.runs.iter().map(Run::width).sum()
+    }
+
     /// Puts these runs before the line's own
     pub(super) fn prefix(&mut self, prefix: &[Run]) {
         self.runs.splice(0..0, prefix.iter().cloned());

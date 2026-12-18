@@ -1,0 +1,29 @@
+.Aside
+****
+Inside the box.
+****
+
+[quote, Jane, A Book]
+____
+Quoted words.
+____
+
+NOTE: Something worth knowing, wrapped to the width.
+
+.Optional block title
+[WARNING]
+====
+Mind the gap.
+====
+
+.Sending a request
+====
+First, open a connection.
+====
+
+====
+Untitled.
+====
+
+.The reviewer at work
+image::images/cat.png[A cat asleep]

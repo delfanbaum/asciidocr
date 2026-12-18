@@ -5,7 +5,10 @@ break, and a word-that-is-much-longer-than-the-forty-columns-there-are-here.
 
 漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字
 
-A link:https://example.com[site], https://bare.example.com, image:a-cat.png[] and <<there,over there>>.
+A link:https://example.com[site], https://bare.example.com, image:a-cat.png[] and <<there>>.
 
 [[there]]
+.Over there
+====
 Text.footnote:[A *note* that is long enough to need a second line under it.]
+====

@@ -3,7 +3,10 @@
 use anstyle::Style;
 
 use crate::graph::asg::Asg;
-use crate::graph::blocks::{Block, LeafBlock, LeafBlockName, Section};
+use crate::graph::blocks::{
+    Block, BlockMacro, Break, BreakVariant, LeafBlock, LeafBlockName, ParentBlock, ParentBlockName,
+    ParentBlockVariant, Section,
+};
 use crate::graph::header::Header;
 use crate::graph::inlines::Inline;
 
@@ -12,6 +15,7 @@ use super::inline::{Context, decode};
 use super::line::{Line, Run};
 use super::style;
 use super::wrap::wrap;
+use crate::backends::html::default_image_alt;
 
 /// Walks the graph, keeping count of what is numbered
 pub(super) struct Renderer<'a> {
@@ -20,6 +24,18 @@ pub(super) struct Renderer<'a> {
     pub(super) footnotes: Vec<Vec<Run>>,
     /// How many unordered lists the current one is in
     pub(super) bullet_depth: usize,
+    examples: usize,
+    figures: usize,
+}
+
+/// A block's attribute, as text
+pub(super) fn attribute<'a>(block: &'a Block, name: &str) -> Option<&'a str> {
+    block
+        .metadata()?
+        .attributes
+        .get(name)
+        .map(String::as_str)
+        .filter(|value| !value.is_empty())
 }
 
 /// Puts `first` before the first line and `rest` before the others
@@ -50,6 +66,8 @@ impl<'a> Renderer<'a> {
             options,
             footnotes: vec![],
             bullet_depth: 0,
+            examples: 0,
+            figures: 0,
         }
     }
 
@@ -129,9 +147,10 @@ impl<'a> Renderer<'a> {
             Block::ListItem(_) | Block::DListItem(_) => {
                 self.blocks(block.child_blocks(), width, base)
             }
+            Block::Break(breaking) => vec![self.break_line(breaking, width)],
+            Block::BlockMacro(image) => self.image(image, block, width),
             Block::LeafBlock(leaf) => self.leaf(leaf, width, base),
-            // (breaks, images and the blocks that hold others are still to come)
-            Block::Break(_) | Block::BlockMacro(_) | Block::ParentBlock(_) => vec![],
+            Block::ParentBlock(parent) => self.parent(parent, block, width, base),
             Block::TableCell(cell) => {
                 let runs = self.runs(&cell.inlines, Context::new(base));
                 wrap(&runs, width)
@@ -167,6 +186,35 @@ impl<'a> Renderer<'a> {
         lines
     }
 
+    fn break_line(&mut self, breaking: &Break, width: usize) -> Line {
+        match breaking.variant {
+            BreakVariant::Thematic => {
+                let before = width.saturating_sub(1) / 2;
+                Line::new(vec![Run::new(
+                    format!("{}#", " ".repeat(before)),
+                    style::PLAIN,
+                )])
+            }
+            BreakVariant::Page => Line::new(vec![Run::new("╌".repeat(width), style::DIM)]),
+        }
+    }
+
+    fn image(&mut self, image: &BlockMacro, block: &Block, width: usize) -> Vec<Line> {
+        let alt = attribute(block, "positional_1")
+            .map_or_else(|| default_image_alt(&image.target), str::to_string);
+        let line = block.locations().first().map_or(0, |start| start.line);
+        let placeholder = format!("[image: {}] ({})", decode(&alt), image.target);
+        let mut lines = wrap(&[Run::new(placeholder, style::DIM).at(line)], width);
+        if !image.caption.is_empty() {
+            self.figures += 1;
+            let number = format!("Figure {}. ", self.figures);
+            let mut runs = vec![Run::new(number, style::TITLE)];
+            runs.extend(self.runs(&image.caption, Context::new(style::TITLE)));
+            lines.extend(wrap(&runs, width));
+        }
+        lines
+    }
+
     fn leaf(&mut self, leaf: &LeafBlock, width: usize, base: Style) -> Vec<Line> {
         match leaf.name {
             LeafBlockName::Paragraph => {
@@ -178,5 +226,128 @@ impl<'a> Renderer<'a> {
             // (blocks whose line breaks are kept are still to come)
             _ => vec![],
         }
+    }
+
+    fn parent(
+        &mut self,
+        parent: &ParentBlock,
+        block: &Block,
+        width: usize,
+        base: Style,
+    ) -> Vec<Line> {
+        match parent.name {
+            ParentBlockName::Admonition => self.admonition(parent, width, base),
+            ParentBlockName::Example => self.example(parent, width, base),
+            ParentBlockName::Sidebar => self.sidebar(parent, width, base),
+            ParentBlockName::Quote => self.quote(parent, block, width, base),
+            // (tables are still to come)
+            ParentBlockName::Table => vec![],
+            ParentBlockName::Open => {
+                let mut lines = self.title(&parent.title, width);
+                lines.extend(self.blocks(&parent.blocks, width, base));
+                lines
+            }
+        }
+    }
+
+    fn admonition(&mut self, parent: &ParentBlock, width: usize, base: Style) -> Vec<Line> {
+        let (label, color) = match parent.variant {
+            Some(ParentBlockVariant::Caution) => ("CAUTION", style::CAUTION),
+            Some(ParentBlockVariant::Important) => ("IMPORTANT", style::IMPORTANT),
+            Some(ParentBlockVariant::Tip) => ("TIP", style::TIP),
+            Some(ParentBlockVariant::Warning) => ("WARNING", style::WARNING),
+            Some(ParentBlockVariant::Note) | None => ("NOTE", style::NOTE),
+        };
+        let bar = Run::new("▌ ", color);
+        let inner = width.saturating_sub(bar.width());
+        // a delimited admonition's blocks, and its title, are in an example block
+        let (title, blocks) = match parent.blocks.as_slice() {
+            [Block::ParentBlock(wrapped)] if wrapped.name == ParentBlockName::Example => {
+                let title = if parent.title.is_empty() {
+                    &wrapped.title
+                } else {
+                    &parent.title
+                };
+                (title, &wrapped.blocks)
+            }
+            _ => (&parent.title, &parent.blocks),
+        };
+        let mut heading = vec![Run::new(label, style::over(color, style::BOLD))];
+        if !title.is_empty() {
+            heading.push(Run::new(": ", style::over(color, style::BOLD)));
+            heading.extend(self.runs(title, Context::new(style::TITLE)));
+        }
+        let mut lines = wrap(&heading, inner);
+        lines.extend(self.blocks(blocks, inner, base));
+        indent(
+            &mut lines,
+            std::slice::from_ref(&bar),
+            std::slice::from_ref(&bar),
+        );
+        lines
+    }
+
+    fn example(&mut self, parent: &ParentBlock, width: usize, base: Style) -> Vec<Line> {
+        let mut lines = vec![];
+        if !parent.title.is_empty() {
+            self.examples += 1;
+            let number = format!("Example {}. ", self.examples);
+            let mut runs = vec![Run::new(number, style::TITLE)];
+            runs.extend(self.runs(&parent.title, Context::new(style::TITLE)));
+            lines = wrap(&runs, width);
+        }
+        let bar = [Run::new("│ ", style::DIM)];
+        let mut body = self.blocks(&parent.blocks, width.saturating_sub(2), base);
+        indent(&mut body, &bar, &bar);
+        lines.extend(body);
+        lines
+    }
+
+    fn sidebar(&mut self, parent: &ParentBlock, width: usize, base: Style) -> Vec<Line> {
+        let inner = width.saturating_sub(4);
+        let mut body = self.title(&parent.title, inner);
+        let blocks = self.blocks(&parent.blocks, inner, base);
+        append(&mut body, blocks);
+        let edge = |left: char, right: char| {
+            let middle = "─".repeat(width.saturating_sub(2));
+            Line::new(vec![Run::new(
+                format!("{left}{middle}{right}"),
+                style::SIDEBAR,
+            )])
+        };
+        let mut lines = vec![edge('┌', '┐')];
+        for mut line in body {
+            let padding = inner.saturating_sub(line.width());
+            line.prefix(&[Run::new("│ ", style::SIDEBAR)]);
+            line.runs.push(Run::new(" ".repeat(padding), style::PLAIN));
+            line.runs.push(Run::new(" │", style::SIDEBAR));
+            lines.push(line);
+        }
+        lines.push(edge('└', '┘'));
+        lines
+    }
+
+    fn quote(
+        &mut self,
+        parent: &ParentBlock,
+        block: &Block,
+        width: usize,
+        base: Style,
+    ) -> Vec<Line> {
+        const INDENT: usize = 4;
+        let inner = width.saturating_sub(INDENT);
+        let color = style::over(base, style::QUOTE);
+        let mut lines = self.title(&parent.title, inner);
+        lines.extend(self.blocks(&parent.blocks, inner, color));
+        let attribution: Vec<&str> = ["attribution", "citation"]
+            .iter()
+            .filter_map(|name| attribute(block, name))
+            .collect();
+        if !attribution.is_empty() {
+            let text = format!("— {}", decode(&attribution.join(", ")));
+            lines.extend(wrap(&[Run::new(text, style::ITALIC)], inner));
+        }
+        indent(&mut lines, &spaces(INDENT), &spaces(INDENT));
+        lines
     }
 }

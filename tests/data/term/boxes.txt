@@ -1,0 +1,23 @@
+┌──────────────────────────────────────┐
+│ Aside                                │
+│                                      │
+│ Inside the box.                      │
+└──────────────────────────────────────┘
+
+    Quoted words.
+    — Jane, A Book
+
+▌ NOTE
+▌ Something worth knowing, wrapped to
+▌ the width.
+
+▌ WARNING: Optional block title
+▌ Mind the gap.
+
+Example 1. Sending a request
+│ First, open a connection.
+
+│ Untitled.
+
+[image: A cat asleep] (images/cat.png)
+Figure 1. The reviewer at work
