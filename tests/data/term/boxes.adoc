@@ -27,3 +27,7 @@ Untitled.
 
 .The reviewer at work
 image::images/cat.png[A cat asleep]
+
+++++
+<div>raw &amp; ready</div>
+++++

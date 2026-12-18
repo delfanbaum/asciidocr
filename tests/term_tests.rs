@@ -30,6 +30,7 @@ fn plain(adoc: &str) -> String {
 #[case::inlines("inlines")]
 #[case::lists("lists")]
 #[case::boxes("boxes")]
+#[case::code("code")]
 fn test_layout(#[case] name: &str) {
     let read =
         |extension| std::fs::read_to_string(format!("tests/data/term/{name}.{extension}")).unwrap();
@@ -78,10 +79,13 @@ fn test_clickable_links() {
 #[case::as_a_reference("a&#27;[31mb&#7;")]
 #[case::as_a_hex_reference("a&#x1b;[31mb&#x9b;")]
 #[case::in_code("`a\x1b[31mb`")]
+#[case::in_a_listing("----\na\x1b[31mb\n----")]
+#[case::in_a_passthrough("++++\na\x1b[31mb\n++++")]
 #[case::in_a_link("link:https://a.example/\x1b]0;x\x07[b]")]
 #[case::in_a_title("= a\x1b[31mb\n\ntext")]
 #[case::in_an_author("= T\nAda\x1b[31m Lovelace\n\ntext")]
 #[case::in_an_image("image::a\x1b[31m.png[b\x1b[31m]")]
+#[case::in_a_language("[source,ru\x1b[31mst]\n----\nx\n----")]
 #[case::in_an_attribution("[quote, a\x1b[31m]\n____\nb\n____")]
 fn test_no_control_characters_from_the_document(#[case] adoc: &str) {
     let rendered = plain(adoc);
@@ -98,6 +102,32 @@ fn test_no_break_space_is_not_broken_at() {
         options.width = 20;
     });
     assert_eq!(rendered, "aaaaaaaaaa\nbbbbbbb\u{a0}cc\n");
+}
+
+#[test]
+fn test_line_numbers() {
+    let rendered = render(
+        "one\ntwo three four five\nsix\n\n----\ncode\n----\n",
+        |options| {
+            options.color = false;
+            options.line_numbers = true;
+            options.width = 20;
+        },
+    );
+    assert_eq!(
+        rendered,
+        "  1 one two three\n  2 four five six\n\n    ────────────────\n  6 code\n    ────────────────\n"
+    );
+}
+
+#[test]
+fn test_code_numbers_can_be_left_out() {
+    let rendered = render("[source,sh]\n----\nls\n----\n", |options| {
+        options.color = false;
+        options.code_numbers = false;
+        options.width = 20;
+    });
+    assert_eq!(rendered, "──── sh ────────────\nls\n────────────────────\n");
 }
 
 #[test]

@@ -1,0 +1,24 @@
+.Block title
+[source,rust]
+----
+fn main() {
+    println!("Hello, hello, hello");  // <1>
+}
+----
+<1> Says hello
+
+....
+  &amp; stays
+....
+
+.My Great Poem
+[verse, Robert Frost]
+____
+Roses are red, and this line runs on long enough to wrap.
+  Violets are blue.
+____
+
+[verse, Robert Frost, Some Book]
+____
+Short.
+____

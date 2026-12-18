@@ -23,6 +23,7 @@ pub(super) const FOOTNOTE: Style = colored(AnsiColor::Cyan);
 pub(super) const BULLET: Style = colored(AnsiColor::Yellow);
 pub(super) const SIDEBAR: Style = colored(AnsiColor::Yellow);
 pub(super) const QUOTE: Style = colored(AnsiColor::Blue);
+pub(super) const VERSE: Style = colored(AnsiColor::Yellow);
 
 pub(super) const NOTE: Style = colored(AnsiColor::Blue);
 pub(super) const TIP: Style = colored(AnsiColor::Green);

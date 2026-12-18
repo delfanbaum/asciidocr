@@ -146,3 +146,92 @@ fn push_cut(
         current.push(Run { text, ..run });
     }
 }
+
+/// Splits preformatted text into its lines, as written
+pub(super) fn split_lines(runs: &[Run]) -> Vec<Vec<Run>> {
+    let mut lines = vec![vec![]];
+    for run in runs {
+        if run.hard_break {
+            lines.push(vec![]);
+            continue;
+        }
+        for (index, text) in run.text.split('\n').enumerate() {
+            if index > 0 {
+                lines.push(vec![]);
+            }
+            if !text.is_empty() {
+                let line = if run.line > 0 { run.line + index } else { 0 };
+                if let Some(last) = lines.last_mut() {
+                    last.push(Run {
+                        text: text.to_string(),
+                        line,
+                        ..run.clone()
+                    });
+                }
+            }
+        }
+    }
+    lines
+}
+
+/// Cuts a preformatted line that is too long into pieces, each after the first this much
+/// narrower (for what goes in front of it). With `at_words`, pieces end at spaces where they can.
+/// Leading and inner spaces are kept
+pub(super) fn cut(runs: &[Run], width: usize, hang: usize, at_words: bool) -> Vec<Line> {
+    // each character with the run it is from
+    let characters: Vec<(char, usize)> = runs
+        .iter()
+        .enumerate()
+        .flat_map(|(index, run)| run.text.chars().map(move |c| (c, index)))
+        .collect();
+    let mut lines = vec![];
+    let mut start = 0;
+    loop {
+        let room = if start == 0 {
+            width
+        } else {
+            width.saturating_sub(hang)
+        }
+        .max(1);
+        let mut used = 0;
+        let mut end = start;
+        while end < characters.len() {
+            let columns = characters[end].0.width().unwrap_or(0);
+            if end > start && used + columns > room {
+                break;
+            }
+            used += columns;
+            end += 1;
+        }
+        let mut next = end;
+        if at_words && end < characters.len() {
+            // the last space that has text before it
+            let text_starts = (start..end).find(|at| characters[*at].0 != ' ');
+            if let Some(space) = text_starts
+                .and_then(|first| (first + 1..=end).rev().find(|at| characters[*at].0 == ' '))
+            {
+                end = space;
+                next = space + 1;
+            }
+        }
+        let mut pieces: Vec<Run> = vec![];
+        let mut last_index = None;
+        for (character, index) in &characters[start..end] {
+            if last_index != Some(*index) {
+                pieces.push(Run {
+                    text: String::new(),
+                    ..runs[*index].clone()
+                });
+                last_index = Some(*index);
+            }
+            if let Some(piece) = pieces.last_mut() {
+                piece.text.push(*character);
+            }
+        }
+        lines.push(Line::new(pieces));
+        if next >= characters.len() {
+            return lines;
+        }
+        start = next;
+    }
+}

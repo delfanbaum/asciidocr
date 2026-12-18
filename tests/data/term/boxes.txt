@@ -21,3 +21,5 @@ Example 1. Sending a request
 
 [image: A cat asleep] (images/cat.png)
 Figure 1. The reviewer at work
+
+<div>raw &amp; ready</div>

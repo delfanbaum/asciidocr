@@ -149,7 +149,7 @@ impl<'a> Renderer<'a> {
             }
             Block::Break(breaking) => vec![self.break_line(breaking, width)],
             Block::BlockMacro(image) => self.image(image, block, width),
-            Block::LeafBlock(leaf) => self.leaf(leaf, width, base),
+            Block::LeafBlock(leaf) => self.leaf(leaf, block, width, base),
             Block::ParentBlock(parent) => self.parent(parent, block, width, base),
             Block::TableCell(cell) => {
                 let runs = self.runs(&cell.inlines, Context::new(base));
@@ -215,16 +215,19 @@ impl<'a> Renderer<'a> {
         lines
     }
 
-    fn leaf(&mut self, leaf: &LeafBlock, width: usize, base: Style) -> Vec<Line> {
+    fn leaf(&mut self, leaf: &LeafBlock, block: &Block, width: usize, base: Style) -> Vec<Line> {
         match leaf.name {
+            LeafBlockName::Verse => self.verse(leaf, block, width),
             LeafBlockName::Paragraph => {
                 let mut lines = self.title(&leaf.title, width);
                 let runs = self.runs(&leaf.inlines(), Context::new(base));
                 lines.extend(wrap(&runs, width));
                 lines
             }
-            // (blocks whose line breaks are kept are still to come)
-            _ => vec![],
+            LeafBlockName::Pass => self.passthrough(leaf, width),
+            LeafBlockName::Listing | LeafBlockName::Literal | LeafBlockName::Stem => {
+                self.code(leaf, block, width)
+            }
         }
     }
 

@@ -1,0 +1,23 @@
+Block title
+──── rust ──────────────────────────────
+ 1 │ fn main() {
+ 2 │     println!("Hello, hello, hello")
+   │ ↪ ;  // ①
+ 3 │ }
+────────────────────────────────────────
+
+① Says hello
+
+────────────────────────────────────────
+  &amp; stays
+────────────────────────────────────────
+
+My Great Poem (Robert Frost)
+
+Roses are red, and this line runs on
+    long enough to wrap.
+  Violets are blue.
+
+Some Book (Robert Frost)
+
+Short.
