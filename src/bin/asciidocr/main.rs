@@ -1,4 +1,6 @@
 mod cli;
+#[cfg(feature = "term")]
+mod term;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
@@ -21,9 +23,6 @@ use asciidocr::{
 #[cfg(feature = "docx")]
 use asciidocr::backends::docx::{DocxOptions, render_docx_with};
 
-#[cfg(feature = "term")]
-use asciidocr::backends::term::{TermOptions, render_term};
-
 use cli::{Cli, read_input, read_output};
 
 fn main() {
@@ -36,6 +35,13 @@ fn main() {
         log::LevelFilter::Info
     } else {
         log::LevelFilter::Warn
+    };
+
+    #[cfg(feature = "term")]
+    let verbosity = if args.warnings == Some(cli::Warnings::Off) {
+        log::LevelFilter::Error
+    } else {
+        verbosity
     };
 
     SimpleLogger::new()
@@ -64,6 +70,13 @@ fn run(args: Cli) -> Result<()> {
         bail!("--title-page is only for the docx backend");
     }
 
+    #[cfg(feature = "term")]
+    if let Some(option) = args.term_option()
+        && !matches!(args.backend, Backends::Term)
+    {
+        bail!("{option} is only for the term backend");
+    }
+
     let output = read_output(&args);
     // checked before anything is read, let alone written
     if !args.count
@@ -83,7 +96,11 @@ fn run(args: Cli) -> Result<()> {
         parser.skip_unresolved_includes = true;
     }
 
-    let graph = parser.parse(Scanner::new(&read_input(&args)))?;
+    let input = read_input(&args);
+    #[cfg(feature = "term")]
+    let destination = (matches!(args.backend, Backends::Term) && !args.count)
+        .then(|| term::Destination::new(output.clone()));
+    let graph = parser.parse(Scanner::new(&input))?;
     if args.count {
         let count = graph.word_count();
         let words = if count == 1 { "word" } else { "words" };
@@ -139,7 +156,10 @@ fn run(args: Cli) -> Result<()> {
         }
 
         #[cfg(feature = "term")]
-        Backends::Term => render_string(render_term(&graph, &TermOptions::default())?, output),
+        Backends::Term => match destination {
+            Some(destination) => destination.show(&args, &graph),
+            None => Ok(()),
+        },
 
         // (`Backends` is non-exhaustive, so a new one has to be added here too)
         _ => bail!("the command line can't render this backend"),

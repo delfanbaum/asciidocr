@@ -384,3 +384,64 @@ fn test_docx_missing_image_is_reported_once() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(stderr.matches("os error").count(), 1, "{stderr}");
 }
+
+/// The `term` backend's options, and where its output goes
+#[cfg(feature = "term")]
+mod term {
+    use super::*;
+
+    #[test]
+    fn writes_plain_text_to_stdout_from_a_file() {
+        let dir = tempdir().unwrap();
+        let input = dir.path().join("doc.adoc");
+        fs::write(&input, "Some _text_.\n").unwrap();
+        let output = run_asciidocr(&[input.to_str().unwrap(), "-b", "term"], "");
+        assert!(output.status.success());
+        // no styles (or pager) when stdout isn't a terminal
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "Some text.\n");
+        assert!(!dir.path().join("doc.term").exists());
+    }
+
+    #[rstest]
+    #[case::color(&["--color", "always"], "\x1b[3m\x1b[35ma\x1b[0m\n")]
+    #[case::line_numbers(&["--with-line-numbers"], "  1 a\n")]
+    fn term_options_change_the_output(#[case] options: &[&str], #[case] expected: &str) {
+        let args = [&["-", "-b", "term"], options].concat();
+        let output = run_asciidocr(&args, "_a_\n");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+    }
+
+    #[test]
+    fn width() {
+        let output = run_asciidocr(
+            &["-", "-b", "term", "--width", "20"],
+            "one two three four five\n",
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "one two three four\nfive\n"
+        );
+    }
+
+    #[rstest]
+    #[case::shown(&[], true)]
+    #[case::hidden(&["--warnings", "off"], false)]
+    fn warnings_go_to_stderr(#[case] options: &[&str], #[case] shown: bool) {
+        let args = [&["-", "-b", "term"], options].concat();
+        let output = run_asciidocr(&args, "See <<nowhere>>.\n");
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "See [nowhere].\n");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(stderr.contains("Unable to find xref"), shown, "{stderr}");
+    }
+
+    #[test]
+    fn term_options_are_only_for_term() {
+        let output = run_asciidocr(&["-", "--width", "20"], "a\n");
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("--width is only for the term backend")
+        );
+    }
+}
