@@ -79,6 +79,9 @@ cargo fmt --all
 - Logging: use the `log` macros (`warn!`, `info!`, `error!`). Use `warn!` for recoverable problems
   in documents, such as missing attributes, unresolved xrefs and unreadable includes. Tests
   assert on these messages (`tests/log_tests.rs`), so don't reword them casually.
+- The Python bindings follow the Rust crate by one point release: new functionality that isn't
+  the parser's is ported to Python in the following `x.x.1` release, when it makes sense in
+  Python.
 - Feature-gated code uses `#[cfg(feature = "docx")]` / `#[cfg(feature = "json")]` on the module,
   the enum variant and the error variant alike.
 - Docs: every module gets a `//!` doc header, and public items get `///` docs. Write comments in

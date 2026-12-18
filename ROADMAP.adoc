@@ -527,6 +527,17 @@ without needing to leave my terminal or having the temptation of viewing it in
 paragraphs across lines and things. I think it might be useful. _I_, at least,
 will find it useful.
 
+Decisions (2026-12-18):
+
+* `term` is opt-in: it is not a default feature, so whoever installs it asks for it
+  (`cargo install asciidocr --features term`)
+* It adds `unicode-width`, `anstyle`, `terminal_size` and `shell-words`
+* We don't write a pager: the output goes to the one on the machine, as
+  https://github.com/sharkdp/bat[`bat`] does
+* Passthrough content is shown as written, dimmed
+* Python gets it in 0.5.1: new functionality that isn't the parser's is ported
+  to Python in the following `x.x.1` release, when it makes sense there
+
 ==== Shape (L)
 
 The output is ANSI-styled text that reads like a rendered page, so it can be
@@ -745,6 +756,8 @@ below. A page break is a dim dashed line across the page.
 
 ==== Later (a 0.5.x release, or after)
 
+* [ ] 0.5.1: `Document.to_term()` in the Python bindings (type stubs, README
+  and tests)
 * [ ] Research colors: whether to stay with the terminal's named colors, read
   the person's terminal config (Alacritty, kitty, ...) or support themes
 * [ ] `--with-comments`: the parser throws comments away, so it needs an option
@@ -958,6 +971,8 @@ the ASG.
 
 Syntax highlighting:: For source blocks, either built in (e.g., with `syntect`)
 or as classes for highlight.js or Prism.
+
+A `CONTRIBUTING.md`:: How to build, test and send changes.
 
 Watch mode:: `asciidocr --watch`, for writing with a live preview.
 
