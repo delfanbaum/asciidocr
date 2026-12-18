@@ -1,0 +1,12 @@
+My Great Document
+Jane Smith <jane@example.com> · Sam Lee
+v1.2, 2026-12-03: Second draft
+────────────────────────────────────────
+
+Source lines flow together into a
+paragraph that is wrapped to the width
+of the page.
+
+== A Section
+
+=== With a subsection

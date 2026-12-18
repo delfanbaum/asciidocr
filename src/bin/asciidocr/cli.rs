@@ -82,6 +82,11 @@ pub fn read_output(args: &Cli) -> Option<PathBuf> {
             }
         }
         None => {
+            // text to read goes to the terminal, not to a file
+            #[cfg(feature = "term")]
+            if matches!(args.backend, Backends::Term) {
+                return None;
+            }
             if args.file == "-" {
                 // we put to stdout if stdin following asciidoctor
                 None

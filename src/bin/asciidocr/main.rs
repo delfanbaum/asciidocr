@@ -21,6 +21,9 @@ use asciidocr::{
 #[cfg(feature = "docx")]
 use asciidocr::backends::docx::{DocxOptions, render_docx_with};
 
+#[cfg(feature = "term")]
+use asciidocr::backends::term::{TermOptions, render_term};
+
 use cli::{Cli, read_input, read_output};
 
 fn main() {
@@ -134,6 +137,9 @@ fn run(args: Cli) -> Result<()> {
                 std::process::exit(1)
             }
         }
+
+        #[cfg(feature = "term")]
+        Backends::Term => render_string(render_term(&graph, &TermOptions::default())?, output),
 
         // (`Backends` is non-exhaustive, so a new one has to be added here too)
         _ => bail!("the command line can't render this backend"),

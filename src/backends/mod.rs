@@ -12,6 +12,8 @@ pub mod docx;
 pub mod asciidoctor;
 mod html;
 pub mod htmlbook;
+#[cfg(feature = "term")]
+pub mod term;
 
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
@@ -34,4 +36,8 @@ pub enum Backends {
     #[cfg(feature = "docx")]
     /// Produces a "manuscript-styled" DOCX document.
     Docx,
+
+    #[cfg(feature = "term")]
+    /// Produces styled text to read in a terminal.
+    Term,
 }
