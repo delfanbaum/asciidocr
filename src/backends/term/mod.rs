@@ -13,6 +13,7 @@ mod inline;
 mod line;
 mod list;
 mod style;
+mod table;
 mod verbatim;
 mod wrap;
 

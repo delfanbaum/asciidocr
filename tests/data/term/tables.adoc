@@ -1,0 +1,14 @@
+.Planets
+|===
+| Name | Notes
+
+| Mercury | Small, and long text wraps inside its own cell.
+| Venus | Cloudy.
+|===
+
+[cols="5*"]
+|===
+| Planet name | Distance | Day | Year | Moons
+
+| Mercury | near | long | short | none
+|===

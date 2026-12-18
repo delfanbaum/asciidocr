@@ -31,6 +31,7 @@ fn plain(adoc: &str) -> String {
 #[case::lists("lists")]
 #[case::boxes("boxes")]
 #[case::code("code")]
+#[case::tables("tables")]
 fn test_layout(#[case] name: &str) {
     let read =
         |extension| std::fs::read_to_string(format!("tests/data/term/{name}.{extension}")).unwrap();
