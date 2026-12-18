@@ -444,4 +444,26 @@ mod term {
                 .contains("--width is only for the term backend")
         );
     }
+
+    #[test]
+    fn a_reader_that_stops_early_is_no_error() {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_asciidocr"))
+            .args(["-", "-b", "term"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // closed before anything is written
+        drop(child.stdout.take());
+        let input = "A paragraph.\n\n".repeat(10_000);
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
 }

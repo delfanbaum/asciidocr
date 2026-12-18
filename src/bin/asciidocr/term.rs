@@ -8,26 +8,43 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use log::warn;
 
 use asciidocr::{
     backends::term::{LinkStyle, TermOptions, render_term},
     graph::asg::Asg,
 };
 
-use crate::cli::{Cli, ColorChoice, LinkChoice};
+use crate::cli::{Cli, ColorChoice, LinkChoice, Warnings};
+use crate::logger;
+use crate::pager::{self, Pager};
 
-/// Where the text is going
+/// Where the text is going, which is settled before parsing so that the parser's warnings can be
+/// held for the pager
 pub struct Destination {
     output: Option<PathBuf>,
     to_terminal: bool,
+    pager: Option<Pager>,
 }
 
 impl Destination {
-    pub fn new(output: Option<PathBuf>) -> Self {
+    pub fn new(args: &Cli, output: Option<PathBuf>) -> Self {
         let to_terminal = output.is_none() && io::stdout().is_terminal();
+        let pager = if to_terminal && !args.no_pager {
+            pager::from_env().unwrap_or_else(|e| {
+                warn!("Unable to read the pager's command ({e}); not paging");
+                None
+            })
+        } else {
+            None
+        };
+        if pager.is_some() && args.warnings != Some(Warnings::Off) {
+            logger::hold_warnings();
+        }
         Destination {
             output,
             to_terminal,
+            pager,
         }
     }
 
@@ -57,7 +74,8 @@ impl Destination {
             LinkChoice::Clickable => LinkStyle::Clickable,
             LinkChoice::Inline => LinkStyle::Inline,
             LinkChoice::Auto => {
-                if options.color && self.to_terminal && makes_links() {
+                let passed_through = self.pager.as_ref().is_none_or(Pager::is_less);
+                if options.color && self.to_terminal && passed_through && makes_links() {
                     LinkStyle::Clickable
                 } else {
                     LinkStyle::Inline
@@ -76,11 +94,53 @@ impl Destination {
             return fs::write(path, document)
                 .with_context(|| format!("unable to write {}", path.display()));
         }
-        let mut stdout = io::stdout().lock();
-        stdout.write_all(document.as_bytes())?;
-        stdout.flush()?;
+        let child = self.pager.as_ref().and_then(|pager| {
+            pager::start(pager).map_err(|e| (pager, e)).map_or_else(
+                |(pager, e)| {
+                    let warnings = logger::take_warnings();
+                    warnings.iter().for_each(|warning| warn!("{warning}"));
+                    warn!("Unable to start the pager {:?}: {e}", pager.program);
+                    None
+                },
+                Some,
+            )
+        });
+        match child {
+            Some(child) => {
+                let warnings = warning_block(&logger::take_warnings(), options.color);
+                pager::show(child, &format!("{warnings}{document}"))?;
+            }
+            None => {
+                let mut stdout = io::stdout().lock();
+                pager::ignore_broken_pipe(
+                    stdout
+                        .write_all(document.as_bytes())
+                        .and_then(|()| stdout.flush()),
+                )?;
+            }
+        }
         Ok(())
     }
+}
+
+/// The warnings, to put above the document in the pager
+fn warning_block(warnings: &[String], color: bool) -> String {
+    if warnings.is_empty() {
+        return String::new();
+    }
+    let (start, end) = if color {
+        ("\x1b[33m", "\x1b[0m")
+    } else {
+        ("", "")
+    };
+    let mut block = String::new();
+    for warning in warnings {
+        // a warning can quote the document, so it is cleaned as the document is
+        let warning: String = warning.chars().filter(|c| !c.is_control()).collect();
+        block.push_str(&format!("{start}Warning:{end} {warning}\n"));
+    }
+    block.push('\n');
+    block
 }
 
 /// Whether the terminal is one we know makes links of OSC 8 sequences. Terminals don't say, so

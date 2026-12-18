@@ -1,10 +1,12 @@
 mod cli;
+mod logger;
+#[cfg(feature = "term")]
+mod pager;
 #[cfg(feature = "term")]
 mod term;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use simple_logger::SimpleLogger;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -44,13 +46,14 @@ fn main() {
         verbosity
     };
 
-    SimpleLogger::new()
-        .with_level(verbosity)
-        .with_colors(true)
-        .init()
-        .unwrap();
+    logger::init(verbosity);
 
     if let Err(e) = run(args) {
+        // warnings held for a pager that is never going to start
+        #[cfg(feature = "term")]
+        logger::take_warnings()
+            .iter()
+            .for_each(|warning| log::warn!("{warning}"));
         // (`#` adds the underlying error to the context, if there is any)
         eprintln!("Error converting document: {:#}", e);
         std::process::exit(1)
@@ -99,7 +102,7 @@ fn run(args: Cli) -> Result<()> {
     let input = read_input(&args);
     #[cfg(feature = "term")]
     let destination = (matches!(args.backend, Backends::Term) && !args.count)
-        .then(|| term::Destination::new(output.clone()));
+        .then(|| term::Destination::new(&args, output.clone()));
     let graph = parser.parse(Scanner::new(&input))?;
     if args.count {
         let count = graph.word_count();

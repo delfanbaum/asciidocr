@@ -85,6 +85,12 @@ pub struct Cli {
     #[arg(long = "no-code-numbers")]
     pub no_code_numbers: bool,
 
+    /// Print the term backend's output instead of paging it. The pager is `ASCIIDOCR_PAGER`,
+    /// `PAGER` or `less`
+    #[cfg(feature = "term")]
+    #[arg(long = "no-pager")]
+    pub no_pager: bool,
+
     /// Whether the term backend shows the document's warnings [default: on]
     #[cfg(feature = "term")]
     #[arg(value_enum, long, value_name = "ON|OFF")]
@@ -101,6 +107,7 @@ impl Cli {
             ("--links", self.links.is_some()),
             ("--with-line-numbers", self.with_line_numbers),
             ("--no-code-numbers", self.no_code_numbers),
+            ("--no-pager", self.no_pager),
             ("--warnings", self.warnings.is_some()),
         ]
         .into_iter()
