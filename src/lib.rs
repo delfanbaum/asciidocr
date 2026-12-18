@@ -49,6 +49,8 @@
 //! - [`HTMLBook`]: fairly good support; can be used as a relatively "unadorned" HTML generator
 //! - Asciidoctor-style HTML: the same classes and structure Asciidoctor produces, so Asciidoctor's
 //!   stylesheets apply (the stylesheets themselves are not included)
+//! - Terminal text (the `term` feature, not on by default): styled and wrapped, to read in a
+//!   terminal or embed in a terminal interface
 //! - Docx (the `docx` feature, on by default): a manuscript-styled document, still maturing; it writes prose,
 //!   headings, lists, tables, block images, footnotes and links (see `LIMITATIONS.adoc` for what
 //!   it leaves out)

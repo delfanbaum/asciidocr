@@ -18,10 +18,15 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   `serde`-serializable. That serialization is how the JSON/TCK output and the templates work.
 - `src/backends/`: `htmlbook.rs` and `asciidoctor.rs` (the HTML backends, rendered with minijinja,
   with what they share in `html.rs`) and `docx/` (behind the `docx` feature: `writer/` turns blocks
-  into `docx-rs` elements, and `postprocess/` changes the XML that `docx-rs` writes). The
+  into `docx-rs` elements, and `postprocess/` changes the XML that `docx-rs` writes), and
+  `term/` (behind the `term` feature, which isn't a default: styled text for the terminal,
+  written in Rust rather than templates because layout depends on the width; "The `term`
+  backend" in `ROADMAP.adoc` is its specification, as there is no other tool to check it
+  against). The
   `Backends` enum in `backends/mod.rs` is also the CLI's `--backend` value enum.
 - `src/errors.rs`: every error type, defined with `thiserror`.
-- `src/bin/asciidocr/`: the CLI (`clap` derive in `cli.rs`).
+- `src/bin/asciidocr/`: the CLI (`clap` derive in `cli.rs`), and for `term` its options
+  (`term.rs`) and the handoff to the person's pager (`pager.rs`; we don't write one).
 - `templates/`: HTML templates, embedded at compile time with `include_str!`. Changing a
   template requires a rebuild.
 - `python/`: the Python bindings (PyO3, built with maturin), a workspace member of its own that

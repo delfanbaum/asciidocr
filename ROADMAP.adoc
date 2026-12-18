@@ -546,36 +546,36 @@ piped into a pager or another TUI. There is no TUI library; `less` (or
 Asciidoctor has no terminal backend, so there is nothing to check the output
 against: the design below is the specification.
 
-* [ ] A `term` backend (`asciidocr -b term file.adoc`) with a public render
+* [x] A `term` backend (`asciidocr -b term file.adoc`) with a public render
   function for library users, something like `render_term(&graph, &options)`,
   returning a `String`. Write it in Rust rather than templates, since layout
   depends on the width
-* [ ] Put it behind a `term` feature
-* [ ] *Decide* which small crates it needs (likely one for the terminal's size
+* [x] Put it behind a `term` feature
+* [x] *Decide* which small crates it needs (likely one for the terminal's size
   and one for the display width of Unicode characters)
-* [ ] Strip control characters from document text, so that a document can't send
+* [x] Strip control characters from document text, so that a document can't send
   escape sequences to the terminal
 
 ==== Command line (M)
 
-* [ ] Write to stdout by default, not to a file next to the input
-* [ ] Page when stdout is a terminal; `--no-pager` turns that off
-* [ ] `--color=auto|always|never`: `auto` drops styling in a pipe. Respect
+* [x] Write to stdout by default, not to a file next to the input
+* [x] Page when stdout is a terminal; `--no-pager` turns that off
+* [x] `--color=auto|always|never`: `auto` drops styling in a pipe. Respect
   `NO_COLOR`
-* [ ] Warnings: when paging, show them in a block at the top of the paged
+* [x] Warnings: when paging, show them in a block at the top of the paged
   document; otherwise they go to stderr, so a pipe only receives the document.
   `--warnings=off` hides them. The library returns only the document, and
   warnings go to the caller's `log` setup
-* [ ] Exit quietly when the reader closes the pipe early (as with `| head`)
-* [ ] `--with-line-numbers`: a gutter with the source line that each output line
+* [x] Exit quietly when the reader closes the pipe early (as with `| head`)
+* [x] `--with-line-numbers`: a gutter with the source line that each output line
   starts on (reflowed lines mean some numbers are skipped)
 
 ==== Page layout
 
-* [ ] Everything is left-aligned, with no centered column
-* [ ] Wrap at 80 columns by default, or at the terminal's width if that is
+* [x] Everything is left-aligned, with no centered column
+* [x] Wrap at 80 columns by default, or at the terminal's width if that is
   narrower; `--width=N` overrides it. Piped output uses 80 too
-* [ ] No reflowing when the terminal is resized
+* [x] No reflowing when the terminal is resized
 
 ==== Colors and styles
 
@@ -614,7 +614,7 @@ v1.2, 2026-12-03: Second draft
 ───────────────────────────────────────────
 ....
 
-* [ ] Header, title and section headings
+* [x] Header, title and section headings
 
 ==== Lists
 
@@ -647,8 +647,8 @@ SSD
   Several terms can share one description.
 ....
 
-* [ ] Unordered and ordered lists
-* [ ] Description lists
+* [x] Unordered and ordered lists
+* [x] Description lists
 
 ==== Blocks
 
@@ -736,11 +736,11 @@ Figure 1. The reviewer at work
 Breaks:: A thematic break is a single centered `#`, with a blank line above and
 below. A page break is a dim dashed line across the page.
 
-* [ ] Sidebars, quotes and admonitions
-* [ ] Code, literal and listing blocks, and callouts
-* [ ] Tables, with unnumbered titles for now
-* [ ] Verse
-* [ ] Examples, image placeholders and breaks
+* [x] Sidebars, quotes and admonitions
+* [x] Code, literal and listing blocks, and callouts
+* [x] Tables, with unnumbered titles for now
+* [x] Verse
+* [x] Examples, image placeholders and breaks
 
 ==== Links and footnotes
 
@@ -748,11 +748,11 @@ below. A page break is a dim dashed line across the page.
   clickable (OSC 8); otherwise the address follows in dim text. Terminals don't
   reliably say, so `--links=auto|clickable|inline`, where `auto` shows the
   address whenever it isn't sure. Check that clickable links make it through
-  `less`
-* [ ] Cross references show the section title or custom text, underlined, and
+  `less` (all built; this last check is still to do, by hand)
+* [x] Cross references show the section title or custom text, underlined, and
   aren't clickable
-* [ ] Footnotes are cyan `[1]` markers, with the notes at the end of the
-  document under a short rule; a reused footnote keeps its number
+* [x] Footnotes are cyan `[1]` markers, with the notes at the end of the
+  document under a short rule
 
 ==== Later (a 0.5.x release, or after)
 
@@ -767,6 +767,8 @@ below. A page break is a dim dashed line across the page.
   including working out how to test it
 * [ ] Syntax highlighting
 * [ ] Numbered table titles ("Table 1.")
+* [ ] Reused footnotes keep their number (once the parser supports
+  `footnote:id[]`)
 
 *Done when:* every element above renders as described and has tests, and the
 output can be paged, piped and produced from the library.
@@ -875,6 +877,8 @@ track.
 * [ ] A closing curly single quote after a period isn't converted
   (`+"`a '`b.`'`"+`)
 * [ ] A space at the end of a heading stays in the title
+* [ ] Bold inside italic with constrained marks (`+_*a*_+`) keeps the
+  asterisks; Asciidoctor nests the two
 * [ ] After a span, we curl an apostrophe (`+_Ada_'s+`) that Asciidoctor
   leaves straight
 * [ ] The dashes in `--Name`, `a-- b` and `a --b` become em dashes, and

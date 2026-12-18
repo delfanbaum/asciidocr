@@ -180,6 +180,18 @@ moment, we're targeting document creation.
   process can read, by an absolute path or with `../`
 * There is no command-line tool in the package
 
+== Limitations of the Terminal Backend
+
+* Table titles aren't numbered, and column widths, spans and cell alignment are
+  ignored
+* Source code isn't highlighted, and images are a placeholder with their alt
+  text and path
+* With `--with-line-numbers`, a comment line inside a paragraph shifts the
+  numbers of the lines after it in that paragraph. Lines from an included file
+  have that file's numbers
+* Only a few named character references (`&copy;`, `&mdash;`, etc.) are shown as
+  characters; numbered ones all work
+
 == Limitations of the DOCX Backend
 
 * A table's header row is not repeated when the table runs onto another page

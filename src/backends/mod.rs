@@ -4,6 +4,7 @@
 //! - HTMLBook (fairly good support; can be used as a relatively "unadorned" HTML generator)
 //! - Asciidoctor-style HTML (the markup and classes Asciidoctor produces, without its stylesheet)
 //! - Docx (a manuscript-styled document, still maturing; behind the `docx` feature)
+//! - Term (styled text to read in a terminal; behind the `term` feature)
 //!
 
 #[cfg(feature = "docx")]
