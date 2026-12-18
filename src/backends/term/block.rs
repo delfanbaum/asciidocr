@@ -18,6 +18,19 @@ pub(super) struct Renderer<'a> {
     pub(super) options: &'a TermOptions,
     /// The notes met so far, to be listed at the end
     pub(super) footnotes: Vec<Vec<Run>>,
+    /// How many unordered lists the current one is in
+    pub(super) bullet_depth: usize,
+}
+
+/// Puts `first` before the first line and `rest` before the others
+pub(super) fn indent(lines: &mut [Line], first: &[Run], rest: &[Run]) {
+    for (index, line) in lines.iter_mut().enumerate() {
+        line.prefix(if index == 0 { first } else { rest });
+    }
+}
+
+pub(super) fn spaces(count: usize) -> Vec<Run> {
+    vec![Run::new(" ".repeat(count), style::PLAIN)]
 }
 
 /// Adds a block's lines, after a blank line if there is something before them
@@ -36,6 +49,7 @@ impl<'a> Renderer<'a> {
         Renderer {
             options,
             footnotes: vec![],
+            bullet_depth: 0,
         }
     }
 
@@ -109,8 +123,12 @@ impl<'a> Renderer<'a> {
     pub(super) fn block(&mut self, block: &Block, width: usize, base: Style) -> Vec<Line> {
         match block {
             Block::Section(section) => self.section(section, block, width, base),
-            // (lists are still to come)
-            Block::List(_) | Block::DList(_) | Block::ListItem(_) | Block::DListItem(_) => vec![],
+            Block::List(list) => self.list(list, block, width, base),
+            Block::DList(list) => self.description_list(list, width, base),
+            // (items are rendered by their lists)
+            Block::ListItem(_) | Block::DListItem(_) => {
+                self.blocks(block.child_blocks(), width, base)
+            }
             Block::LeafBlock(leaf) => self.leaf(leaf, width, base),
             // (breaks, images and the blocks that hold others are still to come)
             Block::Break(_) | Block::BlockMacro(_) | Block::ParentBlock(_) => vec![],

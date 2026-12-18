@@ -19,6 +19,7 @@ pub(super) const CODE: Style = colored(AnsiColor::Red);
 pub(super) const HIGHLIGHT: Style = colored(AnsiColor::Yellow).invert();
 pub(super) const LINK: Style = colored(AnsiColor::Cyan).underline();
 pub(super) const FOOTNOTE: Style = colored(AnsiColor::Cyan);
+pub(super) const BULLET: Style = colored(AnsiColor::Yellow);
 
 /// One style on top of another: its colors replace those underneath, and its effects add to them
 pub(super) fn over(base: Style, top: Style) -> Style {
