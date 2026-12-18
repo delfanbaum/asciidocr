@@ -976,8 +976,6 @@ the ASG.
 Syntax highlighting:: For source blocks, either built in (e.g., with `syntect`)
 or as classes for highlight.js or Prism.
 
-A `CONTRIBUTING.md`:: How to build, test and send changes.
-
 Watch mode:: `asciidocr --watch`, for writing with a live preview.
 
 PDF output:: Without a Ruby toolchain. Two candidate routes: a Typst backend, or

@@ -232,6 +232,10 @@ A non-exhaustive list:
   template, like what you might send to a publisher or literary journal (✓ with `docx` feature)
 * PyO3 hooks/project for use inside Python contexts (✓, see "Usage (Python)")
 
+## Contributing
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Similar Projects
 
 Great minds think alike, and as such, a few other people are working on asciidoc

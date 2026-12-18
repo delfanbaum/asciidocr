@@ -3,6 +3,9 @@
 Guidance for AI coding agents working in `asciidocr`, a pure-Rust CLI and library that parses
 Asciidoc into an Abstract Syntax Graph (ASG) and renders it through backends.
 
+**Read [`CONTRIBUTING.md`](CONTRIBUTING.md) too.** How to build, test, lint and commit, and the
+code and testing rules, are there for every contributor; this file has what else an agent needs.
+
 ## Architecture
 
 The pipeline is `Scanner` → `Parser` → `Asg` → backend.
@@ -34,69 +37,9 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   caller passes `base_dir`. A change to the public Python API also goes in
   `asciidocr/_asciidocr.pyi` and `python/README.md`.
 
-## Build, lint, test
+## Test reference
 
-CI (`.github/workflows/`) runs these, so run them before you call a change done:
-
-```console
-cargo build --all-features
-cargo test --all-features
-```
-
-Also run:
-
-```console
-cargo fmt                      # default rustfmt settings; there is no rustfmt.toml
-cargo clippy --all-features --all-targets
-```
-
-Those build only the main crate. For the Python bindings (`.github/workflows/python.yaml`), in a
-virtual environment with `maturin` and `pytest`:
-
-```console
-cd python && maturin develop && pytest
-cargo clippy -p asciidocr-python
-cargo fmt --all
-```
-
-- Always pass `--all-features`. The `docx` and `json` code and tests only compile with their
-  features enabled, so a plain `cargo test` skips them.
-- The author uses `bacon` (`bacon.toml`). Its default job is `test-features`, and `c` runs
-  clippy with all features.
-- Clippy (with `--all-targets`, so tests are linted too) and `cargo fmt --check` are both clean. Keep them that way: don't add warnings, and
-  put any lint-only or format-only change in its own commit.
-
-## Code conventions
-
-- Rust 2024 edition. Follow standard Rust naming: `snake_case` for functions and modules,
-  `CamelCase` for types and enum variants.
-- ASG types use descriptive compound names, such as `LeafBlock`, `LeafBlockName`,
-  `LeafBlockForm`, `InlineSpan`, `InlineSpanVariant`, `InlineSpanForm` and `InlineLiteralName`.
-  A node's kind, form and variant go in companion enums, not strings. Follow this pattern for new
-  node types.
-- Constructors are `new(...)` plus named alternatives such as `new_default`,
-  `new_text_from_token` and `new_no_target_resolution`.
-- Errors: add a variant to the appropriate enum in `src/errors.rs` (`ScannerError`,
-  `ParserError`, `BlockError`, `AsgError`, `ConversionError`, ...). Use `#[error(...)]` messages,
-  and start them with `"Line {0}: ..."` when a line number is available. Wrap errors with
-  `#[from]`/`#[error(transparent)]`, and return `Result` rather than panicking in library code.
-  `anyhow` is used only at the binary/CLI level.
-- Logging: use the `log` macros (`warn!`, `info!`, `error!`). Use `warn!` for recoverable problems
-  in documents, such as missing attributes, unresolved xrefs and unreadable includes. Tests
-  assert on these messages (`tests/log_tests.rs`), so don't reword them casually.
-- The Python bindings follow the Rust crate by one point release: new functionality that isn't
-  the parser's is ported to Python in the following `x.x.1` release, when it makes sense in
-  Python.
-- Feature-gated code uses `#[cfg(feature = "docx")]` / `#[cfg(feature = "json")]` on the module,
-  the enum variant and the error variant alike.
-- Docs: every module gets a `//!` doc header, and public items get `///` docs. Write comments in
-  plain prose that explain *why*. Note known gaps in `LIMITATIONS.adoc` and, where relevant, in
-  the crate docs in `src/lib.rs`.
-
-## Testing conventions
-
-- **Unit tests** live inline at the bottom of the file, in `#[cfg(test)] mod tests { use super::*; ... }`.
-  Use small local helpers (for example `scan_and_assert_eq`, `newline_token_at`).
+- Unit tests use small local helpers (for example `scan_and_assert_eq`, `newline_token_at`).
 - **Integration tests** live in `tests/*_tests.rs`, named by area: `block_tests`, `list_tests`,
   `inline_tests`, `document_tests`, `htmlbook_tests`, `asciidoctor_html_tests`, `docx_tests`, `log_tests`,
   `offset_tests`, `html_compare_tests` (tests of the HTML comparison itself), `fuzz_tests` (every
@@ -169,20 +112,13 @@ cargo fmt --all
 - **Hangs**: a test that could loop forever should parse on its own thread and use
   `recv_timeout`, so that a regression fails the test instead of hanging the run (see
   `test_unclosed_include_is_text`).
-- Bug fixes start with a failing test and fixture that reproduce the bug.
-- Never edit an expected `.json`/`.html` fixture just to make a test pass. Fix the code, or
-  explain why the expected output was wrong.
 
-## Git and workflow
+## Workflow
 
-- Commit messages are short, imperative and sentence-case, with no prefix or scope. Examples:
-  "Handle parsing TokenType::Hyperlink", "Put json backend behind feature flag",
-  "Solve for charrefs appearing inside span elements".
-- Format-only and lint-only changes get their own commits ("Cargo fmt", "Clippy").
-- Version bumps are separate commits ("Bump version").
-- Feature and bug branches merge into `main` via PR.
 - Don't commit anything from `notes/` or `local-tests/` (both are gitignored, as are `*.docx`),
   or scratch files such as `scratch.html`.
+- A change to several things is committed as you go, in steps that each build and pass, when
+  you've been asked to commit.
 
 ## Current state (update as this changes)
 
