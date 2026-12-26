@@ -773,14 +773,18 @@ output can be paged, piped and produced from the library.
 
 == 0.5.1: Near-term fixes
 
-Theme: bugs that aren't about matching Asciidoctor's HTML, collected so they
-don't wait for 0.6.
+Theme: get the terminal output into Python, and fix the worst of the bugs that
+aren't about matching Asciidoctor's HTML, soon.
 
 * [ ] `Document.to_term()` in the Python bindings (type stubs, README and tests)
 * [ ] A blank line in a table cell starts a new paragraph. The parser drops it,
   so every backend joins the two
 * [ ] WASI builds: includes don't resolve, and `-o` can overwrite the input
   file, as `fs::canonicalize` is unsupported there
+* [ ] Drop the macOS job from the pull request checks
+
+== 0.5.2: More near-term fixes
+
 * [ ] `alt=` on an image is ignored by the `term` and Asciidoctor-style backends
 * [ ] `term`: wrapping takes quadratic time in the length of a run of text (a
   100,000-line listing takes seconds)
