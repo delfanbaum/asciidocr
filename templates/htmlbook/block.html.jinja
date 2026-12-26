@@ -12,6 +12,10 @@ loading code simple.
 {%- if block.name == "section"-%}
     {{ render_section(block, 1, false) }}
     
+{#- a discrete heading: HTMLBook allows no bare heading among blocks, so it has a `<div>` -#}
+{%- elif block.name == "heading" -%}
+    {{ render_discrete_heading(block) }}
+
 {#- lists -#}
 {%- elif block.name == "list" -%}
     {{ render_list(block)}}
@@ -151,6 +155,19 @@ loading code simple.
         {%- endif %}
     {%- endfor -%}
 </{{ tag }}>
+{%- endmacro -%}
+
+{#- Its heading is the one a section at its depth would have: in a book, where a chapter's is
+    `<h1>` too, `===` is the first below that -#}
+{%- macro render_discrete_heading(block) -%}
+    {%- set depth = block.level - 1 if document_type == "book" else block.level -%}
+    {%- set level = [[depth, 1] | max, 5] | min -%}
+    {#- (the class is the style, `discrete` or `float`) #}
+    {%- set classes = [block.metadata.attributes.positional_1] + (block.metadata.roles | list) -%}
+    {%- set id = section_id(block) -%}
+    <div class="{{ classes | join(" ") | escape_attr }}"
+    {%- if id %} id="{{ id | escape_attr }}"{%- endif -%}>
+    <h{{ level }}>{% for inline in block.title %}{{ render_inline(inline) }}{% endfor %}</h{{ level }}></div>
 {%- endmacro -%}
 
 {#- List titles are kept in the ASG, but intentionally not rendered by this backend (yet) -#}

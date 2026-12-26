@@ -105,6 +105,15 @@ ____
 
 ====== Deepest
 
+[discrete]
+== A discrete heading
+
+.A sidebar with one
+****
+[discrete]
+=== Inside
+****
+
 === Lists and tables
 
 .An unrendered list title

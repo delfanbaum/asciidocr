@@ -182,6 +182,7 @@ impl DocxWriter {
     ) -> Result<(), DocxRenderError> {
         match block {
             Block::Section(section) => self.add_section(docx, section)?,
+            Block::Heading(heading) => self.add_heading(docx, heading)?,
             Block::List(list) => self.in_list(docx, &list.title, |writer, docx| {
                 writer.add_list(docx, list)
             })?,

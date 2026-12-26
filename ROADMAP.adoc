@@ -852,6 +852,8 @@ Decisions (2026-12-26):
 * [x] IDs are unique: including a file twice repeats its sections' IDs
 * [x] List in `LIMITATIONS.adoc` what HTMLBook has that the parser doesn't: index
   terms, equations, video and audio, and a table of contents
+* [x] `[discrete]` and `[float]` headings are headings, not sections: they end
+  nothing, and work inside delimited blocks
 
 === Source blocks (S)
 
@@ -884,7 +886,6 @@ conformance becomes a number we track.
 * [ ] Description list markers after a space: Asciidoctor makes `Term :: def`
   (and `Term ;; def`) a description list, while we keep it as text (see
   `description_list_mark_not_if_space_before`)
-* [ ] Discrete headings (`[discrete]`)
 * [ ] The hardbreaks option (`[%hardbreaks]`, `:hardbreaks-option:`), for our
   poet friends who don't want to wrap everything in `[verse]`
 * [ ] `pass` blocks with roles

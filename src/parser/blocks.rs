@@ -13,7 +13,8 @@ use crate::{
     graph::{
         asg::Asg,
         blocks::{
-            Block, BlockMacro, Break, LeafBlock, LeafBlockName, ParentBlock, Section, TableCell,
+            Block, BlockMacro, Break, Heading, LeafBlock, LeafBlockName, ParentBlock, Section,
+            TableCell,
         },
         header::Header,
         location::Location,
@@ -144,6 +145,10 @@ impl Parser {
             );
         }
 
+        if self.discrete_pending() {
+            return self.open_discrete_heading(level, token, asg);
+        }
+
         // if the last section is at the same level, we need to push that up, otherwise the
         // accordion effect gets screwy with section levels
         if let Some(Block::Section(_)) = self.block_stack.last() {
@@ -166,6 +171,34 @@ impl Parser {
         // clear any dangling newlines, since we don't want these added to the title
         self.dangling_newline = None;
         // let us know that we want to add to the section title for a little bit
+        self.force_new_block = false;
+        Ok(())
+    }
+
+    /// Whether the attributes waiting for a block say a heading is a discrete one
+    pub(super) fn discrete_pending(&self) -> bool {
+        self.metadata.as_ref().is_some_and(|metadata| {
+            metadata
+                .attributes
+                .get("positional_1")
+                .is_some_and(|style| style == "discrete" || style == "float")
+        })
+    }
+
+    /// A discrete heading takes the rest of its line, as a section's does, and is then complete
+    /// (see `parse_new_line_char`)
+    fn open_discrete_heading(
+        &mut self,
+        level: usize,
+        token: Token,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
+        self.add_inlines_to_block_stack()?;
+        self.emit_completed_block(asg)?;
+        self.push_block_to_stack(Block::Heading(Heading::new(level, token.first_location())))?;
+        self.in_block_line = true;
+        self.section_title_open = true;
+        self.dangling_newline = None;
         self.force_new_block = false;
         Ok(())
     }

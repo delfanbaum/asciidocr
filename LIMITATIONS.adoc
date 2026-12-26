@@ -42,8 +42,8 @@ schema, with these departures:
   `<body>` and the first section
 * A book without a title, or with `:notitle:`, has no title page, so text before
   its first chapter sits directly in `<body>`
-* A `[discrete]` heading is a section like any other, so at a chapter's level it
-  ends the chapter
+* A `[discrete]` heading is in a `<div class="discrete">`, as the schema allows no
+  bare heading among blocks
 * A subtitle is split off at a colon; `:title-separator:` is ignored
 * Passthrough content is output as written, whether or not it's XHTML, except
   that named character references outside scripts, styles, CDATA and comments
@@ -131,7 +131,6 @@ stylesheet. Known gaps:
 * Icons
 * Syntax highlighting for source blocks
 * Automatic Tables of Contents
-* Discrete Headings
 
 == Language Features Not Currently Planned for Inclusion
 
