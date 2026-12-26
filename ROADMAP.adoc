@@ -1065,9 +1065,10 @@ Browser playground:: A page that converts AsciiDoc live in the browser. Other
 tools already do this well enough.
 
 A schema check for HTMLBook output:: A script or CI job that validates against
-`htmlbook.xsd`. `xmllint` is slow (nine minutes for about 200 documents, on
-2026-12-26), so we check by hand instead. Worth another look if the output drifts
-or there's a quicker validator.
+`htmlbook.xsd`; we check by hand instead. If the output drifts, it needn't be
+slow: `xmllint` takes about nine seconds for 200 documents given all at once
+(nine minutes one at a time, as it reloads the schema), with the schema's imports
+of `xml.xsd` pointed at a local copy.
 
 Thin spaces around em dashes:: `+ -- +` becomes a plain em dash, on purpose.
 Matching Asciidoctor exactly isn't the goal of this tool; only reconsider this
