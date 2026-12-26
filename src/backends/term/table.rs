@@ -36,11 +36,11 @@ impl Renderer<'_> {
         let header = block
             .metadata()
             .is_some_and(|metadata| metadata.options.iter().any(|option| option == "header"));
-        let cells: Vec<&[Inline]> = table
+        let cells: Vec<Vec<&[Inline]>> = table
             .blocks
             .iter()
             .filter_map(|cell| match cell {
-                Block::TableCell(cell) => Some(cell.inlines.as_slice()),
+                Block::TableCell(cell) => Some(cell.paragraphs()),
                 _ => None,
             })
             .collect();
@@ -55,7 +55,17 @@ impl Renderer<'_> {
                 };
                 cells
                     .iter()
-                    .map(|cell| trimmed(self.runs(cell, Context::new(style))))
+                    .map(|paragraphs| {
+                        let mut cell = Cell::new();
+                        for paragraph in paragraphs {
+                            if !cell.is_empty() {
+                                // a blank line between paragraphs
+                                cell.extend([Run::hard_break(), Run::hard_break()]);
+                            }
+                            cell.extend(trimmed(self.runs(paragraph, Context::new(style))));
+                        }
+                        cell
+                    })
                     .collect()
             })
             .collect();

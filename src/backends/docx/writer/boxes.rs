@@ -220,9 +220,20 @@ impl DocxWriter {
             };
             let mut cells: Vec<TableCell> = vec![];
             for block in row {
-                let mut para = Paragraph::new().style(&style.style_id());
-                para = self.add_inlines_to_para(para, &block.inlines());
-                cells.push(TableCell::new().add_paragraph(para));
+                // an empty cell still needs a paragraph
+                let mut paragraphs = match block {
+                    Block::TableCell(cell) => cell.paragraphs(),
+                    _ => vec![],
+                };
+                if paragraphs.is_empty() {
+                    paragraphs.push(&[]);
+                }
+                let mut cell = TableCell::new();
+                for inlines in paragraphs {
+                    let para = Paragraph::new().style(&style.style_id());
+                    cell = cell.add_paragraph(self.add_inlines_to_para(para, inlines));
+                }
+                cells.push(cell);
             }
             rows.push(TableRow::new(cells));
         }

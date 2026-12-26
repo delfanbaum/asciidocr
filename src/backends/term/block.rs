@@ -200,7 +200,8 @@ impl<'a> Renderer<'a> {
     }
 
     fn image(&mut self, image: &BlockMacro, block: &Block, width: usize) -> Vec<Line> {
-        let alt = attribute(block, "positional_1")
+        let alt = attribute(block, "alt")
+            .or_else(|| attribute(block, "positional_1"))
             .map_or_else(|| default_image_alt(&image.target), str::to_string);
         let line = block.locations().first().map_or(0, |start| start.line);
         let placeholder = format!("[image: {}] ({})", decode(&alt), image.target);

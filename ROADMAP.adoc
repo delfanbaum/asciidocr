@@ -773,23 +773,27 @@ output can be paged, piped and produced from the library.
 
 == 0.5.1: Near-term fixes
 
-Theme: bugs that aren't about matching Asciidoctor's HTML, collected so they
-don't wait for 0.6.
+Theme: get the terminal output into Python, and fix the worst of the bugs that
+aren't about matching Asciidoctor's HTML, soon.
 
-* [ ] `Document.to_term()` in the Python bindings (type stubs, README and tests)
-* [ ] A blank line in a table cell starts a new paragraph. The parser drops it,
+* [x] `Document.to_term()` in the Python bindings (type stubs, README and tests)
+* [x] A blank line in a table cell starts a new paragraph. The parser drops it,
   so every backend joins the two
-* [ ] WASI builds: includes don't resolve, and `-o` can overwrite the input
+* [x] WASI builds: includes don't resolve, and `-o` can overwrite the input
   file, as `fs::canonicalize` is unsupported there
-* [ ] `alt=` on an image is ignored by the `term` and Asciidoctor-style backends
-* [ ] `term`: wrapping takes quadratic time in the length of a run of text (a
+* [x] Drop the macOS job from the pull request checks
+* [x] `alt=` on an image is ignored by the `term` and Asciidoctor-style backends
+* [x] `term`: wrapping takes quadratic time in the length of a run of text (a
   100,000-line listing takes seconds)
-* [ ] `term`: a long source language name, or an emoji with a variation
+* [x] `term`: a long source language name, or an emoji with a variation
   selector, can run past the width and break a box
-* [ ] `term`: the `--with-line-numbers` gutter is too narrow when an included
+* [x] `term`: the `--with-line-numbers` gutter is too narrow when an included
   file is longer than the document
+* [x] `term`: a nested list after an attached block has no blank line before it
+
+== 0.5.2: More near-term fixes
+
 * [ ] `term`: a `[source]` block with no language gets no line numbers
-* [ ] `term`: a nested list after an attached block has no blank line before it
 
 == 0.6: Asciidoctor parity and HTMLBook
 

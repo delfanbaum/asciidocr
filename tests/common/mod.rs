@@ -148,6 +148,27 @@ fn outline(asg: &Value) -> String {
         }
         collected
     }
+    /// A block's text, with a blank line between a table cell's paragraphs
+    fn paragraphs(block: &Value) -> String {
+        let inlines = block["inlines"].as_array().map_or(&[][..], Vec::as_slice);
+        let mut ends: Vec<usize> = block["paragraph_starts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|start| start.as_u64().map(|start| start as usize))
+            .collect();
+        ends.push(inlines.len());
+        let mut start = 0;
+        let parts: Vec<String> = ends
+            .into_iter()
+            .map(|end| {
+                let part = text(&Value::from(inlines[start..end].to_vec()));
+                start = end;
+                part
+            })
+            .collect();
+        parts.join("\n\n")
+    }
     fn children(block: &Value, key: &str) -> Vec<String> {
         block[key]
             .as_array()
@@ -181,7 +202,7 @@ fn outline(asg: &Value) -> String {
                 title if title.is_empty() => name.to_string(),
                 title => format!("{} \"{}\"", name, title),
             },
-            _ => match text(&block["inlines"]) {
+            _ => match paragraphs(block) {
                 inline_text if inline_text.is_empty() => name.to_string(),
                 inline_text => format!("{} \"{}\"", name, inline_text),
             },

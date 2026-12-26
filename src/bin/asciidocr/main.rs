@@ -19,6 +19,7 @@ use asciidocr::{
         htmlbook::{render_htmlbook, render_htmlbook_embedded},
     },
     parser::Parser as AdocParser,
+    paths,
     scanner::Scanner,
 };
 
@@ -183,7 +184,7 @@ fn is_asciidoc_file(path: &Path) -> bool {
 
 /// Whether two paths name the same file; a path to nothing is no file's
 fn is_same_file(first: &Path, second: &Path) -> bool {
-    match (fs::canonicalize(first), fs::canonicalize(second)) {
+    match (paths::canonicalize(first), paths::canonicalize(second)) {
         (Ok(first), Ok(second)) => first == second,
         _ => false,
     }

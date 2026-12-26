@@ -326,6 +326,16 @@ HTMLBook's.
 </div>
 {%- endmacro -%}
 
+{#- A cell's paragraphs, with `between` put between them -#}
+{%- macro render_cell(cell, between) %}
+{%- set starts = [0] + (cell.paragraph_starts or []) %}
+{%- for start in starts %}
+{%- if not loop.first %}{{ between }}{% endif %}
+{#- (to the next paragraph's start, or to the end) #}
+{{- render_inlines(cell.inlines[start:loop.nextitem] if loop.nextitem else cell.inlines[start:]) | trim }}
+{%- endfor %}
+{%- endmacro -%}
+
 {#- The ASG keeps table cells in one flat list; the "cols" attribute says how many fit in a row.
     Column widths are not tracked, so columns are always shared out evenly. -#}
 {%- macro render_table(block) %}
@@ -344,7 +354,7 @@ HTMLBook's.
 <thead>
 <tr>
 {%- for cell in block.blocks[:columns] %}
-<th class="tableblock halign-left valign-top">{{ render_inlines(cell.inlines) | trim }}</th>
+<th class="tableblock halign-left valign-top">{{ render_cell(cell, "\n\n") }}</th>
 {%- endfor %}
 </tr>
 </thead>
@@ -356,7 +366,7 @@ HTMLBook's.
 {%- if loop.index0 % columns == 0 %}
 <tr>
 {%- endif %}
-<td class="tableblock halign-left valign-top"><p class="tableblock">{{ render_inlines(cell.inlines) | trim }}</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">{{ render_cell(cell, '</p>\n<p class="tableblock">') }}</p></td>
 {%- if loop.index0 % columns == columns - 1 or loop.last %}
 </tr>
 {%- endif %}

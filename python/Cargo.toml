@@ -17,7 +17,7 @@ test = false
 doctest = false
 
 [dependencies]
-asciidocr = { path = "..", default-features = false, features = ["docx"] }
+asciidocr = { path = "..", default-features = false, features = ["docx", "term"] }
 log = "0.4.22"
 # one build for every CPython from 3.10 on
 pyo3 = { version = "0.30.1", features = ["abi3-py310"] }

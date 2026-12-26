@@ -349,9 +349,12 @@ loading code simple.
 {%- macro process_table_cell(cell, tag) -%}
     <{{tag}}>
     {%- if cell.inlines -%}
+    {%- if cell.paragraph_starts %}<p>{% endif -%}
     {%- for inline in cell.inlines -%}
+    {%- if cell.paragraph_starts and loop.index0 in cell.paragraph_starts %}</p><p>{% endif -%}
     {{- render_inline(inline) -}}
     {%- endfor -%}
+    {%- if cell.paragraph_starts %}</p>{% endif -%}
     {%- endif -%}
     </{{tag}}>
 {%- endmacro -%}

@@ -292,3 +292,14 @@ fn images_can_be_skipped() {
     assert!(!document.contains("<w:drawing"), "{document}");
     assert!(document.contains("A caption"), "{document}");
 }
+
+#[test]
+fn test_table_cell_paragraphs() {
+    let runs = rendered_docx_runs("|===\n|one\n\ntwo\n|===\n");
+    let text: Vec<String> = runs
+        .iter()
+        .map(|runs| runs.iter().map(|run| run.text.as_str()).collect())
+        .filter(|text: &String| !text.is_empty())
+        .collect();
+    assert_eq!(text, ["one", "two"]);
+}

@@ -1,0 +1,3 @@
+image::a.png[alt=A cat]
+
+See image:b.png[alt=A dog] here.

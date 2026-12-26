@@ -1,4 +1,6 @@
 pub mod common;
+
+use asciidocr::{parser::Parser, scanner::Scanner};
 use std::fs;
 
 use common::{
@@ -755,7 +757,7 @@ fn test_paragraph_after_description_list() {
 )]
 #[case::after_blank_line(
     "|===\n|a\n\nmore\n|b\n|===\n",
-    "table(tableCell \"a\nmore\", tableCell \"b\")"
+    "table(tableCell \"a\n\nmore\", tableCell \"b\")"
 )]
 #[case::mid_line(
     "|===\n|a\nmore|b\n|===\n",
@@ -1434,4 +1436,12 @@ fn test_empty_table_with_cols(#[case] cols: &str) {
     common::render_htmlbook_embedded_from_str(&adoc);
     #[cfg(feature = "docx")]
     common::rendered_docx_part(&adoc, "word/document.xml");
+}
+
+#[test]
+fn test_table_cell_paragraphs_are_separate_words() {
+    let graph = Parser::default()
+        .parse(Scanner::new("|===\n|one\n\ntwo\n|===\n"))
+        .unwrap();
+    assert_eq!(graph.word_count(), 2);
 }

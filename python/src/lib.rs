@@ -15,6 +15,7 @@ use asciidocr::{
         asciidoctor::{render_asciidoctor_html, render_asciidoctor_html_embedded},
         docx::{DocxOptions, render_docx_to_bytes, render_docx_with},
         htmlbook::{render_htmlbook, render_htmlbook_embedded},
+        term::{LinkStyle, TermOptions, render_term},
     },
     errors::{ConversionError as RenderError, ParserError},
     graph::asg::{Asg, Doctype},
@@ -235,6 +236,37 @@ impl Document {
             .detach(|| render_docx_to_bytes(&self.graph, &options))
             .map_err(conversion_error)?;
         Ok(PyBytes::new(py, &file))
+    }
+
+    /// The document as styled text to read in a terminal, wrapped to `width` columns. `links`
+    /// is "auto", "clickable" or "inline".
+    #[pyo3(signature = (*, width = 80, color = true, links = "auto", line_numbers = false, code_numbers = true))]
+    fn to_term(
+        &self,
+        py: Python<'_>,
+        width: usize,
+        color: bool,
+        links: &str,
+        line_numbers: bool,
+        code_numbers: bool,
+    ) -> PyResult<String> {
+        let mut options = TermOptions::default();
+        options.links = match links {
+            "auto" => LinkStyle::Auto,
+            "clickable" => LinkStyle::Clickable,
+            "inline" => LinkStyle::Inline,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown links {links:?}; use \"auto\", \"clickable\" or \"inline\""
+                )));
+            }
+        };
+        options.width = width;
+        options.color = color;
+        options.line_numbers = line_numbers;
+        options.code_numbers = code_numbers;
+        py.detach(|| render_term(&self.graph, &options))
+            .map_err(conversion_error)
     }
 
     /// The document's Abstract Syntax Graph, as dicts and lists.

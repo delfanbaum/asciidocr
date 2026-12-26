@@ -1,4 +1,4 @@
-"""Parse AsciiDoc and convert it to HTML or DOCX.
+"""Parse AsciiDoc and convert it to HTML, DOCX or terminal text.
 
 >>> import asciidocr
 >>> asciidocr.to_html("Some *bold* text.", embedded=True).strip()
