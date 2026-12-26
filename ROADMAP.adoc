@@ -811,6 +811,12 @@ Decisions (2026-12-26):
   HTMLBook has nothing for. A cover before the first chapter isn't wrapped with
   other content that comes before it
 * An image keeps its `<figcaption>` without a title, empty: HTMLBook requires it
+* In a book, text before the first chapter (covers aside) goes in the title
+  page section
+* `==` in an article stays `sect1`; only a book has chapters
+* The output is validated against the HTMLBook schema once, by hand, before the
+  release. There is no check in the repository; if the output drifts, people can
+  raise issues
 
 === HTMLBook (M)
 
@@ -822,8 +828,7 @@ Decisions (2026-12-26):
 * [ ] Split a subtitle off the title (`Title: Subtitle`)
 * [ ] Render a `book` the HTMLBook way: `data-type="book"` on the body,
   `<div data-type="part">` and `data-type="chapter"` for `==` sections. Leave
-  appendix labels to the stylesheet. *Decide* whether `==` is a chapter in an
-  article too
+  appendix labels to the stylesheet
 * [ ] Special sections (`[dedication]`, `[preface]`, `[appendix]`, glossaries,
   bibliographies, indexes) get the matching `data-type`
 * [ ] `<html lang>` follows `:lang:`, as hyphenation depends on it; it is always
@@ -832,8 +837,8 @@ Decisions (2026-12-26):
   Asciidoctor-style backend, and an `alt=""` that was written is kept
 * [ ] Section headings by level (`<h1>` in `sect1`, `<h2>` in `sect2`, etc.),
   and sections one level apart even when a heading skips one
-* [ ] Content before the first section, which `<body>` can't hold directly.
-  *Decide* how to wrap it
+* [ ] In a book, content before the first chapter, which `<body>` can't hold
+  directly, goes in the title page section
 * [ ] A full document that is XHTML5: the `xmlns`, closed `<meta>` elements, and
   no named character references (`&mdash;`) other than XML's own, including the
   ones the author typed. Until then the output can't be validated as it is
@@ -1058,6 +1063,11 @@ Any of those could come back if the TCK requires them.
 
 Browser playground:: A page that converts AsciiDoc live in the browser. Other
 tools already do this well enough.
+
+A schema check for HTMLBook output:: A script or CI job that validates against
+`htmlbook.xsd`. `xmllint` is slow (nine minutes for about 200 documents, on
+2026-12-26), so we check by hand instead. Worth another look if the output drifts
+or there's a quicker validator.
 
 Thin spaces around em dashes:: `+ -- +` becomes a plain em dash, on purpose.
 Matching Asciidoctor exactly isn't the goal of this tool; only reconsider this
