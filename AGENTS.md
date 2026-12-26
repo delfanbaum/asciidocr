@@ -45,10 +45,12 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   `offset_tests`, `html_compare_tests` (tests of the HTML comparison itself), `fuzz_tests` (every
   fixture cut off and mutated, checked for panics and hangs; the full run is
   `cargo test --all-features --test fuzz_tests -- --ignored`, which CI runs for PRs into `main`, and
-  anything it finds becomes a test of its own in the area's test file), and `cli_tests` (which
+  anything it finds becomes a test of its own in the area's test file), `htmlbook_schema_tests` (ignored by default;
+  the books in `tests/data/htmlbook-schema/` against the HTMLBook schema, which a new HTMLBook
+  feature should be added to), and `cli_tests` (which
   runs the `asciidocr` binary itself). `docx_tests` is a directory, with a module for each area
   and its helpers in `tests/common/docx.rs`. Each one starts
-  with `pub mod common;` (except `cli_tests`) and uses the shared helpers in `tests/common/mod.rs`:
+  with `pub mod common;` (except `cli_tests` and `htmlbook_schema_tests`) and uses the shared helpers in `tests/common/mod.rs`:
   - `assert_parsed_doc_matches_expected_asg(adoc_fn, json_fn)`
   - `assert_parsed_doc_matches_expected_asg_from_str(adoc, json)`
   - `html::assert_html_eq(actual, expected)` compares two pieces of HTML (documents or fragments)
@@ -153,7 +155,8 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   | Block | HTMLBook | Asciidoctor-style |
   | --- | --- | --- |
   | listing, literal, verse | wrapped in `<div data-type="example">` with an `<h5>` | `<div class="title">` |
-  | example, sidebar | `<h5>` | `<div class="title">`; examples are numbered ("Example 1.") |
+  | example | `<h5>` | `<div class="title">`, numbered ("Example 1.") |
+  | sidebar | `<h1>` | `<div class="title">` |
   | admonition (both forms) | `<h1>` | `<div class="title">` in the content cell |
   | table | `<caption>` | `<caption class="title">`, numbered ("Table 1.") |
   | image | `<figcaption>` | `<div class="title">`, numbered ("Figure 1.") |

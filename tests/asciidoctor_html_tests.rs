@@ -161,3 +161,24 @@ fn test_footnote_in_the_document_title() {
     assert_eq!(html.matches("A note.").count(), 1, "{html}");
     assert!(!html.contains("_footnotedef_3"), "{html}");
 }
+
+/// Source blocks are marked as code, with their language if they say it
+#[rstest]
+#[case::no_language(
+    "[source]\n----\nx\n----\n",
+    "<pre class=\"highlight\"><code>x</code></pre>"
+)]
+#[case::linenums(
+    "[source%linenums]\n----\nx\n----\n",
+    "<pre class=\"highlight\"><code>x</code></pre>"
+)]
+#[case::language_without_the_style(
+    "[,sh]\n----\nx\n----\n",
+    "<pre class=\"highlight\"><code class=\"language-sh\" data-lang=\"sh\">x</code></pre>"
+)]
+#[case::plain_listing("----\nx\n----\n", "<pre>x</pre>")]
+#[case::literal("[,sh]\n....\nx\n....\n", "<pre>x</pre>")]
+fn test_source_blocks(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}

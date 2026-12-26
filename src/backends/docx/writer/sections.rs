@@ -5,7 +5,7 @@ use docx_rs::{AlignmentType, Docx, LineSpacing, Paragraph, Run};
 use crate::errors::DocxRenderError;
 use crate::graph::{
     asg::{Asg, Doctype},
-    blocks::{Block, Section},
+    blocks::{Block, Heading, Section},
     sections::SectionKind,
     substitutions::decode_references,
 };
@@ -39,12 +39,12 @@ impl Layout {
     }
 
     /// The level of a section's heading style, counting from 1
-    fn heading_level(&self, section: &Section) -> usize {
+    fn heading_level(&self, level: usize) -> usize {
         if self.parts {
-            section.level + 1
+            level + 1
         } else {
             // (a level 0 section outside a book is out of place, but needs a real heading)
-            section.level.max(1)
+            level.max(1)
         }
     }
 }
@@ -71,7 +71,7 @@ impl DocxWriter {
             if section.kind == SectionKind::Part {
                 self.add_small_paragraph(docx);
             }
-            let style = DocumentStyles::Heading(self.layout.heading_level(section));
+            let style = DocumentStyles::Heading(self.layout.heading_level(section.level));
             self.in_style(docx, style, |writer, docx| {
                 let mut para = Paragraph::new().keep_next(true);
                 // a part's title has its page to itself, or shares it with the part's
@@ -90,6 +90,21 @@ impl DocxWriter {
             })?;
         }
         self.write_blocks(docx, &section.blocks)
+    }
+
+    /// A discrete heading: a heading like a section's, with nothing under it
+    pub(super) fn add_heading(
+        &mut self,
+        docx: &mut Docx,
+        heading: &Heading,
+    ) -> Result<(), DocxRenderError> {
+        let title = heading.title();
+        let style = DocumentStyles::Heading(self.layout.heading_level(heading.level));
+        self.in_style(docx, style, |writer, docx| {
+            let para = writer.add_inlines_to_para(Paragraph::new().keep_next(true), &title);
+            writer.add_paragraph(docx, para);
+            Ok(())
+        })
     }
 
     /// Whether any of the document's blocks have written something, as a title, or a title

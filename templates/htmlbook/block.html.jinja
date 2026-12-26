@@ -10,8 +10,12 @@ loading code simple.
 {%- macro render_block(block) -%}
 
 {%- if block.name == "section"-%}
-    {{ render_section(block) }}
+    {{ render_section(block, 1, false) }}
     
+{#- a discrete heading: HTMLBook allows no bare heading among blocks, so it has a `<div>` -#}
+{%- elif block.name == "heading" -%}
+    {{ render_discrete_heading(block) }}
+
 {#- lists -#}
 {%- elif block.name == "list" -%}
     {{ render_list(block)}}
@@ -57,6 +61,19 @@ loading code simple.
 
 {# ======== shared macros ======== #}
 
+{#- A block at the top of the document, where a book's sections are its parts and chapters, and
+    a front cover is its cover figure -#}
+{%- macro render_top_block(block) -%}
+    {%- if block.name == "section" -%}
+        {{ render_section(block, 0 if document_type == "book" else 1, true) }}
+    {%- elif block.name == "image" and document_type == "book" and block.metadata
+            and "front-cover" in block.metadata.roles and not block.title -%}
+        {{ render_cover(block) }}
+    {%- else -%}
+        {{ render_block(block) }}
+    {%- endif -%}
+{%- endmacro -%}
+
 {#- ` id="..."` for a block that was given an id (e.g., with `[[id]]`) -#}
 {%- macro id_attr(block) -%}
     {%- if block.metadata and block.metadata.attributes and block.metadata.attributes.id %} id="{{ block.metadata.attributes.id | escape_attr }}"{%- endif -%}
@@ -80,7 +97,7 @@ loading code simple.
 {% macro render_title_for_block(block, level=none) %}
         {%- if level -%}
             {%- set title_heading_level = level -%}
-        {%- elif block.name in ["example", "sidebar"]-%}
+        {%- elif block.name == "example" -%}
             {%- set title_heading_level = 5 -%}
         {%- else -%}
             {%- set title_heading_level = 1 -%}
@@ -93,19 +110,64 @@ loading code simple.
 
 {# ======== block-specific macros ======== #}
 
-{%- macro render_section(block) -%}
+{#- A book component (a part, a chapter, a preface, ...) is marked as what it is; the sections
+    inside one are numbered by how deep they are, whatever their heading level. `depth` is that
+    number (0 where a book's parts and chapters are), and `component` is whether the section can
+    be a component: it's at the top of the document, or in a part -#}
+{%- macro render_section(block, depth, component) -%}
 {#- the section's id is the one it was given, or the one the parser generated -#}
 {%- set id = section_id(block) -%}
-<section data-type="sect{{block.level}}"
+{%- set style = block.metadata.attributes.positional_1 if block.metadata and block.metadata.attributes else none -%}
+{%- set tag = "section" -%}
+{%- set child_depth = 1 -%}
+{%- set child_component = false -%}
+{%- if component and style in ["acknowledgments", "afterword", "appendix", "bibliography",
+        "colophon", "conclusion", "copyright-page", "dedication", "foreword", "glossary",
+        "halftitlepage", "index", "introduction", "preface", "titlepage"] -%}
+    {%- set data_type = style -%}
+    {%- set level = 1 -%}
+{%- elif component and depth == 0 and style not in ["discrete", "float"] -%}
+    {%- set level = 1 -%}
+    {%- if block.level == 0 -%}
+        {%- set tag = "div" -%}
+        {%- set data_type = "part" -%}
+        {%- set child_depth = 0 -%}
+        {%- set child_component = true -%}
+    {%- else -%}
+        {%- set data_type = "chapter" -%}
+    {%- endif -%}
+{%- else -%}
+    {%- set level = [[depth, 1] | max, 5] | min -%}
+    {%- set data_type = "sect" ~ level -%}
+    {%- set child_depth = level + 1 -%}
+{%- endif -%}
+<{{ tag }} data-type="{{ data_type }}"
         {%- if block.metadata and block.metadata.roles %} class="{{ block.metadata.roles | join(" ") | escape_attr }}" {%- endif -%}
         {%- if id %} id="{{ id | escape_attr }}" {%- endif -%}>
     {% if block.title %}
-        {{ render_title_for_block(block) }}
+        {{ render_title_for_block(block, level) }}
     {% endif -%}
-    {% for block in block.blocks %}
-        {{ render_block(block) }}
+    {% for child in block.blocks %}
+        {%- if child.name == "section" %}
+        {{ render_section(child, child_depth, child_component) }}
+        {%- else %}
+        {{ render_block(child) }}
+        {%- endif %}
     {%- endfor -%}
-</section>
+</{{ tag }}>
+{%- endmacro -%}
+
+{#- Its heading is the one a section at its depth would have: in a book, where a chapter's is
+    `<h1>` too, `===` is the first below that -#}
+{%- macro render_discrete_heading(block) -%}
+    {%- set depth = block.level - 1 if document_type == "book" else block.level -%}
+    {%- set level = [[depth, 1] | max, 5] | min -%}
+    {#- (the class is the style, `discrete` or `float`) #}
+    {%- set classes = [block.metadata.attributes.positional_1] + (block.metadata.roles | list) -%}
+    {%- set id = section_id(block) -%}
+    <div class="{{ classes | join(" ") | escape_attr }}"
+    {%- if id %} id="{{ id | escape_attr }}"{%- endif -%}>
+    <h{{ level }}>{% for inline in block.title %}{{ render_inline(inline) }}{% endfor %}</h{{ level }}></div>
 {%- endmacro -%}
 
 {#- List titles are kept in the ASG, but intentionally not rendered by this backend (yet) -#}
@@ -149,6 +211,8 @@ loading code simple.
     <dl{{ class_attr(block) }}{{ id_attr(block) }}>
     {%- for item in block.items -%}
         {{ render_block(item) }}
+        {#- a list can't end on a term -#}
+        {%- if loop.last and not item.principal and not item.blocks -%}<dd></dd>{%- endif -%}
     {%- endfor -%}
     </dl>
 {%- endmacro -%}
@@ -177,6 +241,9 @@ loading code simple.
     {%- set data_type = none -%}
     {%- if block.name == "quote" -%}
         {%- set tag = "blockquote" -%}
+        {%- if attrs.positional_1 == "epigraph" -%}
+            {%- set data_type = "epigraph" -%}
+        {%- endif -%}
     {%- elif block.name == "sidebar" -%}
         {%- set tag = "aside" -%}
         {%- set data_type = "sidebar" -%}
@@ -231,13 +298,24 @@ loading code simple.
     {%- if block.title -%}
         {{ render_title_for_block(block) }}
     {%- endif -%}
-    <img src="{{ block.target | escape_attr }}"
-    {%- set alt = attrs.alt or attrs.positional_1 -%}
-    {%- if alt %} alt="{{ alt | escape_attr }}"{%- endif -%}/>
+    {{ render_img(block.target, attrs) }}
     {#- HTMLBook requires a caption, empty for an image without a title -#}
     <figcaption>{%- for inline in block.caption -%}
         {{- render_inline(inline) -}}
     {%- endfor -%}</figcaption>
+    </figure>
+{%- endmacro -%}
+
+{#- An `alt=""` that was written is kept; without one, the file's name stands in -#}
+{%- macro render_img(target, attrs) -%}
+    {%- set alt = attrs.alt if attrs.alt is defined else (attrs.positional_1 if attrs.positional_1 is defined else image_alt(target)) -%}
+    <img src="{{ target | escape_attr }}" alt="{{ alt | escape_attr }}"/>
+{%- endmacro -%}
+
+{#- A cover figure takes no caption -#}
+{%- macro render_cover(block) -%}
+    <figure data-type="cover"{{ class_attr(block) }}{{ id_attr(block) }}>
+    {{- render_img(block.target, block.metadata.attributes) -}}
     </figure>
 {%- endmacro -%}
 
@@ -349,12 +427,14 @@ loading code simple.
 {%- macro process_table_cell(cell, tag) -%}
     <{{tag}}>
     {%- if cell.inlines -%}
-    {%- if cell.paragraph_starts %}<p>{% endif -%}
+    {#- a header cell can't hold paragraphs -#}
+    {%- set split = cell.paragraph_starts and tag == "td" -%}
+    {%- if split %}<p>{% endif -%}
     {%- for inline in cell.inlines -%}
-    {%- if cell.paragraph_starts and loop.index0 in cell.paragraph_starts %}</p><p>{% endif -%}
+    {%- if cell.paragraph_starts and loop.index0 in cell.paragraph_starts %}{{ "</p><p>" if split else " " }}{% endif -%}
     {{- render_inline(inline) -}}
     {%- endfor -%}
-    {%- if cell.paragraph_starts %}</p>{% endif -%}
+    {%- if split %}</p>{% endif -%}
     {%- endif -%}
     </{{tag}}>
 {%- endmacro -%}

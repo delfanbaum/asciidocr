@@ -12,6 +12,8 @@ HTMLBook's.
     {{ render_paragraph(block) }}
 {%- elif block.name == "section" -%}
     {{ render_section(block) }}
+{%- elif block.name == "heading" -%}
+    {{ render_discrete_heading(block) }}
 {%- elif block.name == "list" -%}
     {{ render_list(block) }}
 {%- elif block.name in ["listing", "literal"] -%}
@@ -97,6 +99,13 @@ HTMLBook's.
 {%- endfor %}
 {%- endmacro -%}
 
+{%- macro render_discrete_heading(block) %}
+{%- set id = section_id(block) %}
+{#- (the class is the style, `discrete` or `float`) #}
+{%- set classes = [block.metadata.attributes.positional_1] + (block.metadata.roles | list) %}
+<h{{ block.level + 1 }}{% if id %} id="{{ id | escape_attr }}"{% endif %} class="{{ classes | join(" ") | escape_attr }}">{{ render_inlines(block.title) }}</h{{ block.level + 1 }}>
+{%- endmacro %}
+
 {#- Asciidoctor wraps the contents of top-level sections (only) in a "sectionbody". A level 0
     section has no wrapper at all: its contents follow its heading -#}
 {%- macro render_section(block) %}
@@ -174,11 +183,14 @@ HTMLBook's.
 
 {%- macro render_verbatim_block(block) %}
 {%- set language = block.metadata.attributes.language if block.name == "listing" and block.metadata and block.metadata.attributes else none %}
+{%- set source = language or (block.metadata and block.metadata.attributes and block.metadata.attributes.style == "source") %}
 <div{{ wrapper_attrs(block, 'listingblock' if block.name == 'listing' else 'literalblock') }}>
 {{- render_title(block) }}
 <div class="content">
 {%- if language %}
 <pre class="highlight"><code class="language-{{ language | escape_attr }}" data-lang="{{ language | escape_attr }}">{{ verbatim_text(block) }}</code></pre>
+{%- elif source %}
+<pre class="highlight"><code>{{ verbatim_text(block) }}</code></pre>
 {%- else %}
 <pre>{{ verbatim_text(block) }}</pre>
 {%- endif %}

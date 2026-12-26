@@ -1,11 +1,9 @@
 {%- from "inline.html" import render_inline -%}
-{%- from "block.html" import render_block -%}
+{%- from "block.html" import render_top_block -%}
 <!DOCTYPE html>
-<html lang="en">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="{{ language() | escape_attr }}">
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>
     {%- if graph.header -%}
     {%- set title -%}
@@ -15,13 +13,40 @@
     {%- endset -%}
     {{- title | strip_tags -}}
     {%- endif -%}
-    {%- if title_footnote_line -%}
-    {{- warn("Line " ~ title_footnote_line ~ ": HTMLBook output has no title heading, so the footnote in the document title is left out") -}}
-    {%- endif -%}
     </title>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    {%- if graph.header and graph.header.authors %}
+    <meta name="author" content="{{ graph.header.authors | map(attribute="fullname") | join(", ") | escape_attr }}"/>
+    {%- endif %}
 </head>
-<body>{% for block in graph.blocks %}
-    {{ render_block(block)}}
+<body data-type="{{ document_type }}">
+{#- in a book, what comes before the first chapter goes on the title page, covers aside, which
+    come before it #}
+{#- (without a heading there is nothing for a header to be about) #}
+{%- set titled = graph.header and graph.header.title and not (graph.attributes and "notitle" in graph.attributes) %}
+{%- set front = leading_blocks() if titled and document_type == "book" else 0 %}
+{%- for block in graph.blocks[:front] if is_cover(block) %}
+    {{ render_top_block(block) }}
+{%- endfor %}
+{%- if titled %}
+    {#- a book's title has a page of its own; an article's heads it #}
+    {%- set tag = "section" if document_type == "book" else "header" %}
+    <{{ tag }}{% if tag == "section" %} data-type="titlepage"{% endif %}>
+    {%- set title, subtitle = title_parts() %}
+    <h1>{% for inline in title %}{{ render_inline(inline) }}{% endfor %}</h1>
+    {%- if subtitle %}
+    <p data-type="subtitle">{% for inline in subtitle %}{{ render_inline(inline) }}{% endfor %}</p>
+    {%- endif %}
+    {%- for author in graph.header.authors or [] %}
+    <p data-type="author">{{ author.fullname | escape_text }}</p>
+    {%- endfor %}
+    {%- for block in graph.blocks[:front] if not is_cover(block) %}
+    {{ render_top_block(block) }}
+    {%- endfor %}
+    </{{ tag }}>
+{%- endif %}{% for block in graph.blocks[front:] %}
+    {{ render_top_block(block)}}
 {%- endfor -%}
 </body>
 </html>

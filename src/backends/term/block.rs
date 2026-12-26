@@ -141,6 +141,12 @@ impl<'a> Renderer<'a> {
     pub(super) fn block(&mut self, block: &Block, width: usize, base: Style) -> Vec<Line> {
         match block {
             Block::Section(section) => self.section(section, block, width, base),
+            Block::Heading(heading) => {
+                let marker = format!("{} ", "=".repeat(heading.level + 1));
+                let mut runs = vec![Run::new(marker, style::HEADING).at(heading.line())];
+                runs.extend(self.runs(&heading.title(), Context::new(style::HEADING)));
+                wrap(&runs, width)
+            }
             Block::List(list) => self.list(list, block, width, base),
             Block::DList(list) => self.description_list(list, width, base),
             // (items are rendered by their lists)

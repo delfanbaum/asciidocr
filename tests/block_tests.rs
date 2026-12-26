@@ -1445,3 +1445,19 @@ fn test_table_cell_paragraphs_are_separate_words() {
         .unwrap();
     assert_eq!(graph.word_count(), 2);
 }
+
+/// A discrete heading is a block of its own: it ends no section, and holds nothing
+#[rstest]
+#[case::in_a_section("== A\n\n[discrete]\n== D\n\nafter\n", "section(heading,paragraph)")]
+#[case::float("[float]\n== D\nafter\n", "heading paragraph")]
+#[case::in_a_sidebar("****\n[discrete]\n== D\ntext\n****\n", "sidebar(heading,paragraph)")]
+#[case::no_newline("a\n\n[discrete]\n== D", "paragraph heading")]
+fn test_discrete_headings(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(common::block_tree(adoc), expected);
+}
+
+#[test]
+fn test_section_heading_on_the_last_line() {
+    assert_eq!(common::block_tree("== A\n\n== B"), "section section");
+    assert!(common::parsed_text("== A").contains('A'));
+}

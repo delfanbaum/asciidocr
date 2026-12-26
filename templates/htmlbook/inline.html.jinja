@@ -44,9 +44,9 @@
     {%- endif -%}
     {%- if target %} {{target}}
     {%- endif -%}
-    {%- if inline.variant == "image" and inline.metadata and inline.metadata.attributes -%}
-        {%- set alt = inline.metadata.attributes.alt or inline.metadata.attributes.positional_1 -%}
-        {%- if alt %} alt="{{ alt | escape_attr }}"{%- endif -%}
+    {%- if inline.variant == "image" -%}
+        {%- set attrs = inline.metadata.attributes if inline.metadata and inline.metadata.attributes else {} -%}
+        {%- set alt = attrs.alt if attrs.alt is defined else (attrs.positional_1 if attrs.positional_1 is defined else image_alt(inline.target)) %} alt="{{ alt | escape_attr }}"
     {%- endif -%}{%-if self_close%} /{%-endif-%}>
 {%- endif -%}
     {%- if not self_close -%}

@@ -41,6 +41,10 @@ impl Parser {
         if matches!(key, "doctype" | "doctype!" | "!doctype") && self.in_header(asg) {
             asg.doctype = self.parse_doctype(if key == "doctype" { value } else { "" });
         }
+        // nor what language it's in
+        if key == "lang" && self.in_header(asg) {
+            asg.language = Some(value.to_string());
+        }
         match key {
             "leveloffset" => self.parse_level_offset(value),
             // unsetting it
