@@ -358,7 +358,7 @@ https://www.chicagomanualofstyle.org/turabian/Student-Tip-Sheets.html[tip sheets
 were the starting point, and William Shunn's
 https://www.shunn.net/format/[Proper Manuscript Format] is the common reference
 for literary submissions. We don't claim to follow either: Shunn's layout is to
-be offered later as an option (see "Beyond 0.6").
+be offered later as an option (see "Beyond 0.7").
 
 [cols="1,3"]
 |===
@@ -688,7 +688,7 @@ Block title
 Tables:: Dim box lines, a bold header row and the title above. Columns fit their
 content up to the page width; then the widest shrink and wrap. If a table still
 can't fit, each row becomes a list of `Header: value` lines, so nothing is cut
-off. Column widths, spans and cell alignment wait for the parser (see 0.6).
+off. Column widths, spans and cell alignment wait for the parser (see 0.7).
 +
 ....
 Planets
@@ -791,21 +791,31 @@ aren't about matching Asciidoctor's HTML, soon.
   file is longer than the document
 * [x] `term`: a nested list after an attached block has no blank line before it
 
-== 0.5.2: A proper HTMLBook
+== 0.6: A proper HTMLBook
 
-Theme: the header, books and special sections the HTMLBook way, so that a tool
-building books from our HTML doesn't have to patch it up, with a few fixes
-alongside.
+Theme: the `htmlbook` backend meets the HTMLBook specification, so that a tool
+building books from our HTML doesn't have to patch it up.
 
 Decisions (2026-12-26):
 
 * The `htmlbook` backend is strict HTMLBook. We aren't making an
   easier-to-style HTML backend of our own: DOCX covers writers, and the
   Asciidoctor-style backend covers anyone who wants a web page
+* An article keeps `data-type="article"` on `<body>`, though the schema only
+  has books: a departure on purpose
+* A book's title page is a `<section data-type="titlepage">`, and an article's a
+  `<header>`
+* In a book, a `[.front-cover]` image is a `<figure data-type="cover">`, keeping
+  its class. Other covers (`inside-front-cover`, `inside-back-cover`,
+  `back-cover`, and a front cover that isn't an image alone) are classes, which
+  HTMLBook has nothing for. A cover before the first chapter isn't wrapped with
+  other content that comes before it
 * An image keeps its `<figcaption>` without a title, empty: HTMLBook requires it
 
 === HTMLBook (M)
 
+* [ ] Audit the backend against the specification and its schema, and list what
+  is missing here
 * [ ] Render the header: the title, subtitle and authors on a title page, and
   the author in the `<head>`. Formatting in the title (`= A _Fancy_ Title`) is
   kept there, as `<title>` can't hold it
@@ -820,6 +830,12 @@ Decisions (2026-12-26):
   `en` now
 * [ ] An image without alt text gets its file name as `alt`, as in the
   Asciidoctor-style backend, and an `alt=""` that was written is kept
+* [ ] Section headings by level (`<h1>` in `sect1`, `<h2>` in `sect2`, etc.),
+  and sections one level apart even when a heading skips one
+* [ ] Content before the first section, which `<body>` can't hold directly.
+  *Decide* how to wrap it
+* [ ] A full document that is XHTML5: the `xmlns`, closed `<meta>` elements, and
+  no named character references (`&mdash;`) other than XML's own
 
 === Source blocks (S)
 
@@ -827,24 +843,15 @@ Decisions (2026-12-26):
   for `[,sh]`: the `term` backend gives neither line numbers, and the HTML
   backends don't mark them as code (`[,sh]` loses its language)
 
-*Done when:* the items above have tests, and a dry run of the Python release
-workflow has passed on the commit to be released, before the release is
-published.
+*Done when:* what the audit finds is done or listed as a departure in
+`LIMITATIONS.adoc`, and a dry run of the Python release workflow has passed on
+the commit to be released, before the release is published.
 
-== 0.6: Asciidoctor parity and HTMLBook
+== 0.7: Asciidoctor parity
 
 Theme: close the gaps between what a typical document uses and what we parse.
-The Asciidoctor-style backend's list of known gaps gets short, HTMLBook's
-structure is finished, and TCK conformance becomes a number we track.
-
-=== HTMLBook (M)
-
-* [ ] Section headings by level (`<h1>` in `sect1`, `<h2>` in `sect2`, etc.),
-  and sections one level apart even when a heading skips one
-* [ ] Content before the first section, which `<body>` can't hold directly.
-  *Decide* how to wrap it
-* [ ] A full document that is XHTML5: the `xmlns`, closed `<meta>` elements, and
-  no named character references (`&mdash;`) other than XML's own
+The Asciidoctor-style backend's list of known gaps gets short, and TCK
+conformance becomes a number we track.
 
 === Blocks (S–M each)
 
@@ -996,9 +1003,10 @@ investigate it, move it earlier or ask about it. Revisit only if a TCK test we
 want to pass needs them.
 
 *Done when:* the Asciidoctor-style backend's section of `LIMITATIONS.adoc` lists
-only admonition icons, and the TCK's status is researched and, if it's ready, its pass count is published.
+only admonition icons, and the TCK's status is researched and, if it's ready,
+its pass count is published.
 
-== Beyond 0.6
+== Beyond 0.7
 
 Ideas worth keeping, roughly in the order they follow from the releases above.
 None of them is a commitment.
@@ -1027,7 +1035,7 @@ a print-ready CSS theme for our HTML (our own stylesheet, or one built on
 HTML backends we already have.
 
 Full TCK conformance:: The bar for 1.0, along with a stable ASG/JSON output,
-depending on what the 0.6 research finds the TCK has standardized.
+depending on what the 0.7 research finds the TCK has standardized.
 
 A linter or language server:: Built on the ASG and the warnings we already log
 (unresolved xrefs, unreadable includes, dropped titles), which are most of a
