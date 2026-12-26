@@ -7,6 +7,7 @@ use minijinja::{AutoEscape, Environment, Value, context, value::Serde};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use std::collections::HashMap;
+use std::sync::Mutex;
 
 use crate::errors::ConversionError;
 use crate::graph::asg::{Asg, Doctype};
@@ -69,11 +70,13 @@ pub(super) fn location_key(line: usize, col: usize, files: &[String]) -> String 
 }
 
 /// Every section's ID (the one it was given, or the one the parser generated), by where the
-/// section starts
-fn section_ids_by_location(graph: &Asg) -> HashMap<String, String> {
-    fn collect(block: &Block, ids: &mut HashMap<String, String>) {
+/// section starts. A file that is included twice has two sections in one place, so each place
+/// has its IDs in document order
+fn section_ids_by_location(graph: &Asg) -> HashMap<String, Vec<String>> {
+    fn collect(block: &Block, ids: &mut HashMap<String, Vec<String>>) {
         if let (Some(id), Some(start)) = (block.section_id(), block.locations().first()) {
-            ids.insert(location_key(start.line, start.col, &start.file), id);
+            let key = location_key(start.line, start.col, &start.file);
+            ids.entry(key).or_default().push(id);
         }
         for child in block.child_blocks() {
             collect(child, ids);
@@ -141,8 +144,16 @@ pub(super) fn render(
     // a section's ID: the one it was given, or the one the parser generated (see
     // `crate::graph::ids`); none if `sectids` is unset
     let section_ids = section_ids_by_location(graph);
+    // templates ask once for each section, in document order
+    let asked: Mutex<HashMap<String, usize>> = Mutex::default();
     env.add_function("section_id", move |section: Value| -> Option<String> {
-        section_ids.get(&location_key_of(&section)?).cloned()
+        let key = location_key_of(&section)?;
+        let ids = section_ids.get(&key)?;
+        let mut asked = asked.lock().ok()?;
+        let count = asked.entry(key).or_default();
+        let id = ids[*count % ids.len()].clone();
+        *count += 1;
+        Some(id)
     });
     env.add_function("open_block_style", |block: Value| -> Option<String> {
         open_block_style(&block)
