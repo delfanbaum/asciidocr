@@ -19,19 +19,36 @@ impl Log for Logger {
     }
 
     fn log(&self, record: &Record) {
+        // a message can quote the document
+        let message = clean(&record.args().to_string());
         if record.level() == Level::Warn
             && let Ok(mut held) = HELD.lock()
             && let Some(warnings) = held.as_mut()
         {
-            warnings.push(record.args().to_string());
+            warnings.push(message);
             return;
         }
-        self.0.log(record)
+        self.0.log(
+            &Record::builder()
+                .metadata(record.metadata().clone())
+                .module_path(record.module_path())
+                .args(format_args!("{message}"))
+                .build(),
+        )
     }
 
     fn flush(&self) {
         self.0.flush()
     }
+}
+
+/// Drops the control characters from a message (but not its newlines), so that text quoted from a
+/// document can't send escape sequences to the terminal
+pub fn clean(message: &str) -> String {
+    message
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .collect()
 }
 
 /// Starts logging at this level

@@ -55,7 +55,10 @@ fn main() {
             .iter()
             .for_each(|warning| log::warn!("{warning}"));
         // (`#` adds the underlying error to the context, if there is any)
-        eprintln!("Error converting document: {:#}", e);
+        eprintln!(
+            "Error converting document: {}",
+            logger::clean(&format!("{:#}", e))
+        );
         std::process::exit(1)
     }
 }

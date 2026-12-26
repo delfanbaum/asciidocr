@@ -385,6 +385,22 @@ fn test_docx_missing_image_is_reported_once() {
     assert_eq!(stderr.matches("os error").count(), 1, "{stderr}");
 }
 
+/// A warning quotes the document, which can't be allowed to send escape sequences of its own to
+/// the terminal
+#[rstest]
+#[case::htmlbook(&[])]
+#[cfg_attr(feature = "term", case::term(&["-b", "term"]))]
+fn warnings_have_no_control_characters(#[case] options: &[&str]) {
+    let args = [&["-"], options].concat();
+    let output = run_asciidocr(&args, "See <<now\x1b]0;PWN\x07here>>.\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Unable to find xref"), "{stderr:?}");
+    assert!(
+        !stderr.chars().any(|c| c.is_control() && c != '\n'),
+        "{stderr:?}"
+    );
+}
+
 /// Colors follow standard error, where the log goes, even when something else asks for them
 #[test]
 fn a_redirected_log_is_not_colored() {
