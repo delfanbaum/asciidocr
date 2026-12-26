@@ -142,6 +142,24 @@ impl ElementMetadata {
         new_block_metadata
     }
 
+    /// What a listing block's attributes mean: a language alone (`[,sh]`) makes it a source
+    /// block, as `[source,sh]` does, and a source block without one keeps its style, which is
+    /// all that says it is code
+    pub(crate) fn apply_listing_style(&mut self) {
+        if self.declared_type.is_none()
+            && !self.attributes.contains_key("positional_1")
+            && let Some(language) = self.attributes.remove("positional_2")
+        {
+            self.attributes
+                .insert("language".to_string(), language.trim().to_string());
+        } else if self.declared_type == Some(AttributeType::Source)
+            && !self.attributes.contains_key("language")
+        {
+            self.attributes
+                .insert("style".to_string(), "source".to_string());
+        }
+    }
+
     pub(crate) fn add_metadata_from_token(&mut self, token: Token) {
         if matches!(token.token_type(), TokenType::BlockAnchor) {
             self.add_anchor(&token.lexeme[2..token.lexeme.len() - 2]); // skip the "[[" and "]]"

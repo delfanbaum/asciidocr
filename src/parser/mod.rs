@@ -237,7 +237,12 @@ impl Parser {
             self.check_and_move_header(&mut asg)?;
         }
         // add any dangling inlines
+        if self.section_title_open {
+            // a heading on the last line, with no newline to end its title
+            self.in_block_line = false;
+        }
         self.add_inlines_to_block_stack()?;
+        self.complete_heading(&mut asg)?;
         self.add_empty_admonition(&mut asg)?;
         // a delimited block that was never closed runs to the end of the document
         self.close_unclosed_blocks(&mut asg)?;
@@ -587,6 +592,7 @@ impl Parser {
             self.add_inlines_to_block_stack()?;
             self.section_title_open = false;
             self.force_new_block = true;
+            self.complete_heading(asg)?;
         }
 
         if self.last_token_type == TokenType::NewLineChar
@@ -632,6 +638,16 @@ impl Parser {
             self.dangling_newline = None;
         } else {
             self.dangling_newline = Some(token);
+        }
+        Ok(())
+    }
+
+    /// A discrete heading is its line and nothing else
+    fn complete_heading(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
+        if matches!(self.block_stack.last(), Some(Block::Heading(_)))
+            && let Some(heading) = self.block_stack.pop()
+        {
+            self.complete_block(heading, asg)?;
         }
         Ok(())
     }
@@ -682,6 +698,9 @@ impl Parser {
         let as_text = if is_label {
             // a list item's text is a paragraph too
             self.in_paragraph()
+        } else if is_heading && self.discrete_pending() && !self.in_open_table() {
+            // no section, so it goes where any block can
+            false
         } else if is_heading && !self.open_delimited_block_lines.is_empty() {
             true
         } else {

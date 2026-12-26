@@ -44,6 +44,9 @@ pub struct Asg {
     /// ASG schema has no field for it.)
     #[serde(skip)]
     pub doctype: Doctype,
+    /// The `lang` attribute, which a document without a header has no `attributes` to say
+    #[serde(skip)]
+    pub(crate) language: Option<String>,
     /// The document header, if it has a title
     #[serde(skip_serializing_if = "Option::is_none")]
     pub header: Option<Header>,
@@ -86,6 +89,7 @@ impl Asg {
             node_type: NodeTypes::Block,
             attributes: None,
             doctype: Doctype::default(),
+            language: None,
             header: None,
             document_id: "".to_string(),
             document_id_hash: HashMap::new(),

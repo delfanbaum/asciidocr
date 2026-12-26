@@ -27,6 +27,8 @@ use crate::scanner::{Token, TokenType};
 pub enum Block {
     /// A section: a heading and what is under it
     Section(Section),
+    /// A `[discrete]` (or `[float]`) heading, which is no section: nothing is under it
+    Heading(Heading),
     /// An ordered or unordered list
     List(List),
     /// An item of a [`Block::List`]
@@ -52,6 +54,7 @@ impl Display for Block {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Block::Section(_) => write!(f, "Section"),
+            Block::Heading(_) => write!(f, "Heading"),
             Block::List(_) => write!(f, "List"),
             Block::ListItem(_) => write!(f, "ListItem"),
             Block::DList(_) => write!(f, "DList"),
@@ -121,6 +124,7 @@ impl Block {
         matches!(
             self,
             Block::Section(_)
+                | Block::Heading(_)
                 | Block::LeafBlock(_)
                 | Block::ListItem(_)
                 | Block::DListItem(_)
@@ -131,6 +135,7 @@ impl Block {
     pub(crate) fn push_inline(&mut self, inline: Inline) -> Result<(), BlockError> {
         match self {
             Block::Section(section) => section.inlines.push(inline),
+            Block::Heading(heading) => heading.inlines.push(inline),
             Block::LeafBlock(block) => block.inlines.push(inline),
             Block::ListItem(list_item) => list_item.add_inline(inline),
             Block::DListItem(list_item) => list_item.add_inline(inline),
@@ -281,6 +286,7 @@ impl Block {
     pub fn metadata(&self) -> Option<&ElementMetadata> {
         match self {
             Block::Section(block) => block.metadata.as_ref(),
+            Block::Heading(block) => block.metadata.as_ref(),
             Block::List(block) => block.metadata.as_ref(),
             Block::ListItem(block) => block.metadata.as_ref(),
             Block::DList(block) => block.metadata.as_ref(),
@@ -299,6 +305,7 @@ impl Block {
     pub fn title(&self) -> Option<Vec<Inline>> {
         match self {
             Block::Section(block) => Some(block.inlines.clone()),
+            Block::Heading(block) => Some(block.inlines.clone()),
             Block::ParentBlock(block) => Some(block.title.clone()),
             Block::BlockMacro(block) => Some(block.caption.clone()),
             Block::List(block) => Some(block.title.clone()),
@@ -319,6 +326,7 @@ impl Block {
                     inlines.extend(child.inlines())
                 }
             }
+            Block::Heading(block) => inlines.extend(block.inlines.clone()),
             Block::ParentBlock(block) => {
                 inlines.extend(block.title.clone());
                 for child in block.blocks.iter() {
@@ -369,6 +377,7 @@ impl Block {
                     inlines.extend(child.inlines_mut())
                 }
             }
+            Block::Heading(block) => inlines.extend(block.inlines.iter_mut()),
             Block::ParentBlock(block) => {
                 inlines.extend(block.title.iter_mut());
                 for child in block.blocks.iter_mut() {
@@ -453,10 +462,11 @@ impl Block {
         }
     }
 
-    /// A section's ID: the one it was given, or the one generated for it
+    /// A section's (or discrete heading's) ID: the one it was given, or the one generated for it
     pub fn section_id(&self) -> Option<String> {
         match self {
             Block::Section(section) => self.id().or_else(|| section.generated_id.clone()),
+            Block::Heading(heading) => self.id().or_else(|| heading.generated_id.clone()),
             _ => None,
         }
     }
@@ -473,17 +483,22 @@ impl Block {
     ) {
         if let Some(id) = self.id() {
             taken.insert(id);
-        } else if let Block::Section(section) = self
-            && settings.enabled
-        {
-            let id = unique_id(
-                generate_id(&title_for_id(&section.inlines), settings),
-                settings,
-                taken,
-            );
-            taken.insert(id.clone());
-            titles.insert(id.clone(), section.inlines.clone());
-            section.generated_id = Some(id);
+        } else if settings.enabled {
+            let heading = match self {
+                Block::Section(section) => Some((&section.inlines, &mut section.generated_id)),
+                Block::Heading(heading) => Some((&heading.inlines, &mut heading.generated_id)),
+                _ => None,
+            };
+            if let Some((inlines, generated_id)) = heading {
+                let id = unique_id(
+                    generate_id(&title_for_id(inlines), settings),
+                    settings,
+                    taken,
+                );
+                taken.insert(id.clone());
+                titles.insert(id.clone(), inlines.clone());
+                *generated_id = Some(id);
+            }
         }
         let children: &mut Vec<Block> = match self {
             Block::Section(block) => &mut block.blocks,
@@ -555,6 +570,10 @@ impl Block {
     /// The ID the block was given (`[[id]]` or `id=`), if any; see also [`Block::section_id`]
     pub fn id(&self) -> Option<String> {
         match self {
+            Block::Heading(block) => block
+                .metadata
+                .as_ref()
+                .and_then(|metadata| metadata.attributes.get("id").cloned()),
             Block::Section(block) => {
                 if let Some(metadata) = &block.metadata {
                     metadata.attributes.get("id").cloned()
@@ -626,6 +645,7 @@ impl Block {
     pub fn locations(&self) -> Vec<Location> {
         match self {
             Block::Section(block) => block.location.clone(),
+            Block::Heading(block) => block.location.clone(),
             Block::List(block) => block.location.clone(),
             Block::ListItem(block) => block.location.clone(),
             Block::DList(block) => block.location.clone(),
@@ -659,6 +679,12 @@ impl Block {
                 if let Some(last_block) = block.blocks.last() {
                     block.location =
                         Location::reconcile(block.location.clone(), last_block.locations())
+                }
+            }
+            Block::Heading(block) => {
+                if let Some(last_inline) = block.inlines.last() {
+                    block.location =
+                        Location::reconcile(block.location.clone(), last_inline.locations())
                 }
             }
             Block::LeafBlock(block) => {
@@ -741,6 +767,7 @@ impl Block {
         }
         match self {
             Block::Section(block) => block.metadata = Some(metadata),
+            Block::Heading(block) => block.metadata = Some(metadata),
             Block::List(block) => block.metadata = Some(metadata),
             Block::ListItem(block) => block.metadata = Some(metadata),
             Block::DList(block) => block.metadata = Some(metadata),
@@ -767,6 +794,11 @@ impl Block {
 
                 for block in block.blocks.iter() {
                     block_text.push_str(&block.block_text())
+                }
+            }
+            Block::Heading(block) => {
+                for inline in block.title() {
+                    block_text.push_str(&inline.extract_values_to_string())
                 }
             }
             Block::List(list) => {
@@ -896,6 +928,57 @@ impl Section {
     }
 
     /// The line of the heading
+    pub(crate) fn line(&self) -> usize {
+        self.location.first().map_or(0, |location| location.line)
+    }
+
+    /// The heading's text
+    pub fn title(&self) -> Vec<Inline> {
+        self.inlines.clone()
+    }
+}
+
+/// A `[discrete]` (or `[float]`) heading: it looks like a section's, but it is a block of its
+/// own, which ends nothing and holds nothing
+#[derive(Serialize, Clone, Debug)]
+#[non_exhaustive]
+pub struct Heading {
+    name: String,
+    #[serde(rename = "type")]
+    node_type: NodeTypes,
+    #[serde(rename = "title")]
+    inlines: Vec<Inline>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    metadata: Option<ElementMetadata>,
+    /// The heading level: 1 for `==`, up to 5 for `======`
+    pub level: usize,
+    location: Vec<Location>,
+    /// as a section's (see [`Section`])
+    #[serde(skip)]
+    pub(crate) generated_id: Option<String>,
+}
+
+impl PartialEq for Heading {
+    fn eq(&self, other: &Self) -> bool {
+        self.level == other.level && self.location == other.location
+    }
+}
+
+impl Heading {
+    pub(crate) fn new(level: usize, first_location: Location) -> Self {
+        Heading {
+            name: "heading".to_string(),
+            node_type: NodeTypes::Block,
+            inlines: vec![], // added later
+            metadata: None,
+            level,
+            location: vec![first_location],
+            generated_id: None,
+        }
+    }
+
+    /// The line the heading is on
+    #[cfg(feature = "term")]
     pub(crate) fn line(&self) -> usize {
         self.location.first().map_or(0, |location| location.line)
     }

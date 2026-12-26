@@ -297,7 +297,7 @@ Text parsed from a string reads no files unless you pass `base_dir`. See
 
 Things that _should_ work, but are currently acting up:
 
-* `+++inline passthroughs+++` (the `pass:[]` form works); deferred to 0.6
+* `+++inline passthroughs+++` (the `pass:[]` form works); deferred to 0.7
 
 See `LIMITATIONS.adoc` for more.
 

@@ -47,9 +47,10 @@ impl Renderer<'_> {
         };
         let mut lines = self.title(&leaf.title, width);
         lines.push(Line::new(vec![Run::new(top, style::DIM)]));
-        // only source blocks, which say their language, are numbered
-        let digits = (language.is_some() && self.options.code_numbers)
-            .then(|| source.len().to_string().len());
+        // only source blocks are numbered
+        let is_source = language.is_some() || attribute(block, "style") == Some("source");
+        let digits =
+            (is_source && self.options.code_numbers).then(|| source.len().to_string().len());
         for (index, text) in source.iter().enumerate() {
             let (first, rest) = match digits {
                 Some(digits) => (

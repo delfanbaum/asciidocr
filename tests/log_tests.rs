@@ -327,26 +327,6 @@ fn test_recursive_include_warns() {
     );
 }
 
-/// HTMLBook output has no title heading, so a footnote in the title has nowhere to go
-#[rstest]
-#[case::plain("= T footnote:[A note.]\n\nbody\n")]
-#[case::in_a_link("= T http://x.com[a footnote:[A note.]]\n\nbody\n")]
-#[case::in_bold("= T *a footnote:[A note.]*\n\nbody\n")]
-fn test_htmlbook_title_footnote_warns(#[case] adoc: &str) {
-    let mut logger = logger();
-    common::render_htmlbook_from_str(adoc);
-    let mut warnings = vec![];
-    while let Some(record) = logger.pop() {
-        warnings.push(record.args().to_owned());
-    }
-    assert!(
-        warnings
-            .iter()
-            .any(|w| w.contains("Line 1") && w.contains("footnote in the document title")),
-        "{warnings:?}"
-    );
-}
-
 /// Only articles and books are supported; other document types are reported
 #[rstest]
 #[case::manpage(

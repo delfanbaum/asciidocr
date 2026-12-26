@@ -777,6 +777,14 @@ impl InlineLiteral {
         }
     }
 
+    /// This literal with other text
+    pub(crate) fn with_value(&self, value: String) -> Self {
+        InlineLiteral {
+            value,
+            ..self.clone()
+        }
+    }
+
     pub(crate) fn new_text_from_token(token: &Token) -> Self {
         InlineLiteral::new(InlineLiteralName::Text, token.text(), token.locations())
     }
@@ -992,16 +1000,6 @@ pub(crate) fn without_footnotes(inlines: &[Inline]) -> Vec<Inline> {
 
 fn is_footnote(inline: &Inline) -> bool {
     matches!(inline, Inline::InlineSpan(span) if span.variant == InlineSpanVariant::Footnote)
-}
-
-/// The first footnote among the inlines, however deeply it's nested
-pub(crate) fn first_footnote(inlines: &[Inline]) -> Option<&Inline> {
-    inlines.iter().find_map(|inline| match inline {
-        _ if is_footnote(inline) => Some(inline),
-        Inline::InlineSpan(span) => first_footnote(&span.inlines),
-        Inline::InlineRef(iref) => first_footnote(&iref.inlines),
-        _ => None,
-    })
 }
 
 #[cfg(test)]

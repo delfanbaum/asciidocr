@@ -359,7 +359,7 @@ fn sections(adoc: &str) -> String {
 )]
 #[case::other_styles(
     ":doctype: book\n\n[abstract]\n== A\n\n[mystery]\n== B\n\n[discrete]\n== C\n",
-    "Chapter1 _a, Chapter1 _b, Section1 _c"
+    "Chapter1 _a, Chapter1 _b"
 )]
 #[case::style_with_shorthand_or_more(
     ":doctype: book\n\n[preface%opt]\n== A\n\n[preface,foo=bar]\n== B\n",

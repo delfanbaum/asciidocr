@@ -18,6 +18,7 @@ use super::{
 pub(crate) fn count_block(block: &Block) -> usize {
     let own: usize = match block {
         Block::Section(section) => count_run(&section.title()),
+        Block::Heading(heading) => count_run(&heading.title()),
         Block::List(list) => count_run(&list.title),
         Block::DList(list) => count_run(&list.title),
         Block::ListItem(item) => count_run(&item.principal),

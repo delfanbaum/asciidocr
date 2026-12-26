@@ -5,7 +5,7 @@ members = ["python"]
 
 # shared by the crate and the Python package
 [workspace.package]
-version = "0.5.1"
+version = "0.6.0"
 
 [package]
 name = "asciidocr"
@@ -26,8 +26,9 @@ anstyle = {version="1.0.10", optional=true}
 anyhow = {version="1.0.89", optional=true}
 clap = {version = "4.5.20", features=["derive"], optional=true}
 # simple_logger uses it too; named here to color the log by what standard error is
-colored = {version="2", optional=true}
+colored = {version="3", optional=true}
 docx-rs = {version="=0.4.22", optional=true}
+html-escape = "0.3.1"
 # reads images for the docx backend (docx-rs uses it too, but panics on what it can't read)
 image = {version="0.25.6", default-features = false, features=["bmp", "gif", "jpeg", "png", "tiff"], optional=true}
 jiff = "1.0.3"
@@ -38,7 +39,7 @@ regex = "1.11.1"
 serde = {version = "1.0.210", features=["derive"]}
 serde_json = {version="1.0.128", optional=true}
 shell-words = {version="1.1.0", optional=true}
-simple_logger = {version = "5.0.0", default-features = false, features=["colors", "stderr"], optional=true}
+simple_logger = {version = "5.2.0", default-features = false, features=["colors", "stderr"], optional=true}
 terminal_size = {version="0.4.0", optional=true}
 thiserror = "2.0.12"
 unicode-width = {version="0.2.0", optional=true}

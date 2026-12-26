@@ -1,0 +1,190 @@
+= The Book: A _Subtitle_
+Ada Lovelace <ada@example.com>; Bo Peep
+:doctype: book
+:lang: en-GB
+
+[.front-cover]
+image::cover.png[The cover]
+
+Text before the first chapter.
+
+[dedication]
+== For You
+
+Thanks.
+
+[preface]
+== Preface
+
+[epigraph]
+[quote, Someone, Somewhere]
+____
+Said.
+____
+
+= Part One
+
+The part's introduction.
+
+== Chapter _One_
+
+A paragraph with *bold*, _italic_, `code`, #marked#, ^super^, ~sub~, a
+https://example.com[link], a footnote:[A note.], "`curly quotes`", a -- dash,
+&mdash;&nbsp;&hellip; named references, an image:dot.png[] and +
+a line break. See <<blocks>>.
+
+NOTE: A short note.
+
+.A titled warning
+[WARNING]
+====
+A long warning.
+====
+
+TIP: A tip.
+
+CAUTION: Care.
+
+IMPORTANT: This.
+
+[[blocks]]
+=== Blocks
+
+.A listing
+[source,sh]
+----
+ls <1>
+----
+<1> Lists files.
+
+[source]
+----
+x
+----
+
+....
+literal
+....
+
+.A poem
+[verse, Ada, Poems]
+____
+A line
+and another
+____
+
+.An example
+====
+Inside.
+====
+
+.A sidebar
+****
+Inside.
+****
+
+--
+An open block.
+--
+
+.A quotation
+[quote, Ada, Book]
+____
+Quoted.
+____
+
+'''
+
+<<<
+
+=== A level of its own
+
+===== A skipped level
+
+===== Deeper
+
+====== Deepest
+
+[discrete]
+== A discrete heading
+
+.A sidebar with one
+****
+[discrete]
+=== Inside
+****
+
+=== Lists and tables
+
+.An unrendered list title
+* one
+* two
++
+with a paragraph
+** nested
+
+[loweralpha]
+. first
+. second
+
+term:: description
+nested::: description
+
+alone::
+last::
+
+.A table
+[%header]
+|===
+|A header
+
+of two paragraphs |B
+
+|a
+
+with two |b
+
+|c
+|===
+
+.A figure
+image::figure.png[Figure]
+
+image::untitled.png[]
+
+== Chapter Two
+
+Text.
+
+[.back-cover]
+image::back.png[]
+
+[appendix]
+== An Appendix
+
+=== A section of it
+
+Text.
+
+[glossary]
+== Glossary
+
+term:: definition
+
+[bibliography]
+== Bibliography
+
+* [[[ref]]] A reference.
+
+[index]
+== Index
+
+[acknowledgments]
+== Acknowledgments
+
+Thanks.
+
+[colophon]
+= Colophon
+
+The end.

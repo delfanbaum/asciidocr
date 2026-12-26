@@ -43,3 +43,22 @@ jobs:
     - uses: actions/checkout@v4
     - name: Run the full fuzz run
       run: cargo test --all-features --test fuzz_tests -- --ignored
+
+  # HTMLBook output against the HTMLBook schema, as it is now rather than at a fixed commit, so that
+  # a change to the schema is heard of (see tests/htmlbook_schema_tests.rs)
+  htmlbook-schema:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/checkout@v4
+      with:
+        repository: oreillymedia/HTMLBook
+        path: HTMLBook
+    - name: Install xmllint
+      run: sudo apt-get update && sudo apt-get install --yes libxml2-utils
+    - name: Validate
+      run: cargo test --all-features --test htmlbook_schema_tests -- --ignored
+      env:
+        HTMLBOOK_SCHEMA: ${{ github.workspace }}/HTMLBook/schema
