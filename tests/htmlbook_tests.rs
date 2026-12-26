@@ -545,3 +545,51 @@ fn test_table_cell_paragraphs() {
         "<td><p>one</p><p>two</p></td><td>three</td>",
     );
 }
+
+#[rstest]
+#[case::title_only("= T\n\nbody\n", "<header><h1>T</h1></header>")]
+#[case::authors(
+    "= T\nAda Lovelace; Bo Peep\n",
+    "<header><h1>T</h1><p data-type=\"author\">Ada Lovelace</p><p data-type=\"author\">Bo Peep</p></header>"
+)]
+#[case::subtitle(
+    "= A: B: _C_ D\n",
+    "<header><h1>A: B</h1><p data-type=\"subtitle\"><em>C</em> D</p></header>"
+)]
+#[case::formatted(
+    "= A _Fancy_ Title\n",
+    "<header><h1>A <em>Fancy</em> Title</h1></header>"
+)]
+#[case::colon_without_space("= a:b\n", "<header><h1>a:b</h1></header>")]
+#[case::footnote(
+    "= T footnote:[n]\n",
+    "<header><h1>T <span data-type=\"footnote\">n</span></h1></header>"
+)]
+fn test_article_header(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_htmlbook_from_str(adoc);
+    assert_html_eq(&select(&html, "header"), expected);
+}
+
+#[test]
+fn test_book_title_page() {
+    let html = render_htmlbook_from_str("= T: S\nAda\n:doctype: book\n\n== C\n");
+    assert_html_eq(
+        &select(&html, "body > section:first-child"),
+        "<section data-type=\"titlepage\"><h1>T</h1><p data-type=\"subtitle\">S</p><p data-type=\"author\">Ada</p></section>",
+    );
+}
+
+#[test]
+fn test_authors_in_the_head() {
+    let html = render_htmlbook_from_str("= T\nAda \"A\" Lovelace; Bo Peep\n");
+    assert!(
+        html.contains("<meta name=\"author\" content=\"Ada &quot;A&quot; Lovelace, Bo Peep\">"),
+        "{html}"
+    );
+}
+
+#[test]
+fn test_no_header_without_a_title() {
+    let html = render_htmlbook_from_str("body\n");
+    assert_html_eq(&select(&html, "header, section"), "");
+}

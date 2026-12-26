@@ -1,6 +1,6 @@
 //! What the HTML backends share: rendering their templates, escaping and section IDs
 
-use crate::graph::inlines::{first_footnote, without_footnotes};
+use crate::graph::inlines::without_footnotes;
 use jiff::ZonedDateTime;
 use log::warn;
 use minijinja::{AutoEscape, Environment, Value, context, value::Serde};
@@ -9,7 +9,7 @@ use regex::Regex;
 use std::collections::HashMap;
 
 use crate::errors::ConversionError;
-use crate::graph::asg::Asg;
+use crate::graph::asg::{Asg, Doctype};
 use crate::graph::blocks::Block;
 
 /// Escapes the characters that would otherwise be read as markup when placed in HTML text.
@@ -176,14 +176,15 @@ pub(super) fn render(
     // rendering them there would register them a second time)
     let title = graph.header.as_ref().map(|header| header.title.as_slice());
     let page_title = without_footnotes(title.unwrap_or_default());
-    let title_footnote_line = title
-        .and_then(first_footnote)
-        .and_then(|inline| inline.locations().first().map(|location| location.line));
+    let doctype = match graph.doctype {
+        Doctype::Book => "book",
+        _ => "article",
+    };
     Ok(tmpl.render(context!(
         graph => Serde(graph),
         revision => Serde(revision),
         page_title => Serde(page_title),
-        title_footnote_line => title_footnote_line,
+        document_type => doctype,
         ..build_ctx
     ))?)
 }

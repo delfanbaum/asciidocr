@@ -822,10 +822,10 @@ Decisions (2026-12-26):
 
 * [x] Audit the backend against the specification and its schema (2026-12-26).
   What it found is below
-* [ ] Render the header: the title, subtitle and authors on a title page, and
+* [x] Render the header: the title, subtitle and authors on a title page, and
   the author in the `<head>`. Formatting in the title (`= A _Fancy_ Title`) is
   kept there, as `<title>` can't hold it
-* [ ] Split a subtitle off the title (`Title: Subtitle`)
+* [x] Split a subtitle off the title (`Title: Subtitle`)
 * [ ] Render a `book` the HTMLBook way: `data-type="book"` on the body,
   `<div data-type="part">` and `data-type="chapter"` for `==` sections. Leave
   appendix labels to the stylesheet
