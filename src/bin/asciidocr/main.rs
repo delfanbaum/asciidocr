@@ -1,8 +1,12 @@
 mod cli;
+mod logger;
+#[cfg(feature = "term")]
+mod pager;
+#[cfg(feature = "term")]
+mod term;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use simple_logger::SimpleLogger;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -35,15 +39,26 @@ fn main() {
         log::LevelFilter::Warn
     };
 
-    SimpleLogger::new()
-        .with_level(verbosity)
-        .with_colors(true)
-        .init()
-        .unwrap();
+    #[cfg(feature = "term")]
+    let verbosity = if args.warnings == Some(cli::Warnings::Off) {
+        log::LevelFilter::Error
+    } else {
+        verbosity
+    };
+
+    logger::init(verbosity);
 
     if let Err(e) = run(args) {
+        // warnings held for a pager that is never going to start
+        #[cfg(feature = "term")]
+        logger::take_warnings()
+            .iter()
+            .for_each(|warning| log::warn!("{warning}"));
         // (`#` adds the underlying error to the context, if there is any)
-        eprintln!("Error converting document: {:#}", e);
+        eprintln!(
+            "Error converting document: {}",
+            logger::clean(&format!("{:#}", e))
+        );
         std::process::exit(1)
     }
 }
@@ -59,6 +74,13 @@ fn run(args: Cli) -> Result<()> {
     #[cfg(feature = "docx")]
     if args.title_page && !matches!(args.backend, Backends::Docx) {
         bail!("--title-page is only for the docx backend");
+    }
+
+    #[cfg(feature = "term")]
+    if let Some(option) = args.term_option()
+        && !matches!(args.backend, Backends::Term)
+    {
+        bail!("{option} is only for the term backend");
     }
 
     let output = read_output(&args);
@@ -80,7 +102,11 @@ fn run(args: Cli) -> Result<()> {
         parser.skip_unresolved_includes = true;
     }
 
-    let graph = parser.parse(Scanner::new(&read_input(&args)))?;
+    let input = read_input(&args);
+    #[cfg(feature = "term")]
+    let destination = (matches!(args.backend, Backends::Term) && !args.count)
+        .then(|| term::Destination::new(&args, output.clone()));
+    let graph = parser.parse(Scanner::new(&input))?;
     if args.count {
         let count = graph.word_count();
         let words = if count == 1 { "word" } else { "words" };
@@ -134,6 +160,12 @@ fn run(args: Cli) -> Result<()> {
                 std::process::exit(1)
             }
         }
+
+        #[cfg(feature = "term")]
+        Backends::Term => match destination {
+            Some(destination) => destination.show(&args, &graph),
+            None => Ok(()),
+        },
 
         // (`Backends` is non-exhaustive, so a new one has to be added here too)
         _ => bail!("the command line can't render this backend"),

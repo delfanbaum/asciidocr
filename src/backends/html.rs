@@ -110,6 +110,17 @@ fn strip_tags(html: &str) -> String {
     TAG.replace_all(html, "").trim().to_string()
 }
 
+/// Asciidoctor's fallback alt text for an image: the file name without folders or (only the
+/// last) extension, with spaces in place of hyphens and underscores (e.g., `img/my-pic_1.png`
+/// becomes "my pic 1", and `my.pic.v2.png` becomes "my.pic.v2").
+pub(super) fn default_image_alt(target: &str) -> String {
+    let file_name = target.rsplit('/').next().unwrap_or(target);
+    let stem = file_name
+        .rsplit_once('.')
+        .map_or(file_name, |(stem, _)| stem);
+    stem.replace(['-', '_'], " ")
+}
+
 /// Renders the template named `base_template` after loading all of `templates` into a fresh
 /// environment; each backend gets its own environment, so template names can repeat across them.
 /// `add_helpers` registers the functions only that backend's templates use.
@@ -192,6 +203,16 @@ mod tests {
     #[case::not_a_reference("AT&T; and &x;", "AT&amp;T; and &amp;x;")]
     fn test_escape_text(#[case] text: &str, #[case] expected: &str) {
         assert_eq!(escape_text(text), expected);
+    }
+
+    #[rstest]
+    #[case::plain("pixel.png", "pixel")]
+    #[case::separators("my-other_pixel.png", "my other pixel")]
+    #[case::folders("img/sub/pic.jpg", "pic")]
+    #[case::dots_in_name("img/my.pic.v2.png", "my.pic.v2")]
+    #[case::no_extension("noext", "noext")]
+    fn test_default_image_alt(#[case] target: &str, #[case] expected: &str) {
+        assert_eq!(default_image_alt(target), expected);
     }
 
     #[test]

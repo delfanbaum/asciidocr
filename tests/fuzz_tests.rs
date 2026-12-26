@@ -15,6 +15,8 @@ use std::time::Duration;
 
 use asciidocr::backends::asciidoctor::render_asciidoctor_html;
 use asciidocr::backends::htmlbook::render_htmlbook;
+#[cfg(feature = "term")]
+use asciidocr::backends::term::{TermOptions, render_term};
 use asciidocr::parser::Parser;
 use asciidocr::scanner::Scanner;
 
@@ -109,6 +111,14 @@ fn check(origin: &Path, input: String) -> Result<(), String> {
             // rendering may fail on a broken document; it mustn't panic
             let _ = render_htmlbook(&graph);
             let _ = render_asciidoctor_html(&graph);
+            #[cfg(feature = "term")]
+            {
+                // narrow, so that wrapping and tables have the most to do
+                let mut options = TermOptions::default();
+                options.width = 20;
+                options.line_numbers = true;
+                let _ = render_term(&graph, &options);
+            }
         }
         let _ = sender.send(());
     });

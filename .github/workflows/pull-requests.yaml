@@ -21,6 +21,16 @@ jobs:
     - name: Run tests
       run: cargo test --all-features --verbose
 
+  # The command-line tool has code of its own for Windows, which only a Windows build compiles
+  build-windows:
+
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Build
+      run: cargo build --all-features --verbose
+
   # The full fuzz run (every fixture cut off and mutated, checked for panics and hangs; see
   # tests/fuzz_tests.rs). The quick one runs with the other tests. A debug build, so arithmetic
   # overflow panics too.

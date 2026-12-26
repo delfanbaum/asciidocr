@@ -56,6 +56,86 @@ pub struct Cli {
     #[cfg(feature = "docx")]
     #[arg(long = "round-word-count", requires = "title_page")]
     pub round_word_count: bool,
+
+    /// Wrap the term backend's lines at this many columns [default: 80, or the terminal's width
+    /// if that is narrower]
+    #[cfg(feature = "term")]
+    #[arg(long, value_name = "N")]
+    pub width: Option<u16>,
+
+    /// Style the term backend's output; `auto` does in a terminal, unless `NO_COLOR` is set
+    /// [default: auto]
+    #[cfg(feature = "term")]
+    #[arg(value_enum, long, value_name = "WHEN")]
+    pub color: Option<ColorChoice>,
+
+    /// How the term backend shows links; `auto` shows the address unless the terminal is known
+    /// to make links [default: auto]
+    #[cfg(feature = "term")]
+    #[arg(value_enum, long, value_name = "HOW")]
+    pub links: Option<LinkChoice>,
+
+    /// Show the source line each line of the term backend's output starts on
+    #[cfg(feature = "term")]
+    #[arg(long = "with-line-numbers")]
+    pub with_line_numbers: bool,
+
+    /// Don't number the lines of source blocks in the term backend's output
+    #[cfg(feature = "term")]
+    #[arg(long = "no-code-numbers")]
+    pub no_code_numbers: bool,
+
+    /// Print the term backend's output instead of paging it. The pager is `ASCIIDOCR_PAGER`,
+    /// `PAGER` or `less`
+    #[cfg(feature = "term")]
+    #[arg(long = "no-pager")]
+    pub no_pager: bool,
+
+    /// Whether the term backend shows the document's warnings [default: on]
+    #[cfg(feature = "term")]
+    #[arg(value_enum, long, value_name = "ON|OFF")]
+    pub warnings: Option<Warnings>,
+}
+
+#[cfg(feature = "term")]
+impl Cli {
+    /// The first option given that only the term backend has
+    pub fn term_option(&self) -> Option<&'static str> {
+        [
+            ("--width", self.width.is_some()),
+            ("--color", self.color.is_some()),
+            ("--links", self.links.is_some()),
+            ("--with-line-numbers", self.with_line_numbers),
+            ("--no-code-numbers", self.no_code_numbers),
+            ("--no-pager", self.no_pager),
+            ("--warnings", self.warnings.is_some()),
+        ]
+        .into_iter()
+        .find_map(|(name, given)| given.then_some(name))
+    }
+}
+
+#[cfg(feature = "term")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum ColorChoice {
+    Auto,
+    Always,
+    Never,
+}
+
+#[cfg(feature = "term")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum LinkChoice {
+    Auto,
+    Clickable,
+    Inline,
+}
+
+#[cfg(feature = "term")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Warnings {
+    On,
+    Off,
 }
 
 pub fn read_input(args: &Cli) -> String {
@@ -82,6 +162,11 @@ pub fn read_output(args: &Cli) -> Option<PathBuf> {
             }
         }
         None => {
+            // text to read goes to the terminal, not to a file
+            #[cfg(feature = "term")]
+            if matches!(args.backend, Backends::Term) {
+                return None;
+            }
             if args.file == "-" {
                 // we put to stdout if stdin following asciidoctor
                 None

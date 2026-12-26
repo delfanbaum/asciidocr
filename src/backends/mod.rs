@@ -4,6 +4,7 @@
 //! - HTMLBook (fairly good support; can be used as a relatively "unadorned" HTML generator)
 //! - Asciidoctor-style HTML (the markup and classes Asciidoctor produces, without its stylesheet)
 //! - Docx (a manuscript-styled document, still maturing; behind the `docx` feature)
+//! - Term (styled text to read in a terminal; behind the `term` feature)
 //!
 
 #[cfg(feature = "docx")]
@@ -12,6 +13,8 @@ pub mod docx;
 pub mod asciidoctor;
 mod html;
 pub mod htmlbook;
+#[cfg(feature = "term")]
+pub mod term;
 
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
@@ -34,4 +37,8 @@ pub enum Backends {
     #[cfg(feature = "docx")]
     /// Produces a "manuscript-styled" DOCX document.
     Docx,
+
+    #[cfg(feature = "term")]
+    /// Produces styled text to read in a terminal.
+    Term,
 }

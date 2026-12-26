@@ -1,0 +1,15 @@
+Planets
+┌─────────┬────────────────────────────┐
+│ Name    │ Notes                      │
+╞═════════╪════════════════════════════╡
+│ Mercury │ Small, and long text wraps │
+│         │ inside its own cell.       │
+├─────────┼────────────────────────────┤
+│ Venus   │ Cloudy.                    │
+└─────────┴────────────────────────────┘
+
+Planet name: Mercury
+Distance: near
+Day: long
+Year: short
+Moons: none

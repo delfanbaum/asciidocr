@@ -384,3 +384,118 @@ fn test_docx_missing_image_is_reported_once() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(stderr.matches("os error").count(), 1, "{stderr}");
 }
+
+/// A warning quotes the document, which can't be allowed to send escape sequences of its own to
+/// the terminal
+#[rstest]
+#[case::htmlbook(&[])]
+#[cfg_attr(feature = "term", case::term(&["-b", "term"]))]
+fn warnings_have_no_control_characters(#[case] options: &[&str]) {
+    let args = [&["-"], options].concat();
+    let output = run_asciidocr(&args, "See <<now\x1b]0;PWN\x07here>>.\n");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Unable to find xref"), "{stderr:?}");
+    assert!(
+        !stderr.chars().any(|c| c.is_control() && c != '\n'),
+        "{stderr:?}"
+    );
+}
+
+/// Colors follow standard error, where the log goes, even when something else asks for them
+#[test]
+fn a_redirected_log_is_not_colored() {
+    let dir = dir_with("doc.adoc", "See <<nowhere>>.\n");
+    let warned = Command::new(env!("CARGO_BIN_EXE_asciidocr"))
+        .args(["doc.adoc", "-o", "-"])
+        .current_dir(dir.path())
+        .env("CLICOLOR_FORCE", "1")
+        .output()
+        .expect("Unable to run asciidocr");
+    assert!(warned.status.success());
+    let stderr = String::from_utf8_lossy(&warned.stderr);
+    assert!(stderr.contains("Unable to find xref"), "{stderr:?}");
+    assert!(!stderr.contains('\x1b'), "{stderr:?}");
+}
+
+/// The `term` backend's options, and where its output goes
+#[cfg(feature = "term")]
+mod term {
+    use super::*;
+
+    #[test]
+    fn writes_plain_text_to_stdout_from_a_file() {
+        let dir = tempdir().unwrap();
+        let input = dir.path().join("doc.adoc");
+        fs::write(&input, "Some _text_.\n").unwrap();
+        let output = run_asciidocr(&[input.to_str().unwrap(), "-b", "term"], "");
+        assert!(output.status.success());
+        // no styles (or pager) when stdout isn't a terminal
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "Some text.\n");
+        assert!(!dir.path().join("doc.term").exists());
+    }
+
+    #[rstest]
+    #[case::color(&["--color", "always"], "\x1b[3m\x1b[35ma\x1b[0m\n")]
+    #[case::line_numbers(&["--with-line-numbers"], "  1 a\n")]
+    fn term_options_change_the_output(#[case] options: &[&str], #[case] expected: &str) {
+        let args = [&["-", "-b", "term"], options].concat();
+        let output = run_asciidocr(&args, "_a_\n");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+    }
+
+    #[test]
+    fn width() {
+        let output = run_asciidocr(
+            &["-", "-b", "term", "--width", "20"],
+            "one two three four five\n",
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "one two three four\nfive\n"
+        );
+    }
+
+    #[rstest]
+    #[case::shown(&[], true)]
+    #[case::hidden(&["--warnings", "off"], false)]
+    fn warnings_go_to_stderr(#[case] options: &[&str], #[case] shown: bool) {
+        let args = [&["-", "-b", "term"], options].concat();
+        let output = run_asciidocr(&args, "See <<nowhere>>.\n");
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "See [nowhere].\n");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(stderr.contains("Unable to find xref"), shown, "{stderr}");
+    }
+
+    #[test]
+    fn term_options_are_only_for_term() {
+        let output = run_asciidocr(&["-", "--width", "20"], "a\n");
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("--width is only for the term backend")
+        );
+    }
+
+    #[test]
+    fn a_reader_that_stops_early_is_no_error() {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_asciidocr"))
+            .args(["-", "-b", "term"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // closed before anything is written
+        drop(child.stdout.take());
+        let input = "A paragraph.\n\n".repeat(10_000);
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+}

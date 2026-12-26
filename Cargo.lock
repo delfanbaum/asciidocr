@@ -116,11 +116,13 @@ checksum = "7c02d123df017efcdfbd739ef81735b36c5ba83ec3c59c80a9d7ecc718f92e50"
 
 [[package]]
 name = "asciidocr"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
+ "anstyle",
  "anyhow",
  "assert-json-diff",
  "clap",
+ "colored",
  "docx-rs",
  "image",
  "jiff",
@@ -135,15 +137,18 @@ dependencies = [
  "scraper",
  "serde",
  "serde_json",
+ "shell-words",
  "simple_logger",
  "tempfile",
+ "terminal_size",
  "thiserror 2.0.12",
+ "unicode-width",
  "zip 9.8.2",
 ]
 
 [[package]]
 name = "asciidocr-python"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "asciidocr",
  "log",
@@ -1743,6 +1748,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "shell-words"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc6fe69c597f9c37bfeeeeeb33da3530379845f10be461a66d16d03eca2ded77"
+
+[[package]]
 name = "shlex"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1895,6 +1906,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5fed54709c5b3a53d09bb1c113ea4f5ceafd1e772ddcb0030a82e1d56c087b08"
 dependencies = [
  "new_debug_unreachable",
+]
+
+[[package]]
+name = "terminal_size"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
+dependencies = [
+ "rustix",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]

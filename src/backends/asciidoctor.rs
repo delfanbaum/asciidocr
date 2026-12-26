@@ -12,7 +12,7 @@ use crate::graph::asg::{Asg, Doctype};
 use crate::graph::blocks::Block;
 use crate::graph::lists::NumeralStyle;
 
-use super::html::{self, location_key, location_key_of};
+use super::html::{self, default_image_alt, location_key, location_key_of};
 
 static ASCIIDOCTOR_TEMPLATE: (&str, &str) = (
     "asciidoctor.html",
@@ -115,22 +115,11 @@ fn add_helpers(env: &mut Environment<'static>, graph: &Asg) {
         notes.len()
     });
     env.add_function("footnotes", move || footnotes.lock().unwrap().clone());
-    env.add_function("image_alt", |target: String| asciidoctor_image_alt(&target));
+    env.add_function("image_alt", |target: String| default_image_alt(&target));
     // ordered lists are numbered by their marker (`a.` is `loweralpha`, ...)
     env.add_function("numeral_style", |marker: String| {
         NumeralStyle::from_marker(&marker).name()
     });
-}
-
-/// Asciidoctor's fallback alt text for an image: the file name without folders or (only the
-/// last) extension, with spaces in place of hyphens and underscores (e.g., `img/my-pic_1.png`
-/// becomes "my pic 1", and `my.pic.v2.png` becomes "my.pic.v2").
-fn asciidoctor_image_alt(target: &str) -> String {
-    let file_name = target.rsplit('/').next().unwrap_or(target);
-    let stem = file_name
-        .rsplit_once('.')
-        .map_or(file_name, |(stem, _)| stem);
-    stem.replace(['-', '_'], " ")
 }
 
 fn gather_asciidoctor_templates(full_document: bool) -> Vec<(&'static str, &'static str)> {
@@ -144,20 +133,4 @@ fn gather_asciidoctor_templates(full_document: bool) -> Vec<(&'static str, &'sta
         ASCIIDOCTOR_INLINES_TEMPLATE,
         ASCIIDOCTOR_BLOCKS_TEMPLATE,
     ]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rstest::rstest;
-
-    #[rstest]
-    #[case::plain("pixel.png", "pixel")]
-    #[case::separators("my-other_pixel.png", "my other pixel")]
-    #[case::folders("img/sub/pic.jpg", "pic")]
-    #[case::dots_in_name("img/my.pic.v2.png", "my.pic.v2")]
-    #[case::no_extension("noext", "noext")]
-    fn test_asciidoctor_image_alt(#[case] target: &str, #[case] expected: &str) {
-        assert_eq!(asciidoctor_image_alt(target), expected);
-    }
 }
