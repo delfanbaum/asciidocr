@@ -35,6 +35,18 @@ impl Run {
         self
     }
 
+    /// A piece of this run: this text, styled and linked as the run is. (Unlike
+    /// `..run.clone()`, this doesn't copy the run's text, which made wrapping quadratic.)
+    pub(super) fn with_text(&self, text: String) -> Self {
+        Run {
+            text,
+            style: self.style,
+            link: self.link.clone(),
+            line: self.line,
+            hard_break: self.hard_break,
+        }
+    }
+
     pub(super) fn hard_break() -> Self {
         Run {
             hard_break: true,

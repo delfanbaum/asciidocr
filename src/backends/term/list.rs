@@ -17,15 +17,18 @@ const BULLETS: [&str; 3] = ["•", "◦", "▪"];
 
 impl Renderer<'_> {
     /// An item's blocks under its text. Nested lists follow it directly, and other attached
-    /// blocks have a blank line before them
+    /// blocks have a blank line before them, as does a list after one of those
     fn attached(&mut self, lines: &mut Vec<Line>, blocks: &[Block], width: usize, base: Style) {
+        let mut after_block = false;
         for block in blocks {
             let rendered = self.block(block, width, base);
-            if matches!(block, Block::List(_) | Block::DList(_)) {
+            let is_list = matches!(block, Block::List(_) | Block::DList(_));
+            if is_list && !after_block {
                 lines.extend(rendered);
             } else {
                 append(lines, rendered);
             }
+            after_block = !is_list;
         }
     }
 

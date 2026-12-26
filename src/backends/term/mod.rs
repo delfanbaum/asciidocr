@@ -69,12 +69,22 @@ impl Default for TermOptions {
 /// escape sequences of its own to the terminal.
 pub fn render_term(graph: &Asg, options: &TermOptions) -> Result<String, ConversionError> {
     let width = options.width.max(MIN_WIDTH);
-    // the gutter takes its columns from the page
-    let gutter = options.line_numbers.then(|| {
+    let layout = |gutter: Option<usize>| {
+        // the gutter takes its columns from the page
+        let width = gutter.map_or(width, |digits| width.saturating_sub(digits + 1));
+        block::Renderer::new(options).document(graph, width)
+    };
+    let mut gutter = options.line_numbers.then(|| {
         let last = graph.location.last().map_or(1, |end| end.line);
         last.to_string().len().max(3)
     });
-    let width = gutter.map_or(width, |digits| width.saturating_sub(digits + 1));
-    let lines = block::Renderer::new(options).document(graph, width);
+    let mut lines = layout(gutter);
+    // an included file can have more lines than the document, which shows once it is laid out
+    let longest = lines.iter().filter_map(|line| line.source).max();
+    let needed = longest.map_or(0, |line| line.to_string().len());
+    if gutter.is_some_and(|digits| digits < needed) {
+        gutter = Some(needed);
+        lines = layout(gutter);
+    }
     Ok(line::emit(&lines, options.color, gutter))
 }

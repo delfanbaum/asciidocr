@@ -1,6 +1,6 @@
 //! Fitting runs of text into lines
 
-use unicode_width::UnicodeWidthChar;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::line::{Line, Run};
 
@@ -37,9 +37,8 @@ fn pieces(runs: &[Run]) -> Vec<Piece> {
         let mut line = run.line;
         let mut text = String::new();
         let part = |text: &mut String, line: usize| Run {
-            text: std::mem::take(text),
             line,
-            ..run.clone()
+            ..run.with_text(std::mem::take(text))
         };
         for character in run.text.chars() {
             // (a no-break space is part of its word)
@@ -50,9 +49,8 @@ fn pieces(runs: &[Run]) -> Vec<Piece> {
                 end_word(&mut pieces, &mut word, &mut space);
                 if space.is_none() {
                     space = Some(Run {
-                        text: " ".to_string(),
                         line: 0,
-                        ..run.clone()
+                        ..run.with_text(" ".to_string())
                     });
                 }
                 if character == '\n' && line > 0 {
@@ -81,6 +79,15 @@ fn pieces(runs: &[Run]) -> Vec<Piece> {
 
 fn is_wide(character: char) -> bool {
     character.width() == Some(2) && character.is_alphabetic()
+}
+
+/// The columns a character takes, given the one after it: the selector that asks for an emoji's
+/// colored form (U+FE0F) can widen the character before it
+fn columns(character: char, next: Option<char>) -> usize {
+    match next {
+        Some(selector @ '\u{fe0f}') => String::from_iter([character, selector]).width(),
+        _ => character.width().unwrap_or(0),
+    }
 }
 
 /// Wraps prose: runs of spaces and newlines are one space, lines break at spaces, and a word
@@ -127,14 +134,12 @@ fn push_cut(
     used: &mut usize,
 ) {
     let mut text = String::new();
-    for character in run.text.chars() {
-        let columns = character.width().unwrap_or(0);
+    let mut characters = run.text.chars().peekable();
+    while let Some(character) = characters.next() {
+        let columns = columns(character, characters.peek().copied());
         if *used > 0 && *used + columns > width {
             if !text.is_empty() {
-                current.push(Run {
-                    text: std::mem::take(&mut text),
-                    ..run.clone()
-                });
+                current.push(run.with_text(std::mem::take(&mut text)));
             }
             lines.push(Line::new(std::mem::take(current)));
             *used = 0;
@@ -163,9 +168,8 @@ pub(super) fn split_lines(runs: &[Run]) -> Vec<Vec<Run>> {
                 let line = if run.line > 0 { run.line + index } else { 0 };
                 if let Some(last) = lines.last_mut() {
                     last.push(Run {
-                        text: text.to_string(),
                         line,
-                        ..run.clone()
+                        ..run.with_text(text.to_string())
                     });
                 }
             }
@@ -196,7 +200,8 @@ pub(super) fn cut(runs: &[Run], width: usize, hang: usize, at_words: bool) -> Ve
         let mut used = 0;
         let mut end = start;
         while end < characters.len() {
-            let columns = characters[end].0.width().unwrap_or(0);
+            let next = characters.get(end + 1).map(|(next, _)| *next);
+            let columns = columns(characters[end].0, next);
             if end > start && used + columns > room {
                 break;
             }
@@ -218,10 +223,7 @@ pub(super) fn cut(runs: &[Run], width: usize, hang: usize, at_words: bool) -> Ve
         let mut last_index = None;
         for (character, index) in &characters[start..end] {
             if last_index != Some(*index) {
-                pieces.push(Run {
-                    text: String::new(),
-                    ..runs[*index].clone()
-                });
+                pieces.push(runs[*index].with_text(String::new()));
                 last_index = Some(*index);
             }
             if let Some(piece) = pieces.last_mut() {

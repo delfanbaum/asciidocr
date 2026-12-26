@@ -34,6 +34,12 @@ impl Renderer<'_> {
         let top = match &language {
             Some(language) => {
                 let head = format!("──── {language} ");
+                // a name too long for the rule is cut off
+                let head: String = cut(&[Run::new(head, style::DIM)], width, 0, false)
+                    .into_iter()
+                    .next()
+                    .map(|line| line.runs.into_iter().map(|run| run.text).collect())
+                    .unwrap_or_default();
                 let rest = width.saturating_sub(head.width());
                 format!("{head}{}", "─".repeat(rest))
             }

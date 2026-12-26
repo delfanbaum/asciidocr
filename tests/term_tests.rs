@@ -11,6 +11,7 @@ use asciidocr::{
 };
 use pretty_assertions::assert_eq;
 use rstest::rstest;
+use unicode_width::UnicodeWidthStr;
 
 fn render(adoc: &str, change: impl FnOnce(&mut TermOptions)) -> String {
     let graph = Parser::new_no_target_resolution(Default::default())
@@ -142,4 +143,61 @@ fn test_table_cell_paragraphs() {
         plain("|===\n|one\n\ntwo\n|===\n"),
         "┌─────┐\n│ one │\n│     │\n│ two │\n└─────┘\n"
     );
+}
+
+#[rstest]
+#[case::block("image::a.png[alt=Foo]", "[image: Foo] (a.png)\n")]
+#[case::inline("see image:a.png[alt=Foo]", "see Foo\n")]
+fn test_named_alt_text(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(plain(adoc), expected);
+}
+
+/// Wrapping once took time that grew with the square of a text's length
+#[test]
+fn test_long_text_is_quick() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let listing = format!("----\n{}----\n", "a line of code\n".repeat(300_000));
+        let _ = sender.send(plain(&listing).lines().count());
+    });
+    let lines = receiver
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("Rendering took too long");
+    assert_eq!(lines, 300_002);
+}
+
+#[rstest]
+#[case::long_language("****\n[source,abcdefghijklmnopqrstuvwxyz]\n----\nx\n----\n****\n")]
+#[case::emoji_in_code("****\n----\n❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️\n----\n****\n")]
+#[case::emoji_in_text("****\n❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️❤️\n****\n")]
+fn test_nothing_runs_past_the_width(#[case] adoc: &str) {
+    let rendered = render(adoc, |options| {
+        options.color = false;
+        options.width = 20;
+    });
+    assert!(
+        rendered.lines().all(|line| line.width() <= 20),
+        "{rendered}"
+    );
+}
+
+#[test]
+fn test_line_number_gutter_fits_an_included_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let part = format!("{}deep\n", "\n".repeat(1500));
+    std::fs::write(dir.path().join("part.adoc"), part).unwrap();
+    let main = dir.path().join("main.adoc");
+    let graph = Parser::new(main)
+        .parse(Scanner::new("top\n\ninclude::part.adoc[]\n"))
+        .unwrap();
+    let mut options = TermOptions::default();
+    options.color = false;
+    options.line_numbers = true;
+    let rendered = render_term(&graph, &options).unwrap();
+    assert_eq!(rendered, "   1 top\n\n1501 deep\n");
+}
+
+#[test]
+fn test_nested_list_after_an_attached_block() {
+    assert_eq!(plain("* a\n+\npara\n\n** b\n"), "• a\n\n  para\n\n  ◦ b\n");
 }
