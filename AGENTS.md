@@ -153,7 +153,8 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   | Block | HTMLBook | Asciidoctor-style |
   | --- | --- | --- |
   | listing, literal, verse | wrapped in `<div data-type="example">` with an `<h5>` | `<div class="title">` |
-  | example, sidebar | `<h5>` | `<div class="title">`; examples are numbered ("Example 1.") |
+  | example | `<h5>` | `<div class="title">`, numbered ("Example 1.") |
+  | sidebar | `<h1>` | `<div class="title">` |
   | admonition (both forms) | `<h1>` | `<div class="title">` in the content cell |
   | table | `<caption>` | `<caption class="title">`, numbered ("Table 1.") |
   | image | `<figcaption>` | `<div class="title">`, numbered ("Figure 1.") |

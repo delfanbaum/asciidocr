@@ -1,11 +1,9 @@
 {%- from "inline.html" import render_inline -%}
-{%- from "block.html" import render_block -%}
+{%- from "block.html" import render_top_block -%}
 <!DOCTYPE html>
-<html lang="en">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="{{ language() | escape_attr }}">
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>
     {%- if graph.header -%}
     {%- set title -%}
@@ -16,11 +14,20 @@
     {{- title | strip_tags -}}
     {%- endif -%}
     </title>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
     {%- if graph.header and graph.header.authors %}
-    <meta name="author" content="{{ graph.header.authors | map(attribute="fullname") | join(", ") | escape_attr }}">
+    <meta name="author" content="{{ graph.header.authors | map(attribute="fullname") | join(", ") | escape_attr }}"/>
     {%- endif %}
 </head>
-<body>
+<body data-type="{{ document_type }}">
+{#- in a book, what comes before the first chapter goes on the title page, covers aside, which
+    come before it #}
+{%- set titled = graph.header and graph.header.title %}
+{%- set front = leading_blocks() if titled and document_type == "book" else 0 %}
+{%- for block in graph.blocks[:front] if is_cover(block) %}
+    {{ render_top_block(block) }}
+{%- endfor %}
 {%- if graph.header and graph.header.title %}
     {#- a book's title has a page of its own; an article's heads it #}
     {%- set tag = "section" if document_type == "book" else "header" %}
@@ -33,9 +40,12 @@
     {%- for author in graph.header.authors or [] %}
     <p data-type="author">{{ author.fullname | escape_text }}</p>
     {%- endfor %}
+    {%- for block in graph.blocks[:front] if not is_cover(block) %}
+    {{ render_top_block(block) }}
+    {%- endfor %}
     </{{ tag }}>
-{%- endif %}{% for block in graph.blocks %}
-    {{ render_block(block)}}
+{%- endif %}{% for block in graph.blocks[front:] %}
+    {{ render_top_block(block)}}
 {%- endfor -%}
 </body>
 </html>

@@ -826,32 +826,32 @@ Decisions (2026-12-26):
   the author in the `<head>`. Formatting in the title (`= A _Fancy_ Title`) is
   kept there, as `<title>` can't hold it
 * [x] Split a subtitle off the title (`Title: Subtitle`)
-* [ ] Render a `book` the HTMLBook way: `data-type="book"` on the body,
+* [x] Render a `book` the HTMLBook way: `data-type="book"` on the body,
   `<div data-type="part">` and `data-type="chapter"` for `==` sections. Leave
   appendix labels to the stylesheet
-* [ ] Special sections (`[dedication]`, `[preface]`, `[appendix]`, glossaries,
+* [x] Special sections (`[dedication]`, `[preface]`, `[appendix]`, glossaries,
   bibliographies, indexes) get the matching `data-type`
-* [ ] `<html lang>` follows `:lang:`, as hyphenation depends on it; it is always
+* [x] `<html lang>` follows `:lang:`, as hyphenation depends on it; it is always
   `en` now
-* [ ] An image without alt text gets its file name as `alt`, as in the
+* [x] An image without alt text gets its file name as `alt`, as in the
   Asciidoctor-style backend, and an `alt=""` that was written is kept
-* [ ] Section headings by level (`<h1>` in `sect1`, `<h2>` in `sect2`, etc.),
+* [x] Section headings by level (`<h1>` in `sect1`, `<h2>` in `sect2`, etc.),
   and sections one level apart even when a heading skips one
-* [ ] In a book, content before the first chapter, which `<body>` can't hold
+* [x] In a book, content before the first chapter, which `<body>` can't hold
   directly, goes in the title page section
-* [ ] A full document that is XHTML5: the `xmlns`, closed `<meta>` elements, and
+* [x] A full document that is XHTML5: the `xmlns`, closed `<meta>` elements, and
   no named character references (`&mdash;`) other than XML's own, including the
   ones the author typed. Until then the output can't be validated as it is
-* [ ] A sidebar's title is an `<h1>`, as the specification has had it since
+* [x] A sidebar's title is an `<h1>`, as the specification has had it since
   2023; we write `<h5>`, which the schema rejects
-* [ ] A table's header cell with more than one paragraph puts `<p>` in `<th>`,
+* [x] A table's header cell with more than one paragraph puts `<p>` in `<th>`,
   which the schema rejects (new in 0.5.1). Leave header cells unsplit, as the
   Asciidoctor-style backend does
-* [ ] A description list whose last terms have no description ends without a
+* [x] A description list whose last terms have no description ends without a
   `<dd>`
-* [ ] A quote with the `[epigraph]` style gets `data-type="epigraph"`
-* [ ] IDs are unique: including a file twice repeats its sections' IDs
-* [ ] List in `LIMITATIONS.adoc` what HTMLBook has that the parser doesn't: index
+* [x] A quote with the `[epigraph]` style gets `data-type="epigraph"`
+* [x] IDs are unique: including a file twice repeats its sections' IDs
+* [x] List in `LIMITATIONS.adoc` what HTMLBook has that the parser doesn't: index
   terms, equations, video and audio, and a table of contents
 
 === Source blocks (S)

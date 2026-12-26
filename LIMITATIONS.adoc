@@ -31,11 +31,21 @@ Block titles:: Titles on listing, literal and verse blocks, tables,
 admonitions, examples, sidebars and images are rendered. Titles on passthrough
 blocks are parsed but not rendered.
 
-HTMLBook conformance:: Blocks and inlines follow the HTMLBook specification, but
-sections and the full document don't yet: every section is
-`data-type="sect__N__"` (a book's part is `sect0`) with an `<h1>`, content before
-the first section sits directly in `<body>`, and the document is HTML5 rather
-than XHTML5, so named character references you type (`&mdash;`) stay as they are.
+HTMLBook conformance:: A book's output follows the HTMLBook specification and its
+schema, with these departures:
++
+* The full document has `<meta charset="UTF-8"/>`, which the schema rejects
+* An article has `data-type="article"` on `<body>`, and its text and sections sit
+  there directly; the specification only describes books
+* Only a front cover image is marked up as a cover (`data-type="cover"`); other
+  covers are elements with a class, which the schema doesn't allow between
+  `<body>` and the first section
+* A book without a title has no title page, so text before its first chapter
+  sits directly in `<body>`
+* Passthrough content is output as written, whether or not it's XHTML
++
+The parser has no index terms (an `[index]` section is empty), equations, video,
+audio or table of contents, so the output has none of them.
 
 Titles on lists:: A block title above a list (`.Title` then `* item`) is
 parsed and kept in the ASG, and is rendered by the Asciidoctor-style HTML
@@ -102,9 +112,8 @@ stylesheet. Known gaps:
 * Attribute values that go on to further lines (ending `\` or `+ \`)
 * https://docs.asciidoctor.org/asciidoc/latest/document/doctype/[Document types]:
   `article` and `book` are recognized, and so are a book's parts, chapters and
-  special sections, and the Asciidoctor-style and DOCX backends render them
-  (HTMLBook doesn't yet mark up a book as one). `manpage` and `inline` are
-  treated as `article`, with a warning
+  special sections, and the HTML and DOCX backends render them. `manpage` and
+  `inline` are treated as `article`, with a warning
 * Bibliography anchors (`[[[label]]]`) stay as text
 * https://docs.asciidoctor.org/asciidoc/latest/sections/section-ref/[Section
   Attributes and styles]

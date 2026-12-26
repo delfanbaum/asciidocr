@@ -1,3 +1,4 @@
+use asciidocr::{backends::htmlbook::render_htmlbook_embedded, parser::Parser, scanner::Scanner};
 use common::{
     assert_rendered_htmlbook_embedded_matches_expected, assert_rendered_htmlbook_matches_expected,
     html::{assert_html_eq, select},
@@ -477,7 +478,7 @@ fn test_quote_title_is_not_a_heading() {
 )]
 #[case::roles(
     "[.big.red#i]\nimage::a.png[]\n",
-    "<figure class=\"big red\" id=\"i\"><img src=\"a.png\"/><figcaption></figcaption></figure>"
+    "<figure class=\"big red\" id=\"i\"><img src=\"a.png\" alt=\"a\"/><figcaption></figcaption></figure>"
 )]
 fn test_block_images(#[case] adoc: &str, #[case] expected: &str) {
     assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
@@ -491,7 +492,7 @@ fn test_block_images(#[case] adoc: &str, #[case] expected: &str) {
     "image:a.png[A \"b\" <c>]\n",
     "<img src=\"a.png\" alt=\"A &quot;b&quot; &lt;c&gt;\"/>"
 )]
-#[case::none("image:a.png[]\n", "<img src=\"a.png\"/>")]
+#[case::none("image:a.png[]\n", "<img src=\"a.png\" alt=\"a\"/>")]
 fn test_inline_image_alt(#[case] adoc: &str, #[case] expected: &str) {
     let html = render_htmlbook_embedded_from_str(adoc);
     assert_html_eq(&select(&html, "img"), expected);
@@ -583,7 +584,7 @@ fn test_book_title_page() {
 fn test_authors_in_the_head() {
     let html = render_htmlbook_from_str("= T\nAda \"A\" Lovelace; Bo Peep\n");
     assert!(
-        html.contains("<meta name=\"author\" content=\"Ada &quot;A&quot; Lovelace, Bo Peep\">"),
+        html.contains("<meta name=\"author\" content=\"Ada &quot;A&quot; Lovelace, Bo Peep\"/>"),
         "{html}"
     );
 }
@@ -592,4 +593,157 @@ fn test_authors_in_the_head() {
 fn test_no_header_without_a_title() {
     let html = render_htmlbook_from_str("body\n");
     assert_html_eq(&select(&html, "header, section"), "");
+}
+
+/// Each section's `data-type` and heading, indented by how deeply it's nested
+fn section_outline(adoc: &str) -> String {
+    let html = render_htmlbook_embedded_from_str(adoc);
+    let tags = regex::Regex::new(
+        r#"(?s)<(?:section|div) data-type="([\w-]+)"[^>]*>\s*<(h\d)>(.*?)</h\d>|</(?:section|div)>"#,
+    )
+    .unwrap();
+    let mut depth = 0usize;
+    let mut outline = String::new();
+    for found in tags.captures_iter(&html) {
+        match found.get(1) {
+            Some(data_type) => {
+                outline += &format!(
+                    "{}{} {} {}\n",
+                    "  ".repeat(depth),
+                    data_type.as_str(),
+                    &found[2],
+                    &found[3]
+                );
+                depth += 1;
+            }
+            None => depth = depth.saturating_sub(1),
+        }
+    }
+    outline
+}
+
+#[rstest]
+#[case::article(
+    "== A\n\n=== B\n\n==== C\n",
+    "sect1 h1 A\n  sect2 h2 B\n    sect3 h3 C\n"
+)]
+#[case::skipped_level("== A\n\n==== C\n", "sect1 h1 A\n  sect2 h2 C\n")]
+#[case::article_special("[appendix]\n== A\n\n=== B\n", "appendix h1 A\n  sect1 h1 B\n")]
+#[case::book(
+    "= T\n:doctype: book\n\n[preface]\n== P\n\n= One\n\n== C\n\n=== S\n\n[appendix]\n== A\n",
+    "preface h1 P\npart h1 One\n  chapter h1 C\n    sect1 h1 S\n  appendix h1 A\n"
+)]
+#[case::book_special_part(
+    "= T\n:doctype: book\n\n= One\n\n== C\n\n[colophon]\n= Z\n",
+    "part h1 One\n  chapter h1 C\ncolophon h1 Z\n"
+)]
+#[case::style_below_a_component(
+    "= T\n:doctype: book\n\n== C\n\n[bibliography]\n=== B\n",
+    "chapter h1 C\n  sect1 h1 B\n"
+)]
+fn test_section_types(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(section_outline(adoc), expected);
+}
+
+#[rstest]
+#[case::article("= T\n\nx\n", "data-type=\"article\"")]
+#[case::book("= T\n:doctype: book\n\n== C\n", "data-type=\"book\"")]
+fn test_body_data_type(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_htmlbook_from_str(adoc);
+    assert!(html.contains(&format!("<body {expected}>")), "{html}");
+}
+
+#[test]
+fn test_book_front_matter() {
+    let html = render_htmlbook_from_str(
+        "= T\n:doctype: book\n\n[.front-cover]\nimage::a.png[A]\n\nEarly.\n\n[.inside-front-cover]\n--\nIn.\n--\n\n== C\n",
+    );
+    assert_html_eq(
+        &select(&html, "body > :not(section[data-type=chapter])"),
+        "<figure data-type=\"cover\" class=\"front-cover\"><img src=\"a.png\" alt=\"A\"></figure>\
+         <div class=\"inside-front-cover\"><p>In.</p></div>\
+         <section data-type=\"titlepage\"><h1>T</h1><p>Early.</p></section>",
+    );
+}
+
+#[rstest]
+#[case::default("= T\n\nx\n", "en")]
+#[case::set("= T\n:lang: de\n\nx\n", "de")]
+#[case::no_title(":lang: fr\n\nx\n", "fr")]
+fn test_language(#[case] adoc: &str, #[case] lang: &str) {
+    let html = render_htmlbook_from_str(adoc);
+    assert!(
+        html.contains(&format!(
+            "<html xmlns=\"http://www.w3.org/1999/xhtml\" lang=\"{lang}\">"
+        )),
+        "{html}"
+    );
+}
+
+#[rstest]
+#[case::from_file_name("image::img/my-pic.png[]\n", "alt=\"my pic\"")]
+#[case::inline_from_file_name("a image:my_pic.png[] b\n", "alt=\"my pic\"")]
+#[case::empty("image::a.png[alt=\"\"]\n", "alt=\"\"")]
+#[case::inline_empty("a image:a.png[alt=\"\"] b\n", "alt=\"\"")]
+#[case::given("image::a.png[A]\n", "alt=\"A\"")]
+fn test_image_alt(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_htmlbook_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}
+
+/// XML knows only its own named character references
+#[test]
+fn test_named_character_references() {
+    let html = render_htmlbook_embedded_from_str(
+        "a &mdash;&nbsp;&hellip; &amp; &lt; &nosuchthing; &#8217;\n\n++++\n<p>&copy;</p>\n++++\n",
+    );
+    assert!(
+        html.contains("a \u{2014}\u{a0}\u{2026} &amp; &lt; &amp;nosuchthing; &#8217;"),
+        "{html}"
+    );
+    assert!(html.contains("<p>\u{a9}</p>"), "{html}");
+}
+
+#[test]
+fn test_sidebar_title() {
+    let html = render_htmlbook_embedded_from_str(".T\n****\nx\n****\n");
+    assert_html_eq(&select(&html, "h1"), "<h1>T</h1>");
+}
+
+/// A `<th>` can't hold paragraphs
+#[test]
+fn test_header_cell_paragraphs() {
+    let html = render_htmlbook_embedded_from_str("[%header]\n|===\n|a\n\nb\n|===\n");
+    assert!(!select(&html, "th").contains("<p>"), "{html}");
+}
+
+#[test]
+fn test_terms_without_a_description_at_the_end() {
+    let html = render_htmlbook_embedded_from_str("a::\nb::\n");
+    assert_html_eq(&html, "<dl><dt>a</dt><dt>b</dt><dd></dd></dl>");
+}
+
+#[test]
+fn test_epigraph() {
+    let html = render_htmlbook_embedded_from_str("[epigraph]\n____\nx\n____\n");
+    assert_html_eq(
+        &html,
+        "<blockquote data-type=\"epigraph\"><p>x</p></blockquote>",
+    );
+}
+
+#[test]
+fn test_a_file_included_twice_has_unique_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("c.adoc"), "== Chapter\n\nx\n").unwrap();
+    let main = dir.path().join("main.adoc");
+    std::fs::write(&main, "include::c.adoc[]\n\ninclude::c.adoc[]\n").unwrap();
+    let graph = Parser::new(main)
+        .parse(Scanner::new(
+            &std::fs::read_to_string(dir.path().join("main.adoc")).unwrap(),
+        ))
+        .unwrap();
+    let html = render_htmlbook_embedded(&graph).unwrap();
+    assert!(html.contains("id=\"_chapter\""), "{html}");
+    assert!(html.contains("id=\"_chapter_2\""), "{html}");
 }

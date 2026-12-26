@@ -28,6 +28,7 @@ clap = {version = "4.5.20", features=["derive"], optional=true}
 # simple_logger uses it too; named here to color the log by what standard error is
 colored = {version="2", optional=true}
 docx-rs = {version="=0.4.22", optional=true}
+html-escape = "0.3.1"
 # reads images for the docx backend (docx-rs uses it too, but panics on what it can't read)
 image = {version="0.25.6", default-features = false, features=["bmp", "gif", "jpeg", "png", "tiff"], optional=true}
 jiff = "1.0.3"
