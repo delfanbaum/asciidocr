@@ -1,0 +1,27 @@
+[cols="2"]
+|===
+|A first paragraph
+on two lines.
+
+A second, after a blank line. |One paragraph
+
+|
+Blank lines around a cell's text don't count.
+
+|*Bold* first.
+
+
+_Italic_ second.
+
+|===
+
+[%header,cols="1"]
+|===
+|A header
+
+cell
+
+|A body
+
+cell
+|===

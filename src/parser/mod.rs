@@ -599,8 +599,14 @@ impl Parser {
             }
             self.add_text_to_last_inline(token);
         } else if self.last_token_type == TokenType::NewLineChar && self.in_open_table() {
-            // a cell's text goes on past a blank line (as one paragraph, since cells can't
-            // hold several)
+            // a cell's text goes on past a blank line, as another paragraph
+            if matches!(self.block_stack.last(), Some(Block::TableCell(_))) {
+                self.add_inlines_to_block_stack()?;
+                if let Some(Block::TableCell(cell)) = self.block_stack.last_mut() {
+                    cell.end_paragraph();
+                }
+                self.dangling_newline = None;
+            }
         } else if [TokenType::NewLineChar, TokenType::Eof].contains(&self.last_token_type) {
             // clear any dangling newline
             self.dangling_newline = None;

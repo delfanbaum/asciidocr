@@ -1355,8 +1355,14 @@ pub struct TableCell {
     /// Always `tableCell`
     pub name: String,
     node_type: NodeTypes,
-    /// The cell's text
+    /// The cell's text, all of its paragraphs
     pub inlines: Vec<Inline>,
+    /// Where in `inlines` each paragraph after the first starts (see [`TableCell::paragraphs`])
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub paragraph_starts: Vec<usize>,
+    /// A blank line has ended a paragraph, so any more text starts another
+    #[serde(skip)]
+    paragraph_ended: bool,
     /// The cell's attributes
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<ElementMetadata>,
@@ -1373,7 +1379,10 @@ impl PartialEq for TableCell {
 impl TableCell {
     /// Adds an inline, joining text to the text before it (a cell's later lines, say)
     fn push_inline(&mut self, inline: Inline) {
-        if let (Some(Inline::InlineLiteral(last)), Inline::InlineLiteral(literal)) =
+        if std::mem::take(&mut self.paragraph_ended) {
+            self.paragraph_starts.push(self.inlines.len());
+            self.inlines.push(inline)
+        } else if let (Some(Inline::InlineLiteral(last)), Inline::InlineLiteral(literal)) =
             (self.inlines.last_mut(), &inline)
             && last.can_merge_with(literal)
             && literal.value().starts_with('\n')
@@ -1384,11 +1393,33 @@ impl TableCell {
         }
     }
 
+    /// The cell's text, a paragraph at a time; an empty cell has none
+    pub fn paragraphs(&self) -> Vec<&[Inline]> {
+        let starts = std::iter::once(0).chain(self.paragraph_starts.iter().copied());
+        let ends = self
+            .paragraph_starts
+            .iter()
+            .copied()
+            .chain([self.inlines.len()]);
+        starts
+            .zip(ends)
+            .map(|(start, end)| &self.inlines[start..end])
+            .filter(|paragraph| !paragraph.is_empty())
+            .collect()
+    }
+
+    /// Ends the current paragraph at a blank line; one before any text ends nothing
+    pub(crate) fn end_paragraph(&mut self) {
+        self.paragraph_ended = !self.inlines.is_empty();
+    }
+
     pub(crate) fn new_from_token(token: Token) -> Self {
         TableCell {
             name: "tableCell".to_string(),
             node_type: NodeTypes::Block,
             inlines: vec![],
+            paragraph_starts: vec![],
+            paragraph_ended: false,
             metadata: None,
             location: token.locations(),
         }

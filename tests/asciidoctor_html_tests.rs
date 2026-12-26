@@ -71,6 +71,7 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::admonition_after_text("asciidoctor-html/embedded/admonition-after-text")]
 #[case::block_styles("asciidoctor-html/embedded/block-styles")]
 #[case::replacements_in_lines("asciidoctor-html/embedded/replacements-in-lines")]
+#[case::table_cell_paragraphs("asciidoctor-html/embedded/table-cell-paragraphs")]
 fn test_embedded(#[case] fn_pattern: &str) {
     let adoc_fn = format!("{}.adoc", fn_pattern);
     let html_fn = format!("{}.html", fn_pattern);

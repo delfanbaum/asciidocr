@@ -536,3 +536,12 @@ fn test_attributions(#[case] adoc: &str, #[case] expected: &str) {
 fn test_roles_on_tables_and_description_lists(#[case] adoc: &str, #[case] expected: &str) {
     assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
 }
+
+#[test]
+fn test_table_cell_paragraphs() {
+    let html = render_htmlbook_embedded_from_str("[cols=\"2\"]\n|===\n|one\n\ntwo |three\n|===\n");
+    assert_html_eq(
+        &select(&html, "td"),
+        "<td><p>one</p><p>two</p></td><td>three</td>",
+    );
+}

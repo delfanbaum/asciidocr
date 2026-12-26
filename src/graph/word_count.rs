@@ -41,7 +41,7 @@ pub(crate) fn count_block(block: &Block) -> usize {
             count_run(&leaf.title) + text
         }
         Block::ParentBlock(parent) => count_run(&parent.title),
-        Block::TableCell(cell) => count_run(&cell.inlines),
+        Block::TableCell(cell) => cell.paragraphs().into_iter().map(count_run).sum(),
         Block::Break(_) => 0,
     };
     own + block.child_blocks().iter().map(count_block).sum::<usize>()

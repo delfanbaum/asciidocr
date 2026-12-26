@@ -135,3 +135,11 @@ fn test_code_numbers_can_be_left_out() {
 fn test_empty_document() {
     assert_eq!(plain(""), "");
 }
+
+#[test]
+fn test_table_cell_paragraphs() {
+    assert_eq!(
+        plain("|===\n|one\n\ntwo\n|===\n"),
+        "┌─────┐\n│ one │\n│     │\n│ two │\n└─────┘\n"
+    );
+}
