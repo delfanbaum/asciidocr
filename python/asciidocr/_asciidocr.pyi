@@ -38,6 +38,22 @@ class Document:
     def to_docx_bytes(
         self, *, title_page: bool = False, round_word_count: bool = False
     ) -> bytes: ...
+    def to_term(
+        self,
+        *,
+        width: int = 80,
+        color: bool = True,
+        links: Literal["auto", "clickable", "inline"] = "auto",
+        line_numbers: bool = False,
+        code_numbers: bool = True,
+    ) -> str:
+        """The document as styled text to read in a terminal.
+
+        Lines are wrapped to ``width`` columns (at least 20). Without
+        ``color`` the text has no styles. ``links="auto"`` writes each
+        address out, as ``"inline"`` does; ``"clickable"`` makes the text a
+        link. Control characters in the document are left out.
+        """
     def to_dict(self) -> dict[str, Any]: ...
     def word_count(self) -> int: ...
     @property

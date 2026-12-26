@@ -2,7 +2,8 @@
 
 Python bindings for [`asciidocr`](https://github.com/delfanbaum/asciidocr), an
 AsciiDoc parser written in Rust. It converts AsciiDoc to HTML (HTMLBook, or the
-markup Asciidoctor produces) and to manuscript-styled DOCX.
+markup Asciidoctor produces), to manuscript-styled DOCX and to styled text for
+the terminal.
 
 ```console
 $ pip install asciidocr
@@ -17,6 +18,7 @@ doc = asciidocr.parse_file("story.adoc")
 doc.to_html(backend="asciidoctor", embedded=True)
 doc.to_docx("story.docx", title_page=True)
 doc.to_docx_bytes()
+doc.to_term(width=72)  # styled text; color=False for plain text
 doc.to_dict()  # the Abstract Syntax Graph
 doc.word_count()
 doc.doctype  # "article" or "book"

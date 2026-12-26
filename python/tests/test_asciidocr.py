@@ -223,3 +223,36 @@ def test_warnings_go_to_logging(caplog):
 def test_version():
     """The package has a version, which is the crate's."""
     assert asciidocr.__version__.count(".") == 2
+
+
+def test_to_term_is_styled_by_default():
+    """The output is what the command line shows in a terminal."""
+    doc = asciidocr.parse("_a_\n")
+    assert doc.to_term() == "\x1b[3m\x1b[35ma\x1b[0m\n"
+    assert doc.to_term(color=False) == "a\n"
+
+
+@pytest.mark.parametrize(
+    "options, expected",
+    [
+        ({"width": 20}, "one two three four\nfive\n"),
+        ({"line_numbers": True}, "  1 one two three four five\n"),
+    ],
+)
+def test_to_term_layout(options, expected):
+    doc = asciidocr.parse("one two three four five\n")
+    assert doc.to_term(color=False, **options) == expected
+
+
+def test_to_term_code_numbers():
+    doc = asciidocr.parse("[source,sh]\n----\nls\n----\n")
+    assert " 1 │ ls" in doc.to_term(color=False)
+    assert "│" not in doc.to_term(color=False, code_numbers=False)
+
+
+def test_to_term_links():
+    doc = asciidocr.parse("link:https://example.com[site]\n")
+    assert doc.to_term(color=False) == "site (https://example.com)\n"
+    assert "\x1b]8;;https://example.com" in doc.to_term(links="clickable")
+    with pytest.raises(ValueError, match="unknown links"):
+        doc.to_term(links="nope")

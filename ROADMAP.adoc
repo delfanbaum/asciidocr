@@ -776,7 +776,7 @@ output can be paged, piped and produced from the library.
 Theme: get the terminal output into Python, and fix the worst of the bugs that
 aren't about matching Asciidoctor's HTML, soon.
 
-* [ ] `Document.to_term()` in the Python bindings (type stubs, README and tests)
+* [x] `Document.to_term()` in the Python bindings (type stubs, README and tests)
 * [ ] A blank line in a table cell starts a new paragraph. The parser drops it,
   so every backend joins the two
 * [x] WASI builds: includes don't resolve, and `-o` can overwrite the input
