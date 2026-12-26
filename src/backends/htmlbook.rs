@@ -58,20 +58,35 @@ pub fn render_htmlbook_embedded(graph: &Asg) -> Result<String, ConversionError> 
 }
 
 /// HTMLBook is XHTML, and XML has only five named character references, so the others become
-/// their characters. One that HTML doesn't know either is text
+/// their characters. One that HTML doesn't know either is text. In scripts, styles, CDATA and
+/// comments (from passthroughs) `&name;` is no reference, so those are left as they are
 fn to_xml_references(html: &str) -> String {
-    static NAMED: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"&([A-Za-z][A-Za-z0-9]*);").expect("a valid pattern"));
+    static NAMED: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(concat!(
+            r"(?s)(?i:<script\b.*?</script>|<style\b.*?</style>)",
+            r"|<!\[CDATA\[.*?\]\]>|<!--.*?-->",
+            r"|&([A-Za-z][A-Za-z0-9]*);",
+        ))
+        .expect("a valid pattern")
+    });
     NAMED
         .replace_all(html, |found: &Captures| {
-            if matches!(&found[1], "amp" | "lt" | "gt" | "quot" | "apos") {
+            let Some(name) = found.get(1).map(|name| name.as_str()) else {
+                return found[0].to_string();
+            };
+            if matches!(name, "amp" | "lt" | "gt" | "quot" | "apos") {
                 return found[0].to_string();
             }
             let decoded = html_escape::decode_html_entities(&found[0]);
             if decoded == found[0] {
-                format!("&amp;{};", &found[1])
+                format!("&amp;{name};")
             } else {
-                decoded.into_owned()
+                // `&LT;` and the like stand for characters that would be markup
+                decoded
+                    .replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
+                    .replace('"', "&quot;")
             }
         })
         .into_owned()

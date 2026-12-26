@@ -757,3 +757,37 @@ fn test_notitle(#[case] adoc: &str) {
     assert_html_eq(&select(&html, "header, section[data-type=titlepage]"), "");
     assert!(html.contains("<title>T</title>"), "{html}");
 }
+
+/// In scripts, styles, CDATA and comments, `&name;` is not a character reference
+#[rstest]
+#[case::script("<script>a&&b;</script>")]
+#[case::style("<style>.a::after { content: \"&copy;\" }</style>")]
+#[case::cdata("<![CDATA[ &copy; ]]>")]
+#[case::comment("<!-- &copy; -->")]
+fn test_references_left_as_written(#[case] passthrough: &str) {
+    let html = render_htmlbook_embedded_from_str(&format!("++++\n{passthrough}\n++++\n"));
+    assert!(html.contains(passthrough), "{html}");
+}
+
+/// A reference to a markup character must not become markup
+#[test]
+fn test_references_to_markup_characters() {
+    let html = render_htmlbook_embedded_from_str("&LT;b&GT; &AMP; &QUOT; &nvlt;\n");
+    assert!(
+        html.contains("&lt;b&gt; &amp; &quot; &lt;\u{20d2}"),
+        "{html}"
+    );
+}
+
+/// The document's language is the header's
+#[test]
+fn test_language_changed_in_the_body() {
+    let html = render_htmlbook_from_str("= T\n\n:lang: fr\n\nx\n");
+    assert!(html.contains("lang=\"en\""), "{html}");
+}
+
+#[test]
+fn test_empty_positional_alt_is_kept() {
+    let html = render_htmlbook_embedded_from_str("image::a.png[\"\",100]\n");
+    assert!(html.contains("alt=\"\""), "{html}");
+}

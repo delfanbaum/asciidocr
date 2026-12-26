@@ -40,9 +40,14 @@ schema, with these departures:
 * Only a front cover image is marked up as a cover (`data-type="cover"`); other
   covers are elements with a class, which the schema doesn't allow between
   `<body>` and the first section
-* A book without a title has no title page, so text before its first chapter
-  sits directly in `<body>`
-* Passthrough content is output as written, whether or not it's XHTML
+* A book without a title, or with `:notitle:`, has no title page, so text before
+  its first chapter sits directly in `<body>`
+* A `[discrete]` heading is a section like any other, so at a chapter's level it
+  ends the chapter
+* A subtitle is split off at a colon; `:title-separator:` is ignored
+* Passthrough content is output as written, whether or not it's XHTML, except
+  that named character references outside scripts, styles, CDATA and comments
+  become their characters
 +
 The parser has no index terms (an `[index]` section is empty), equations, video,
 audio or table of contents, so the output has none of them.

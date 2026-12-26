@@ -263,7 +263,6 @@ impl Parser {
         // cleanup the final tree locations and xrefs
         // the IDs of sections that weren't given one, before cross references are resolved
         asg.generate_section_ids(&self.document_attributes);
-        asg.language = self.document_attributes.get("lang").cloned();
         asg.classify_sections(&self.document_attributes);
         self.add_reference_texts(&mut asg)?;
         asg.consolidate();

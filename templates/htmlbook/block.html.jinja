@@ -291,7 +291,7 @@ loading code simple.
 
 {#- An `alt=""` that was written is kept; without one, the file's name stands in -#}
 {%- macro render_img(target, attrs) -%}
-    {%- set alt = attrs.alt if attrs.alt is defined else (attrs.positional_1 or image_alt(target)) -%}
+    {%- set alt = attrs.alt if attrs.alt is defined else (attrs.positional_1 if attrs.positional_1 is defined else image_alt(target)) -%}
     <img src="{{ target | escape_attr }}" alt="{{ alt | escape_attr }}"/>
 {%- endmacro -%}
 
