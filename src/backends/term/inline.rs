@@ -149,7 +149,13 @@ impl Renderer<'_> {
                 let alt = reference
                     .metadata
                     .as_ref()
-                    .and_then(|metadata| metadata.attributes.get("positional_1").cloned())
+                    .and_then(|metadata| {
+                        let attributes = &metadata.attributes;
+                        attributes
+                            .get("alt")
+                            .or(attributes.get("positional_1"))
+                            .cloned()
+                    })
                     .unwrap_or_else(|| default_image_alt(&reference.target));
                 runs.push(Run::new(decode(&alt), styled(style::DIM).style).at(line));
             }
