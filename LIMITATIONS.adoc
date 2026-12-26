@@ -184,6 +184,8 @@ moment, we're targeting document creation.
 
 * Table titles aren't numbered, and column widths, spans and cell alignment are
   ignored
+* A table with no header row that is too wide to draw is shown one cell per
+  line, so which column a cell was in is lost
 * Source code isn't highlighted, and images are a placeholder with their alt
   text and path
 * With `--with-line-numbers`, a comment line inside a paragraph shifts the
