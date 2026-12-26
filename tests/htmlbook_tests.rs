@@ -747,3 +747,13 @@ fn test_a_file_included_twice_has_unique_ids() {
     assert!(html.contains("id=\"_chapter\""), "{html}");
     assert!(html.contains("id=\"_chapter_2\""), "{html}");
 }
+
+/// `:notitle:` leaves the title, and what goes with it, out of the body
+#[rstest]
+#[case::article("= T\nAnn\n:notitle:\n\ntext\n")]
+#[case::book("= T\nAnn\n:notitle:\n:doctype: book\n\n== C\n")]
+fn test_notitle(#[case] adoc: &str) {
+    let html = render_htmlbook_from_str(adoc);
+    assert_html_eq(&select(&html, "header, section[data-type=titlepage]"), "");
+    assert!(html.contains("<title>T</title>"), "{html}");
+}

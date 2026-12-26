@@ -23,12 +23,13 @@
 <body data-type="{{ document_type }}">
 {#- in a book, what comes before the first chapter goes on the title page, covers aside, which
     come before it #}
-{%- set titled = graph.header and graph.header.title %}
+{#- (without a heading there is nothing for a header to be about) #}
+{%- set titled = graph.header and graph.header.title and not (graph.attributes and "notitle" in graph.attributes) %}
 {%- set front = leading_blocks() if titled and document_type == "book" else 0 %}
 {%- for block in graph.blocks[:front] if is_cover(block) %}
     {{ render_top_block(block) }}
 {%- endfor %}
-{%- if graph.header and graph.header.title %}
+{%- if titled %}
     {#- a book's title has a page of its own; an article's heads it #}
     {%- set tag = "section" if document_type == "book" else "header" %}
     <{{ tag }}{% if tag == "section" %} data-type="titlepage"{% endif %}>

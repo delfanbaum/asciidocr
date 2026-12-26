@@ -872,6 +872,8 @@ conformance becomes a number we track.
 
 === Blocks (S–M each)
 
+* [ ] `:notitle:` hides the title in the Asciidoctor-style backend, as it does in
+  Asciidoctor and the HTMLBook backend
 * [ ] `[source]` on a paragraph, literal or open block makes it a listing, and
   `:source-language:` makes every listing a source block
 * [ ] Callout lists. *Decide* first: produce `ListVariant::Callout` from the
