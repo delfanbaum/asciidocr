@@ -38,6 +38,14 @@ Always pass `--all-features`: some code and tests only compile with their
 features on. Keep clippy and `cargo fmt --check` clean. `bacon` users have
 a `bacon.toml`.
 
+CI also validates HTMLBook output against the schema in
+[HTMLBook](https://github.com/oreillymedia/HTMLBook). To run that here, with
+`xmllint` and a clone of it:
+
+```console
+HTMLBOOK_SCHEMA=path/to/HTMLBook/schema cargo test --test htmlbook_schema_tests -- --ignored
+```
+
 For the Python bindings, in a virtual environment with `maturin` and `pytest`:
 
 ```console
