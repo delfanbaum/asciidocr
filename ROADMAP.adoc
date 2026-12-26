@@ -814,8 +814,8 @@ Decisions (2026-12-26):
 
 === HTMLBook (M)
 
-* [ ] Audit the backend against the specification and its schema, and list what
-  is missing here
+* [x] Audit the backend against the specification and its schema (2026-12-26).
+  What it found is below
 * [ ] Render the header: the title, subtitle and authors on a title page, and
   the author in the `<head>`. Formatting in the title (`= A _Fancy_ Title`) is
   kept there, as `<title>` can't hold it
@@ -835,7 +835,19 @@ Decisions (2026-12-26):
 * [ ] Content before the first section, which `<body>` can't hold directly.
   *Decide* how to wrap it
 * [ ] A full document that is XHTML5: the `xmlns`, closed `<meta>` elements, and
-  no named character references (`&mdash;`) other than XML's own
+  no named character references (`&mdash;`) other than XML's own, including the
+  ones the author typed. Until then the output can't be validated as it is
+* [ ] A sidebar's title is an `<h1>`, as the specification has had it since
+  2023; we write `<h5>`, which the schema rejects
+* [ ] A table's header cell with more than one paragraph puts `<p>` in `<th>`,
+  which the schema rejects (new in 0.5.1). Leave header cells unsplit, as the
+  Asciidoctor-style backend does
+* [ ] A description list whose last terms have no description ends without a
+  `<dd>`
+* [ ] A quote with the `[epigraph]` style gets `data-type="epigraph"`
+* [ ] IDs are unique: including a file twice repeats its sections' IDs
+* [ ] List in `LIMITATIONS.adoc` what HTMLBook has that the parser doesn't: index
+  terms, equations, video and audio, and a table of contents
 
 === Source blocks (S)
 
@@ -899,8 +911,6 @@ conformance becomes a number we track.
 * [ ] `[NOTE]` above a section heading leaves an empty admonition in the section
 * [ ] Of two anchors above a block, the first one's ID wins; in Asciidoctor the
   last does
-* [ ] Including the same file twice gives its sections the same ID in the HTML
-  (the second one's)
 * [ ] A one-column table's implicit header isn't recognized
 * [ ] The `comment` style: `[style=comment]` isn't recognized, nor is the style
   above a `NOTE:` paragraph, while `[ comment ]` (which Asciidoctor keeps) hides
