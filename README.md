@@ -219,6 +219,8 @@ alias asciidocr='wasm ~/Documents/wasm-bin/asciidocr.wasm'
 ```
 
 Then you can run `asciidocr` like you would on an actual computer. Marvelous!
+(WASI has less to say about files, so there two links to one file are taken for
+two files.)
 
 ## Project Goals 
 

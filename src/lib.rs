@@ -64,4 +64,7 @@ pub mod backends;
 pub mod errors;
 pub mod graph;
 pub mod parser;
+// public for the command-line tool, which is a crate of its own
+#[doc(hidden)]
+pub mod paths;
 pub mod scanner;

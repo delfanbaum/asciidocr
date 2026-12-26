@@ -11,6 +11,7 @@ use log::{info, warn};
 use once_cell::sync::Lazy;
 use regex::Regex;
 
+use crate::paths;
 use crate::scanner::{Token, TokenType};
 use crate::{errors::ParserError, scanner::Scanner};
 use crate::{graph::asg::Asg, graph::metadata::target_and_attrs_from_token};
@@ -85,8 +86,8 @@ impl Parser {
         let attributes = token.lexeme[token.lexeme.find('[').unwrap_or(0)..].to_string();
         let include = (resolved_target.clone(), attributes);
         // the whole document, included from inside itself
-        let includes_document =
-            include.1 == "[]" && self.origin_file.canonicalize().ok().as_ref() == Some(&include.0);
+        let includes_document = include.1 == "[]"
+            && paths::canonicalize(&self.origin_file).ok().as_ref() == Some(&include.0);
         let refusal = if includes_document || self.active_includes.contains(&include) {
             Some("includes itself")
         } else if self.active_includes.len() >= MAX_INCLUDE_DEPTH {
@@ -222,12 +223,12 @@ impl Parser {
                     resolved_target.push(parent)
                 }
             }
-            match resolved_target.join(target).canonicalize() {
+            match paths::canonicalize(&resolved_target.join(target)) {
                 Ok(p) => Ok(p),
                 Err(_) => Err(ParserError::TargetResolution(token_line, target.into())),
             }
         } else {
-            match self.origin_directory.join(target).canonicalize() {
+            match paths::canonicalize(&self.origin_directory.join(target)) {
                 Ok(p) => Ok(p),
                 Err(_) => Err(ParserError::TargetResolution(token_line, target.into())),
             }
