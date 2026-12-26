@@ -856,7 +856,7 @@ Decisions (2026-12-26):
 
 === Source blocks (S)
 
-* [ ] Keep the `source` style in the ASG, for `[source]` without a language and
+* [x] Keep the `source` style in the ASG, for `[source]` without a language and
   for `[,sh]`: the `term` backend gives neither line numbers, and the HTML
   backends don't mark them as code (`[,sh]` loses its language)
 
@@ -872,6 +872,8 @@ conformance becomes a number we track.
 
 === Blocks (S–M each)
 
+* [ ] `[source]` on a paragraph, literal or open block makes it a listing, and
+  `:source-language:` makes every listing a source block
 * [ ] Callout lists. *Decide* first: produce `ListVariant::Callout` from the
   parser (it's what the ASG schema has, and both HTML backends need to tell
   callout lists from ordered lists) or drop the variant

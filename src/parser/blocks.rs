@@ -12,7 +12,9 @@ use crate::{
     graph::metadata::target_and_attrs_from_token,
     graph::{
         asg::Asg,
-        blocks::{Block, BlockMacro, Break, LeafBlock, ParentBlock, Section, TableCell},
+        blocks::{
+            Block, BlockMacro, Break, LeafBlock, LeafBlockName, ParentBlock, Section, TableCell,
+        },
         header::Header,
         location::Location,
         metadata::ElementMetadata,
@@ -318,6 +320,11 @@ impl Parser {
             // the block is open (it takes the text that follows), so even after a `+` it stays
             // on the stack until it closes; only then is it attached
             self.open_pending_admonition();
+            if block.name == LeafBlockName::Listing
+                && let Some(metadata) = &mut self.metadata
+            {
+                metadata.apply_listing_style();
+            }
             self.push_block_to_stack(Block::LeafBlock(block))?;
             // note that we're to just add
             self.force_new_block = false;

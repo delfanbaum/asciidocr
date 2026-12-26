@@ -201,3 +201,13 @@ fn test_line_number_gutter_fits_an_included_file() {
 fn test_nested_list_after_an_attached_block() {
     assert_eq!(plain("* a\n+\npara\n\n** b\n"), "• a\n\n  para\n\n  ◦ b\n");
 }
+
+/// A source block is numbered whether or not it says its language
+#[rstest]
+#[case::no_language("[source]\n----\nx\n----\n", true)]
+#[case::language_without_the_style("[,sh]\n----\nx\n----\n", true)]
+#[case::plain_listing("----\nx\n----\n", false)]
+fn test_source_blocks_are_numbered(#[case] adoc: &str, #[case] numbered: bool) {
+    let text = plain(adoc);
+    assert_eq!(text.contains("1 │ x"), numbered, "{text}");
+}
