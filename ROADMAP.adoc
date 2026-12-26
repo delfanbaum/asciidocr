@@ -781,7 +781,7 @@ aren't about matching Asciidoctor's HTML, soon.
   so every backend joins the two
 * [x] WASI builds: includes don't resolve, and `-o` can overwrite the input
   file, as `fs::canonicalize` is unsupported there
-* [ ] Drop the macOS job from the pull request checks
+* [x] Drop the macOS job from the pull request checks
 
 == 0.5.2: More near-term fixes
 
