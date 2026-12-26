@@ -385,6 +385,22 @@ fn test_docx_missing_image_is_reported_once() {
     assert_eq!(stderr.matches("os error").count(), 1, "{stderr}");
 }
 
+/// Colors follow standard error, where the log goes, even when something else asks for them
+#[test]
+fn a_redirected_log_is_not_colored() {
+    let dir = dir_with("doc.adoc", "See <<nowhere>>.\n");
+    let warned = Command::new(env!("CARGO_BIN_EXE_asciidocr"))
+        .args(["doc.adoc", "-o", "-"])
+        .current_dir(dir.path())
+        .env("CLICOLOR_FORCE", "1")
+        .output()
+        .expect("Unable to run asciidocr");
+    assert!(warned.status.success());
+    let stderr = String::from_utf8_lossy(&warned.stderr);
+    assert!(stderr.contains("Unable to find xref"), "{stderr:?}");
+    assert!(!stderr.contains('\x1b'), "{stderr:?}");
+}
+
 /// The `term` backend's options, and where its output goes
 #[cfg(feature = "term")]
 mod term {

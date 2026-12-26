@@ -1,6 +1,9 @@
 //! Logging to standard error, with a way to hold warnings back to show them in the pager
 
-use std::sync::Mutex;
+use std::{
+    io::{IsTerminal, stderr},
+    sync::Mutex,
+};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use simple_logger::SimpleLogger;
@@ -33,6 +36,11 @@ impl Log for Logger {
 
 /// Starts logging at this level
 pub fn init(level: LevelFilter) {
+    // `SimpleLogger::init` does these two, but it would install the logger unwrapped
+    #[cfg(windows)]
+    simple_logger::set_up_windows_color_terminal();
+    colored::control::set_override(stderr().is_terminal());
+
     let logger = SimpleLogger::new().with_level(level).with_colors(true);
     log::set_max_level(level);
     log::set_boxed_logger(Box::new(Logger(logger))).expect("Unable to start logging");
