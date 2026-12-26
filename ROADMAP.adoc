@@ -791,30 +791,54 @@ aren't about matching Asciidoctor's HTML, soon.
   file is longer than the document
 * [x] `term`: a nested list after an attached block has no blank line before it
 
-== 0.5.2: More near-term fixes
+== 0.5.2: A proper HTMLBook
 
-* [ ] `term`: a `[source]` block with no language gets no line numbers
+Theme: the header, books and special sections the HTMLBook way, so that a tool
+building books from our HTML doesn't have to patch it up, with a few fixes
+alongside.
+
+Decisions (2026-12-26):
+
+* The `htmlbook` backend is strict HTMLBook. We aren't making an
+  easier-to-style HTML backend of our own: DOCX covers writers, and the
+  Asciidoctor-style backend covers anyone who wants a web page
+* An image keeps its `<figcaption>` without a title, empty: HTMLBook requires it
+
+=== HTMLBook (M)
+
+* [ ] Render the header: the title, subtitle and authors on a title page, and
+  the author in the `<head>`. Formatting in the title (`= A _Fancy_ Title`) is
+  kept there, as `<title>` can't hold it
+* [ ] Split a subtitle off the title (`Title: Subtitle`)
+* [ ] Render a `book` the HTMLBook way: `data-type="book"` on the body,
+  `<div data-type="part">` and `data-type="chapter"` for `==` sections. Leave
+  appendix labels to the stylesheet. *Decide* whether `==` is a chapter in an
+  article too
+* [ ] Special sections (`[dedication]`, `[preface]`, `[appendix]`, glossaries,
+  bibliographies, indexes) get the matching `data-type`
+* [ ] `<html lang>` follows `:lang:`, as hyphenation depends on it; it is always
+  `en` now
+* [ ] An image without alt text gets its file name as `alt`, as in the
+  Asciidoctor-style backend, and an `alt=""` that was written is kept
+
+=== Source blocks (S)
+
+* [ ] Keep the `source` style in the ASG, for `[source]` without a language and
+  for `[,sh]`: the `term` backend gives neither line numbers, and the HTML
+  backends don't mark them as code (`[,sh]` loses its language)
+
+*Done when:* the items above have tests, and a dry run of the Python release
+workflow has passed on the commit to be released, before the release is
+published.
 
 == 0.6: Asciidoctor parity and HTMLBook
 
 Theme: close the gaps between what a typical document uses and what we parse.
-The Asciidoctor-style backend's list of known gaps gets short, HTMLBook catches
-up with the header and document types, and TCK conformance becomes a number we
-track.
+The Asciidoctor-style backend's list of known gaps gets short, HTMLBook's
+structure is finished, and TCK conformance becomes a number we track.
 
 === HTMLBook (M)
 
-* [ ] Render the 0.3 header (title, author and metadata in the HTMLBook
-  `<head>` and the title page)
-* [ ] *Decide* first whether the HTML we want ourselves (easier to style than
-  Asciidoctor's) is the HTMLBook backend, or a backend of its own that is free to
-  differ, with `htmlbook` kept strict for people who need it (an O'Reilly
-  author, say). The items below assume a strict HTMLBook
-* [ ] Render a `book` the HTMLBook way: `data-type="book"` on the body,
-  `<div data-type="part">`, `data-type="chapter"` for `==` sections, and the
-  matching `data-type` for prefaces, appendixes, glossaries, bibliographies and
-  indexes. Leave appendix labels to the stylesheet. *Decide* whether `==` is a
-  chapter in an article too
 * [ ] Section headings by level (`<h1>` in `sect1`, `<h2>` in `sect2`, etc.),
   and sections one level apart even when a heading skips one
 * [ ] Content before the first section, which `<body>` can't hold directly.
@@ -829,8 +853,6 @@ track.
   callout lists from ordered lists) or drop the variant
 * [ ] Table column widths (`cols="3,1,1"`), then column and row spanning (`2+|`,
   `.2+|`), then cell alignment and styles (`a|`, `^`, `>`)
-* [ ] `[source]` without a language: the ASG needs to keep the style, so the
-  Asciidoctor-style backend can emit `<pre class="highlight"><code>`
 * [ ] Checklists (`+* [x]+`, `+* [ ]+`)
 * [ ] Description list markers after a space: Asciidoctor makes `Term :: def`
   (and `Term ;; def`) a description list, while we keep it as text (see
@@ -974,8 +996,7 @@ investigate it, move it earlier or ask about it. Revisit only if a TCK test we
 want to pass needs them.
 
 *Done when:* the Asciidoctor-style backend's section of `LIMITATIONS.adoc` lists
-only admonition icons, HTMLBook renders the header and `book` structure, and
-the TCK's status is researched and, if it's ready, its pass count is published.
+only admonition icons, and the TCK's status is researched and, if it's ready, its pass count is published.
 
 == Beyond 0.6
 
