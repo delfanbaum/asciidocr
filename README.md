@@ -1,47 +1,66 @@
 # asciidocr
 
-A(n in-progress, but more or less functional) Rust tool/library for processing
-Asciidoc files.
-
-_Now with a fairly high-functioning `docx` backend_! (See feature flag.)
-
-_And, starting in 0.2.0, an Asciidoctor-style HTML backend_! (`-b asciidoctor`):
-targeting the same markup and classes that Asciidoctor produces, so you can use
-their stylesheets or shove it into whatever else expects Asciidoctor
-output.
-
-## Installation
-
-The crate provides an `asciidocr` executable with a default HTML build
-(HTMLBook) as well as an Asciidoctor-style HTML backend. Behind the `json`
-feature, it provides a `json` backend that can be used to check against
-the still-in-progress asciidoc official spec/technology compatibility toolkit.
-A `docx` backend is included by default (the `docx` feature).
-
-To install from `crates.io`:
+A Rust command-line tool and library for converting AsciiDoc files, for people
+who write articles, stories and books. There are [Python bindings](#usage-python),
+too.
 
 ```console
 $ cargo install asciidocr
+$ asciidocr story.adoc                     # HTML, in story.html
+$ asciidocr -b docx --title-page story.adoc  # a manuscript, in story.docx
 ```
 
-To install from source, clone and `cd` into the repo and run:
+It's still in progress, but it's functional: most common AsciiDoc works, and
+what doesn't is listed in [`LIMITATIONS.adoc`](LIMITATIONS.adoc).
+
+## Backends
+
+Choose one with `-b`:
+
+| Backend | What you get | Cargo feature |
+| --- | --- | --- |
+| `htmlbook` (the default) | [HTMLBook](https://oreillymedia.github.io/HTMLBook/), checked against its schema | always included |
+| `asciidoctor` | The markup and classes Asciidoctor produces, for use with its stylesheets (which aren't included) | always included |
+| `docx` | A manuscript, like what you might send to a publisher or literary journal | `docx` (on by default) |
+| `term` | Styled text to read in the terminal | `term` |
+| `json` | The parsed document (its Abstract Syntax Graph), for checking against the AsciiDoc [compatibility toolkit](https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck) | `json` |
+
+Documents can be articles (the default) or books: with `:doctype: book`, the HTML
+and `docx` backends handle parts, chapters, and special sections such as
+prefaces and appendices.
+
+## Installation
+
+From `crates.io`, with the default features or with every backend:
 
 ```console
-$ cargo install --path .
+$ cargo install asciidocr
+$ cargo install asciidocr --features json,term
 ```
 
-The `docx` backend is included. To leave it out (and its dependencies), turn off
-the default features and keep the command-line tool:
+To leave out `docx` and its dependencies:
 
 ```console
 $ cargo install asciidocr --no-default-features --features cli
 ```
 
-The `json` backend is not included by default; add it with `--features json`.
-Nor is the `term` backend, which shows a document in the terminal; add it with
-`--features term` (`cargo install asciidocr --features term`).
+To install from source, clone the repo, `cd` into it and run
+`cargo install --path .`.
 
-## Reading in the Terminal
+## Usage (Command-Line)
+
+```console
+$ asciidocr book.adoc                  # writes book.html
+$ asciidocr book.adoc -o out.html      # names the output file
+$ asciidocr -e -b asciidoctor a.adoc -o -  # only the <body> contents, to stdout
+$ cat a.adoc | asciidocr - -o -        # reads from stdin
+$ asciidocr -c story.adoc              # counts the words instead
+```
+
+A missing include stops the conversion, unless you pass `-x`. `asciidocr --help`
+lists all of the options.
+
+### Reading in the Terminal
 
 With the `term` feature, `asciidocr -b term file.adoc` shows a document as
 styled text, wrapped to 80 columns or to a narrower terminal, in your pager:
@@ -56,196 +75,6 @@ styled text, wrapped to 80 columns or to a narrower terminal, in your pager:
 * `--no-code-numbers` leaves the line numbers off source blocks
 * `--warnings=off` hides the document's warnings, which are otherwise shown
   above it in the pager, or on standard error
-
-## Usage (Command-Line)
-
-Here's the usage with all features enabled (the `json` and `term` backends need
-`--features json,term`):
-
-```console
-$ asciidocr --help
-A pure-Rust CLI and library for processing and converting asciidoc files
-
-Usage: asciidocr [OPTIONS] <FILE>
-
-Arguments:
-  <FILE>
-          Asciidoc file for processing (.adoc, .asciidoc or .txt). To read from standard input (stdin), use "-"
-
-Options:
-  -o, --out-file <OUTPUT>
-          Optionally provide a filename for the output. To send to standard out (stdout), use "-"
-
-  -b, --backend <BACKEND>
-          Optionally select a backend for conversion
-          
-          [default: htmlbook]
-
-          Possible values:
-          - htmlbook:    Produces "Htmlbook-like" HTML documents
-          - asciidoctor: Produces Asciidoctor-styled and classed HTML Documents; note that this does NOT include the Asciidoctor CSS, but is rather only compatible with it
-          - json:        Produces the Abstract Syntax Tree generated by the parser as json. When STDIN ("-") is provided as FILE, this backend serves as an Asciidoc TCK adapter
-          - docx:        Produces a "manuscript-styled" DOCX document
-          - term:        Produces styled text to read in a terminal
-
-  -c, --count-words
-          Print the document's word count (excluding comments, markup characters, etc.) instead of converting it
-
-  -e, --embedded
-          If this flag is given alongside an HTML backend (htmlbook or asciidoctor), an "embeddable" document is output, i.e., one that includes only the <body> element contents (excluding any headers, footers, etc.)
-
-  -v, --verbose
-          Show verbose processing output
-
-  -d, --debug
-          Show debug processing output
-
-  -x, --allow-unresolved-targets
-          Allow missing resources: by default, a missing include fails the conversion (a missing image only logs a warning, except with the docx backend, which needs the file). With this option, a missing include is skipped with a warning, and other targets aren't checked. (The docx backend doesn't support it.)
-
-      --title-page
-          Give a docx manuscript a title page, with contact details (the author, and the `address`, `address2`, `address3` and `phone` attributes), the word count, the title and the byline
-
-      --round-word-count
-          Round the title page's word count to the nearest hundred
-
-      --width <N>
-          Wrap the term backend's lines at this many columns [default: 80, or the terminal's width if that is narrower]
-
-      --color <WHEN>
-          Style the term backend's output; `auto` does in a terminal, unless `NO_COLOR` is set [default: auto]
-          
-          [possible values: auto, always, never]
-
-      --links <HOW>
-          How the term backend shows links; `auto` shows the address unless the terminal is known to make links [default: auto]
-          
-          [possible values: auto, clickable, inline]
-
-      --with-line-numbers
-          Show the source line each line of the term backend's output starts on
-
-      --no-code-numbers
-          Don't number the lines of source blocks in the term backend's output
-
-      --no-pager
-          Print the term backend's output instead of paging it. The pager is `ASCIIDOCR_PAGER`, `PAGER` or `less`
-
-      --warnings <ON|OFF>
-          Whether the term backend shows the document's warnings [default: on]
-          
-          [possible values: on, off]
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
-
-```
-
-## Limitations
-
-`asciidocr` currently produces "Htmlbook"-style or Asciidoctor-style HTML for
-all handled blocks/inlines, and produces `docx` files: prose, headings, lists,
-tables, images, footnotes and books work. The output has only been checked in
-LibreOffice. *Fair warning*: a few things are still left out of `docx` files
-(inline images, say; see `LIMITATIONS.adoc`). It should, however, be good to go
-for your next great short story.
-
-`asciidocr` (more or less) parses the vast majority of "common" asciidoc markup
-features. Some things it does _not_ do (yet):
-
-* Checklists
-* Conditionals
-* Complex table markup
-* The "subs" attribute in blocks
-
-For a more complete list of the current limitations and caveats, see
-`LIMITATIONS.adoc`.
-
-## Recent Additions
-
-That said, new language features are being added in addition to other
-capabilities with each release -- if there's something you want but don't
-have, please open an issue. The most up-to-date information will be found on
-each release's page, but some language features recently introduced include:
-
-* Lists that follow Asciidoctor's rules: nested lists (`**`, `..`, `-`, `1.`),
-  blank lines between items, and list continuations (`+`), in description lists
-  too, with nested lists at their indent level in `docx` files
-* An Asciidoctor-style HTML backend (`-b asciidoctor`), checked against
-  Asciidoctor's own output, and an "embedded" mode (`-e`) for both HTML backends
-* Escaping of special characters (`<`, `>`, `&`) in the HTML backends
-* Multi-stanza `[verse]` blocks, and sections after sidebars, tables, etc.,
-  that used to nest inside them
-* Handling for tagged regions (`tag::foo[]`, `include::bar.txt[tag=foo]`, etc.)
-* Filtering included files by line (`include::foo.txt[lines=4..20]`, etc.),
-  including "end of file" filtering (`[lines=5..-1]`)
-
-
-## Wasm Build for a-Shell (Asciidoc on iOS)
-
-This may just be a personal problem, but as an iOS user, I would like to be
-able to convert asciidoc files. Specifically, I would like to be able to convert
-my asciidoc files into `docx` files to send to for folks when I'm on the go.
-
-[Wasm to the rescue](https://bianshen00009.gitbook.io/a-guide-to-a-shell/lets-do-more-for-it/webassembly-for-a-shell)!
-
-Although I'm still testing this, `asciidocr` seems to work just fine in
-[a-Shell](https://holzschu.github.io/a-Shell_iOS/), specifically a-Shell mini,
-with `all-features` enabled (`docx` rendering seems fine!).
-
-To have this yourself, clone the repo, and do the following:
-
-```bash
-# add the target
-rustup target add wasm32-wasip1
-
-# build asciidocr as a .wasm bin with all features in release mode
-cargo build --all-features --target wasm32-wasip1 -r
-```
-
-Then, one way or another, get it over to your iOS device (I used iCloud Drive,
-you can also Airdrop, email it to yourself as the bin is very small, etc.), then
-put it somewhere easy to find. I added it to a `~/Documents/wasm-bin` directory.
-
-You can run it from there, or for convenience, add something like the following
-to your `~/Documents/.profile` (remembering that the "root" of a-Shell is
-`~/Documents`, because iOS):
-
-```
-alias asciidocr='wasm ~/Documents/wasm-bin/asciidocr.wasm'
-```
-
-Then you can run `asciidocr` like you would on an actual computer. Marvelous!
-(WASI has less to say about files, so there two links to one file are taken for
-two files.)
-
-## Project Goals 
-
-A non-exhaustive list:
-
-* Coverage of the majority, if not all, asciidoc language features (✓)
-* Passes the [language compatibility toolkit](https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck) tests
-* Clean, simple HTML output as a default (✓)
-* HTML output that is compatible with Asciidoctor's stylesheets (✓)
-* Native "document" (`docx`) output in a "manuscript" 
-  template, like what you might send to a publisher or literary journal (✓ with `docx` feature)
-* PyO3 hooks/project for use inside Python contexts (✓, see "Usage (Python)")
-
-## Contributing
-
-Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Similar Projects
-
-Great minds think alike, and as such, a few other people are working on asciidoc
-tools in Rust now, too. Here are at least a few I know about:
-
-* [`asciidork`](https://github.com/jaredh159/asciidork)
-* [`acdc`](https://github.com/nlopes/acdc/tree/main/acdc-parser)
-* [`asciidoc-parser`](https://github.com/scouten/asciidoc-parser)
 
 ## Usage (Library)
 
@@ -293,13 +122,94 @@ asciidocr.parse_file("story.adoc").to_docx("story.docx", title_page=True)
 Text parsed from a string reads no files unless you pass `base_dir`. See
 [`python/README.md`](python/README.md) for the rest.
 
-## Known Bugs
+## Limitations
 
-Things that _should_ work, but are currently acting up:
+Some things `asciidocr` does _not_ do (yet):
 
-* `+++inline passthroughs+++` (the `pass:[]` form works); deferred to 0.7
+* Tables of contents
+* Checklists
+* Table column widths, spans and cell alignment
+* The `subs` attribute on blocks
+* `+++inline passthroughs+++` (use `pass:[]`)
+* Conditionals (`ifdef::[]`, etc.), which aren't currently planned
 
-See `LIMITATIONS.adoc` for more.
+`docx` files leave out inline images, and have only been checked in LibreOffice:
+if one looks wrong in Word, please open an issue.
 
-If you discover other bugs, please open an
+[`LIMITATIONS.adoc`](LIMITATIONS.adoc) has the full list, and
+[`ROADMAP.adoc`](ROADMAP.adoc) what's planned. What's new is on the
+[releases page](https://github.com/delfanbaum/asciidocr/releases).
+
+## Wasm Build for a-Shell (Asciidoc on iOS)
+
+This may just be a personal problem, but as an iOS user, I would like to be
+able to convert asciidoc files. Specifically, I would like to be able to convert
+my asciidoc files into `docx` files to send to for folks when I'm on the go.
+
+[Wasm to the rescue](https://bianshen00009.gitbook.io/a-guide-to-a-shell/lets-do-more-for-it/webassembly-for-a-shell)!
+
+Although I'm still testing this, `asciidocr` seems to work just fine in
+[a-Shell](https://holzschu.github.io/a-Shell_iOS/), specifically a-Shell mini,
+with `all-features` enabled (`docx` rendering seems fine!).
+
+To have this yourself, clone the repo, and do the following:
+
+```bash
+# add the target
+rustup target add wasm32-wasip1
+
+# build asciidocr as a .wasm bin with all features in release mode
+cargo build --all-features --target wasm32-wasip1 -r
+```
+
+Then, one way or another, get it over to your iOS device (I used iCloud Drive,
+you can also Airdrop, email it to yourself as the bin is very small, etc.), then
+put it somewhere easy to find. I added it to a `~/Documents/wasm-bin` directory.
+
+You can run it from there, or for convenience, add something like the following
+to your `~/Documents/.profile` (remembering that the "root" of a-Shell is
+`~/Documents`, because iOS):
+
+```
+alias asciidocr='wasm ~/Documents/wasm-bin/asciidocr.wasm'
+```
+
+Then you can run `asciidocr` like you would on an actual computer. Marvelous!
+(One caveat: WASI can't tell when two links point to the same file, so be careful
+that `-o` doesn't name a link to your input.)
+
+## Project Goals
+
+A non-exhaustive list:
+
+* Coverage of the majority, if not all, of the AsciiDoc features that writers use
+* Clean, simple HTML output as a default (✓)
+* HTML output that is compatible with Asciidoctor's stylesheets (✓)
+* `docx` output in a manuscript format (✓)
+* Python bindings (✓)
+* Passing the language
+  [compatibility toolkit](https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck)'s
+  tests
+
+## Contributing
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). If you find
+a bug, or there's something you want but don't have, please open an
 [issue](https://github.com/delfanbaum/asciidocr/issues).
+
+## Similar Projects
+
+Great minds think alike, and as such, other people are working on AsciiDoc tools
+in Rust, too. Here are a few I know about:
+
+* [`acdc`](https://github.com/nlopes/acdc): converts to HTML, PDF, Markdown, man
+  pages and the terminal (its terminal output inspired ours)
+* [`adocers`](https://github.com/AlexanderThaller/adocers): HTML, and PDF by way
+  of Typst
+* [`adoctra`](https://github.com/avskor/adoctra): HTML, DOCX and JSON, and a
+  desktop editor
+* [`asciidoc-parser`](https://github.com/asciidoc-rs/asciidoc-parser): a parser
+  library, with an HTML renderer in
+  [`asciidoc-html5`](https://github.com/asciidoc-rs/asciidoc-html5)
+* [`asciidork`](https://github.com/jaredh159/asciidork): HTML, and it runs in the
+  browser
