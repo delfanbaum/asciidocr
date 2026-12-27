@@ -5,7 +5,7 @@ recursively (e.g., a list calling render_block). This also keeps the template
 loading code simple.
 
 -#}
-{%- from "inline.html" import render_inline -%}
+{%- from "inline.html" import render_inline, linked_image -%}
 
 {%- macro render_block(block) -%}
 
@@ -361,7 +361,13 @@ loading code simple.
     {%- if block.title -%}
         {{ render_title_for_block(block) }}
     {%- endif -%}
-    {{ render_img(block.target, attrs) }}
+    {%- if attrs.link -%}
+        {#- (the HTMLBook schema has no links directly in a figure) -#}
+        {%- set img -%}{{ render_img(block.target, attrs) }}{%- endset -%}
+        <div>{{ linked_image(block.metadata, img) }}</div>
+    {%- else -%}
+        {{ render_img(block.target, attrs) }}
+    {%- endif %}
     {#- HTMLBook requires a caption, empty for an image without a title -#}
     <figcaption>{%- for inline in block.caption -%}
         {{- render_inline(inline) -}}

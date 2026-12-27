@@ -136,7 +136,7 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   ("Figure 1."), section ids, footnotes and image alt text need per-render state or helpers, so
   they are template functions registered in `src/backends/asciidoctor.rs` (`next_number`,
   `register_footnote`/`footnotes`, `image_alt`) and, for both backends, `src/backends/html.rs`
-  (`section_id`, `warn`). `section_id(block)` returns the section's ID:
+  (`section_id`, `link_rel`, `warn`). `section_id(block)` returns the section's ID:
   its explicit one, or the one the parser generated (`src/graph/ids.rs`, which follows
   Asciidoctor's algorithm). Generated IDs are kept out of the JSON output (a `#[serde(skip)]`
   field), because the TCK's expected ASG has none. So are the document type and each section's

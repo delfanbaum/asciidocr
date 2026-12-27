@@ -17,3 +17,15 @@ text
 == Two
 
 text
+
+=== Anchors and Links [[anchors-and-links]]
+
+An [[anchor]]anchor, [#marked]#text with an ID#, and [.big#strong]*strong text*
+with one. See <<anchor,the anchor>>, <<marked>> and <<anchors-and-links>>.
+
+A link https://example.com[in a new window^], and one
+https://example.com[with attributes,role=big,id=the-link,title="A title",opts=nofollow].
+
+image::image.png[An image,link=https://example.com,window=_blank]
+
+An image:image.png[inline image,link=https://example.com] in a link.

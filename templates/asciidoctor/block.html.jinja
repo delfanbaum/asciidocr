@@ -5,7 +5,7 @@ each other recursively. The markup follows Asciidoctor's (so that its stylesheet
 HTMLBook's.
 
 -#}
-{%- from "inline.html" import render_inlines, alt_text -%}
+{%- from "inline.html" import render_inlines, alt_text, linked_image -%}
 
 {%- macro render_block(block) -%}
 {%- if block.name == "paragraph" -%}
@@ -393,7 +393,8 @@ HTMLBook's.
 {%- macro render_image(block) %}
 <div{{ wrapper_attrs(block, "imageblock") }}>
 <div class="content">
-<img src="{{ block.target | escape_attr }}" alt="{{ alt_text(block.target, block.metadata) }}">
+{%- set img -%}<img src="{{ block.target | escape_attr }}" alt="{{ alt_text(block.target, block.metadata) }}">{%- endset %}
+{{ linked_image(block.metadata, img) }}
 </div>
 {%- if block.caption %}
 <div class="title">Figure {{ next_number("figure") }}. {{ render_inlines(block.caption) }}</div>

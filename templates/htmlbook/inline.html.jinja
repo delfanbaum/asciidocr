@@ -5,7 +5,23 @@
 {%- if rel %} rel="{{ rel }}"{% endif -%}
 {%- endmacro -%}
 
+{#- An image, in a link if it has a `link=` -#}
+{%- macro linked_image(metadata, img) -%}
+{%- set link = metadata.attributes.link if metadata and metadata.attributes else none -%}
+{%- if link -%}<a href="{{ link | escape_attr }}"{{ window_attrs(metadata) }}>{{ img }}</a>{%- else -%}{{ img }}{%- endif -%}
+{%- endmacro -%}
+
 {%- macro render_inline(inline) -%}
+{%- if inline.name == "ref" and inline.variant == "image" -%}
+    {%- set img -%}{{ render_plain_inline(inline) }}{%- endset -%}
+    {{- linked_image(inline.metadata, img) -}}
+{%- else -%}
+    {{- render_plain_inline(inline) -}}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- An inline without the link that an image can have around it -#}
+{%- macro render_plain_inline(inline) -%}
 {%- if inline.name == "linebreak" -%}
     <br />
 {%- elif inline.name == "ref" and inline.variant == "anchor" -%}

@@ -981,7 +981,8 @@ conformance becomes a number we track.
   title (which should set its ID), and IDs on inline text (`+[#id]#text#+`)
 * [x] Link attributes (`+[Text^]+`, `role=`, `window=`), which were shown in the
   link's text
-* [ ] `link=` on an image
+* [x] `link=` on an image, in HTML
+* [ ] `link=` on an image in DOCX and in the terminal
 * [ ] A mark that is never closed in a link's text (`+https://x.com[x^2]+`) formats
   the rest of it; it should be text
 * [ ] Built-in attributes: `+{nbsp}+`, `+{zwsp}+`, `+{amp}+` and the like

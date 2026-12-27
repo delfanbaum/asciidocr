@@ -28,6 +28,12 @@
 {%- if rel %} rel="{{ rel }}"{% endif -%}
 {%- endmacro -%}
 
+{#- An image, in a link if it has a `link=` -#}
+{%- macro linked_image(metadata, img) -%}
+{%- set link = metadata.attributes.link if metadata and metadata.attributes else none -%}
+{%- if link -%}<a class="image" href="{{ link | escape_attr }}"{{ window_attrs(metadata) }}>{{ img }}</a>{%- else -%}{{ img }}{%- endif -%}
+{%- endmacro -%}
+
 {%- macro render_inline(inline) -%}
 {%- if inline.name == "linebreak" -%}
     <br>
@@ -58,7 +64,8 @@
     {%- if inline.inlines -%}{{- render_inlines(inline.inlines) -}}{%- else -%}{{- inline.target | escape_text -}}{%- endif -%}
     </a>
 {%- elif inline.name == "ref" and inline.variant == "image" -%}
-    <span class="image"><img src="{{ inline.target | escape_attr }}" alt="{{ alt_text(inline.target, inline.metadata) }}"></span>
+    {%- set img -%}<img src="{{ inline.target | escape_attr }}" alt="{{ alt_text(inline.target, inline.metadata) }}">{%- endset -%}
+    <span class="image">{{ linked_image(inline.metadata, img) }}</span>
 {%- elif inline.name == "ref" and inline.variant == "xref" -%}
     <a href="#{{ inline.target | escape_attr }}">
     {%- if inline.inlines -%}{{- render_inlines(inline.inlines) -}}{%- else -%}[{{ inline.target | escape_text }}]{%- endif -%}

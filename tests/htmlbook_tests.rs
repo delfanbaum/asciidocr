@@ -893,3 +893,21 @@ fn test_link_attributes() {
         <a class="r s" id="x" href="https://a.com" title="a &quot;b&quot;" rel="nofollow">T</a>"#,
     );
 }
+
+/// An image with a `link=` is in a link, which HTMLBook's schema only allows in a figure inside
+/// something else
+#[test]
+fn test_image_links() {
+    let html = render_htmlbook_embedded_from_str(
+        "image::a.png[A,link=b.html,window=_blank]\n\nc image:a.png[A,link=b.html] d\n",
+    );
+    assert_html_eq(
+        &select(&html, "figure"),
+        r#"<figure><div><a href="b.html" target="_blank" rel="noopener"><img src="a.png" alt="A"/></a></div>
+        <figcaption></figcaption></figure>"#,
+    );
+    assert_html_eq(
+        &select(&html, "p"),
+        r#"<p>c <a href="b.html"><img src="a.png" alt="A"/></a> d</p>"#,
+    );
+}
