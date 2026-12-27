@@ -553,8 +553,9 @@ pub(crate) struct LinkText {
 }
 
 impl LinkText {
-    /// From a token for a link that has attributes (see [`link_text`])
-    pub(crate) fn from_token(token: &Token) -> Self {
+    /// From a token for a link that has attributes (see [`link_text`]). `fill_in` puts in the
+    /// values of the document attributes they refer to
+    pub(crate) fn from_token(token: &Token, fill_in: impl Fn(&str) -> String) -> Self {
         let (before, inside) = token.lexeme.split_once('[').unwrap_or((&token.lexeme, ""));
         let inside = inside.strip_suffix(']').unwrap_or(inside);
         let start = before.len() + 1;
@@ -580,7 +581,7 @@ impl LinkText {
             // there is no text, only attributes
             (text_start, text, rest) = (0, String::new(), &inside);
         }
-        let mut attributes = extract_attributes(&rest.replace("\\]", "]"));
+        let mut attributes = extract_attributes(&fill_in(&rest.replace("\\]", "]")));
         let address = before.strip_prefix("mailto:");
         let query = address.and_then(|_| take_mail_query(&mut attributes));
         metadata.add_link_attributes(&attributes);

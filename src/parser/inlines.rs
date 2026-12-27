@@ -323,9 +323,13 @@ impl Parser {
             start,
             query,
             metadata,
-        } = LinkText::from_token(&token);
+        } = LinkText::from_token(&token, |attributes| self.fill_in_attributes(attributes));
+        let mut link = token.clone();
+        if let Some((target, rest)) = token.lexeme.split_once('[') {
+            link.lexeme = format!("{}[{rest}", self.fill_in_attributes(target));
+        }
         self.push_link(Inline::InlineRef(InlineRef::new_link_with_attributes(
-            &token, query, metadata,
+            &link, query, metadata,
         )));
         self.parse_reference_text(&text, token.line, token.startcol - 1 + start, asg)?;
         self.parse_inline_macro_close(token.closing_bracket())

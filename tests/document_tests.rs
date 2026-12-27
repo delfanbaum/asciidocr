@@ -481,3 +481,18 @@ fn test_set_attributes_are_kept_between_documents() {
     assert_eq!(text(":x: 2\n:y: 3\n\n{x} {y}\n"), "2 3");
     assert_eq!(text("{x} {y}\n"), "1 {y}");
 }
+
+/// An include's file and options can be in attributes
+#[test]
+fn test_attributes_in_includes() {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    std::fs::create_dir(dir.path().join("parts")).expect("Unable to make a directory");
+    std::fs::write(dir.path().join("parts/a.adoc"), "one\ntwo\nthree\n")
+        .expect("Unable to write a file");
+    let graph = asciidocr::parser::Parser::new(dir.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new(
+            ":dir: parts\n:which: 2\n\ninclude::{dir}/a.adoc[lines={which}]\n",
+        ))
+        .expect("Failed to parse document");
+    assert_eq!(graph.blocks[0].block_text().trim(), "two");
+}

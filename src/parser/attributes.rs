@@ -6,6 +6,8 @@ use regex::{Captures, Regex};
 
 use crate::graph::substitutions::built_in_attribute;
 
+use crate::scanner::{Token, TokenType};
+
 use super::Parser;
 
 impl Parser {
@@ -20,8 +22,8 @@ impl Parser {
     }
 
     /// This text (a link's target, say, or an attribute list) with the values of the attributes
-    /// it refers to. References to attributes that aren't set stay, with a warning, and so do
-    /// escaped ones (`\{name}`)
+    /// it refers to. References to attributes that aren't set stay, with a warning, and escaped
+    /// ones (`\{name}`) lose their backslash
     pub(super) fn fill_in_attributes(&self, text: &str) -> String {
         static REFERENCE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\\?\{(\w[\w-]*)\}").unwrap());
         if !text.contains('{') {
@@ -29,8 +31,8 @@ impl Parser {
         }
         REFERENCE
             .replace_all(text, |found: &Captures| {
-                if found[0].starts_with('\\') {
-                    return found[0].to_string();
+                if let Some(reference) = found[0].strip_prefix('\\') {
+                    return reference.to_string();
                 }
                 self.attribute_value(&found[1]).unwrap_or_else(|| {
                     warn!("Missing document attribute: {}", &found[1]);
@@ -38,5 +40,31 @@ impl Parser {
                 })
             })
             .into_owned()
+    }
+
+    /// Fills in the attributes in a macro's target and in attribute lists. A link's text (or a
+    /// cross reference's) stays as it is, because it is parsed later, and so is the token for a
+    /// link with attributes (see `parse_link_with_attributes`)
+    pub(super) fn fill_in_token(&self, mut token: Token) -> Token {
+        let end = match token.token_type() {
+            TokenType::BlockImageMacro
+            | TokenType::InlineImageMacro
+            | TokenType::Include
+            | TokenType::LinkMacro
+            | TokenType::Hyperlink
+            | TokenType::BlockAnchor
+            | TokenType::ElementAttributes
+            | TokenType::InlineStyle => token.lexeme.len(),
+            TokenType::CrossReference => token.lexeme.find(',').unwrap_or(token.lexeme.len()),
+            _ => return token,
+        };
+        if token.lexeme[..end].contains('{') {
+            let (target, text) = token.lexeme.split_at(end);
+            token.lexeme = self.fill_in_attributes(target) + text;
+            if token.literal.is_some() {
+                token.literal = Some(token.lexeme.clone());
+            }
+        }
+        token
     }
 }

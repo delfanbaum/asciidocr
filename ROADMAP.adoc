@@ -986,10 +986,10 @@ conformance becomes a number we track.
 * [ ] A mark that is never closed in a link's text (`+https://x.com[x^2]+`) formats
   the rest of it; it should be text
 * [x] Built-in attributes: `+{nbsp}+`, `+{zwsp}+`, `+{amp}+` and the like
-* [ ] Attribute references in link targets, image paths and attribute lists
-  (`link:{url}/b[T]`, `image::{dir}/a.png[]`, `[quote,{author}]`) are kept as
-  written, and a URL or an email address in an attribute's value isn't a link
-  (`+{url}[Text]+`)
+* [x] Attribute references in link targets, image and include paths, attribute
+  lists and other attributes' values
+* [ ] Links that start in an attribute (`+{url}[Text]+`), and URLs and email
+  addresses in attributes' values
 * [ ] `+pass:q[]+` (a passthrough with substitutions) keeps its markup
 * [x] `+=>+` wasn't replaced by an arrow. (In inline code, arrows stay as written)
 * [ ] Text between single plus signs is formatted, and set as

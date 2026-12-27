@@ -442,6 +442,7 @@ impl Parser {
             self.end_list_item_at_block(asg)?;
         }
 
+        let token = self.fill_in_token(token);
         match token.token_type() {
             // document header, headings and section parsing
             TokenType::Heading1 => self.parse_title(token, asg),

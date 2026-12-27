@@ -1,0 +1,32 @@
+:host: example.com
+:dir: images
+:name: a
+:who: Jane Doe
+:role: big
+:id: the-id
+:lang: ruby
+:window: _blank
+:title: A *title*
+
+Links: https://{host}[Text], https://{host}/{dir}, link:{dir}/{name}.html[Text], link:{dir}[],
+https://{host}[{who},role={role},window={window}], https://{host}[{who}^] and mailto:{name}@{host}[Text].
+
+Images: image:{dir}/{name}.png[{who}] and image:{dir}/{name}.png[link=https://{host}].
+
+References: <<{id}>>, <<{id},{who}>>; styles: [.{role}]*bold* and [.{role}]#text#.
+
+image::{dir}/{name}.png[{who},link={name}.html]
+
+[#{id}.{role}]
+A paragraph.
+
+[quote,{who},{title}]
+A quote.
+
+[source,{lang}]
+----
+{lang} https://{host}[Text]
+----
+
+[{role}]
+Not set: https://example.com/{unset}[Text] and image:{unset}.png[Text].
