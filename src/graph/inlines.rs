@@ -293,7 +293,22 @@ impl Inline {
         }
     }
 
+    /// The inlines directly inside this one, to change them
+    pub(crate) fn children_mut(&mut self) -> &mut [Inline] {
+        match self {
+            Inline::InlineSpan(span) => &mut span.inlines,
+            Inline::InlineRef(iref) => &mut iref.inlines,
+            Inline::InlineLiteral(_) | Inline::InlineBreak(_) => &mut [],
+        }
+    }
+
+    /// Gives a cross reference without text the title of what it refers to, and does the same for
+    /// those inside this inline
     pub(crate) fn attempt_xref_standardization(&mut self, id_hash: &HashMap<String, Vec<Inline>>) {
+        // (before it takes a title, whose own cross references could lead back here)
+        for child in self.children_mut() {
+            child.attempt_xref_standardization(id_hash);
+        }
         if let Inline::InlineRef(iref) = self
             && matches!(iref.variant, InlineRefVariant::Xref)
         {

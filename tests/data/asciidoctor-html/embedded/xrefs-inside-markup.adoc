@@ -1,0 +1,9 @@
+Bold *<<x>>*, in both *_<<x>>_*, and in a link: https://example.com[the *<<x>>* one].
+
+.Shows <<x>>
+image::a.png[A]
+
+About <<x>>:: A term with a reference in it.
+
+[[x]]
+== The _Section_

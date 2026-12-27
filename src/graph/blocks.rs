@@ -403,6 +403,7 @@ impl Block {
                 }
             }
             Block::DListItem(block) => {
+                inlines.extend(block.terms.iter_mut().flatten());
                 inlines.extend(block.principal.iter_mut());
                 for child in block.blocks.iter_mut() {
                     inlines.extend(child.inlines_mut())
@@ -413,6 +414,7 @@ impl Block {
                 inlines.extend(block.inlines.iter_mut())
             }
             Block::TableCell(block) => inlines.extend(block.inlines.iter_mut()),
+            Block::BlockMacro(block) => inlines.extend(block.caption.iter_mut()),
             _ => {} // remaining blocks don't have inlines
         }
 
