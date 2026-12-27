@@ -237,3 +237,13 @@ fn test_section_numbers_in_repeated_includes() {
         assert!(html.contains(heading), "{heading}: {html}");
     }
 }
+
+/// A role on text in a heading doesn't end the heading
+#[test]
+fn test_role_in_a_heading() {
+    let html = render_asciidoctor_embedded_from_str("== A [.r]*b*\n\nc\n");
+    assert!(
+        html.contains(r#"<h2 id="_a_b">A <strong class="r">b</strong></h2>"#),
+        "{html}"
+    );
+}

@@ -22,7 +22,6 @@ impl Parser {
     ) -> Result<(), ParserError> {
         // kept apart from the block's metadata, which is waiting for the block to be complete
         self.inline_style = Some(ElementMetadata::new_inline_meta_from_token(token));
-        self.force_new_block = true;
         Ok(())
     }
 
