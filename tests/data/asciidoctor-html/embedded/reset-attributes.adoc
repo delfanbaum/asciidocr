@@ -1,0 +1,7 @@
+:sectids!:
+:sectids:
+:appendix-caption!:
+:appendix-caption: Ex
+
+[appendix]
+== A

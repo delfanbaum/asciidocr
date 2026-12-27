@@ -120,6 +120,10 @@ impl Parser {
                 // `:name!:` (or `:!name:`) unsets it
                 if let Some(name) = unset_name(key) {
                     self.document_attributes.remove(name);
+                } else {
+                    // it may have been unset before
+                    self.document_attributes.remove(&format!("{key}!"));
+                    self.document_attributes.remove(&format!("!{key}"));
                 }
                 self.document_attributes
                     .insert(key.to_string(), value.to_string());
