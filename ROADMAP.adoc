@@ -871,6 +871,13 @@ Theme: close the gaps between what a typical document uses and what we parse.
 The Asciidoctor-style backend's list of known gaps gets short, and TCK
 conformance becomes a number we track.
 
+=== Tables of contents (M)
+
+* [ ] `:toc:` and `toc::[]` make a table of contents from the section titles
+  and IDs, with `:toclevels:` and `:toc-title:`: in the Asciidoctor-style backend
+  as Asciidoctor does it, and in HTMLBook as a `<nav data-type="toc">`
+* [ ] *Decide* what the DOCX and `term` backends do with it
+
 === Blocks (S–M each)
 
 * [ ] `:notitle:` hides the title in the Asciidoctor-style backend, as it does in
@@ -1039,9 +1046,6 @@ EPUB backend:: HTMLBook is most of the way to EPUB 3 XHTML already; what's
 missing is the packaging (the OPF, the navigation document, and a spine built
 from a `book` document's chapters). Fits the "writers first" target better than
 almost anything else here.
-
-Automatic tables of contents:: `:toc:` and `toc::[]`, once section IDs live in
-the ASG.
 
 Syntax highlighting:: For source blocks, either built in (e.g., with `syntect`)
 or as classes for highlight.js or Prism.
