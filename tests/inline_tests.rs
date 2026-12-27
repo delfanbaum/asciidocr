@@ -584,3 +584,30 @@ fn test_link_with_attributes_locations() {
     assert_eq!(place(&link["inlines"][1]), ((1, 12), (1, 14)));
     assert_eq!(place(&inlines[3]), ((2, 11), (2, 13)));
 }
+
+/// What `+++` marks isn't a passthrough: it has to close in the same paragraph, and cells end at
+/// their separators
+#[rstest]
+#[case::over_paragraphs("a +++b\n\nc+++ d", "paragraph \"a +++b\" paragraph \"c+++ d\"")]
+#[case::over_a_block("+++a\n----\nb+++\n----", "paragraph \"+++a\" listing \"\nb+++\n\"")]
+#[case::over_cells(
+    "|===\n|+++a|b+++\n|===",
+    "table(tableCell \"+++a\", tableCell \"b+++\")"
+)]
+fn test_not_a_passthrough(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(common::block_outline(adoc), expected);
+}
+
+/// A passthrough is one raw literal, which knows where it ends
+#[test]
+fn test_passthrough_in_the_graph() {
+    let graph: asciidocr::graph::asg::Asg = "a +++<b>\n*c*</b>+++ d".parse().unwrap();
+    let json = serde_json::to_value(&graph).unwrap();
+    let raw = &json["blocks"][0]["inlines"][1];
+    assert_eq!(raw["name"], "raw");
+    assert_eq!(raw["value"], "<b>\n*c*</b>");
+    assert_eq!(raw["location"][0]["col"], 3);
+    assert_eq!(raw["location"][1]["line"], 2);
+    assert_eq!(raw["location"][1]["col"], 10);
+    assert_eq!(json["blocks"][0]["inlines"][2]["location"][0]["col"], 11);
+}

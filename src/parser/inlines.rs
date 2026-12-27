@@ -102,12 +102,28 @@ impl Parser {
         Ok(())
     }
 
+    /// `+++<b>text</b>+++`, whose text is output as it is
+    pub(super) fn parse_inline_passthrough(&mut self, token: Token) -> Result<(), ParserError> {
+        let inside = token.lexeme[3..token.lexeme.len() - 3].to_string();
+        let end = token.closing_bracket();
+        let mut location = token.locations();
+        if let Some(last) = location.last_mut() {
+            (last.line, last.col) = (end.line, end.endcol);
+        }
+        self.push_link(Inline::InlineLiteral(InlineLiteral::new(
+            InlineLiteralName::Raw,
+            inside,
+            location,
+        )));
+        Ok(())
+    }
+
     pub(super) fn parse_inline_anchor(&mut self, token: Token) -> Result<(), ParserError> {
         self.push_link(Inline::InlineRef(InlineRef::new_anchor_from_token(token)));
         Ok(())
     }
 
-    /// A link goes after the text before it (including the newline that ended the line before,
+    /// A link (or an anchor or a passthrough) goes after the text before it (including the newline that ended the line before,
     /// which is text, not the link's), inside the span it's in (`` `link:x[y]` ``,
     /// `*see http://x.com*`), if any
     fn push_link(&mut self, link: Inline) {

@@ -131,6 +131,7 @@ impl Token {
                 | TokenType::Comment
                 | TokenType::CrossReference
                 | TokenType::InlineAnchor
+                | TokenType::InlinePassthrough
                 | TokenType::LinkMacro
                 | TokenType::LinkMacroWithAttributes
                 | TokenType::Hyperlink
@@ -165,7 +166,9 @@ impl Token {
     /// in: like Asciidoctor, `pass:[]` ends at the first `]`, whatever is before it
     pub(crate) fn closes_passthrough_at(&self) -> Option<usize> {
         let has_bracket = match self.token_type {
-            TokenType::InlineAnchor | TokenType::LinkMacroWithAttributes => true,
+            TokenType::InlineAnchor
+            | TokenType::LinkMacroWithAttributes
+            | TokenType::InlinePassthrough => true,
             TokenType::InlineStyle => self.lexeme.starts_with("[#"),
             _ => false,
         };
@@ -299,6 +302,7 @@ impl Token {
                     | TokenType::Hyperlink
                     | TokenType::CrossReference
                     | TokenType::InlineAnchor
+                    | TokenType::InlinePassthrough
                     | TokenType::FootnoteMacro
                     | TokenType::InlineImageMacro
                     | TokenType::AttributeReference
@@ -474,6 +478,7 @@ pub enum TokenType {
     LinkMacroWithAttributes, // all of it: https://example.com[text,role=x]
     FootnoteMacro, // requires a second pass? OR: do some kind of `self.last_token` check on the
     PassthroughInlineMacro,
+    InlinePassthrough, // all of it: +++<b>text</b>+++
     InlineMacroClose,
 
     // garden-variety text

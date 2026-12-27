@@ -111,9 +111,9 @@ pub struct Parser {
     /// appends text to block or inline regardless of markup, token, etc. (will need to change
     /// if/when we handle code callouts)
     open_parse_after_as_text_type: Option<TokenType>,
-    /// Whether the open verse is a paragraph under `[verse]`, which a blank line ends (rather
-    /// than a delimiter)
-    in_verse_paragraph: bool,
+    /// Whether the open verse or passthrough is a paragraph under `[verse]` or `[pass]`, which a
+    /// blank line ends (rather than a delimiter)
+    in_text_paragraph: bool,
     /// tracks the document heading level offset
     level_offset: i32,
     /// designates whether we're to be adding inlines to the previous block until a newline
@@ -189,7 +189,7 @@ impl Parser {
             in_inline_span: false,
             continuation_line: None,
             open_parse_after_as_text_type: None,
-            in_verse_paragraph: false,
+            in_text_paragraph: false,
             force_new_block: false,
             dangling_newline: None,
             line: 1,
@@ -312,7 +312,7 @@ impl Parser {
         if self.document_header.is_some() && !fits_header && !self.is_comment(&token) {
             self.check_and_move_header(asg)?;
         }
-        self.open_or_close_verse_paragraph(&token, asg)?;
+        self.open_or_close_text_paragraph(&token, asg)?;
         if token.token_type() == TokenType::BlockContinuation {
             self.make_text_if_not_a_continuation(&mut token, asg)?;
         }
@@ -507,6 +507,7 @@ impl Parser {
             TokenType::LinkMacro => self.parse_link_macro(token),
             TokenType::LinkMacroWithAttributes => self.parse_link_with_attributes(token, asg),
             TokenType::InlineAnchor => self.parse_inline_anchor(token),
+            TokenType::InlinePassthrough => self.parse_inline_passthrough(token),
             TokenType::Hyperlink => self.parse_hyperlink(token),
             TokenType::InlineImageMacro => self.parse_inline_image_macro(token),
             TokenType::PassthroughInlineMacro => self.parse_passthrough_inline_macro(token),

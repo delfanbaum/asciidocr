@@ -1,5 +1,5 @@
-//! Verses and quotes written without delimiters: a paragraph under `[verse]`, and a quoted
-//! paragraph (`"text"`, then `-- Author, Title`). A paragraph under `[quote]` needs no more than
+//! Verses, passthroughs and quotes written without delimiters: a paragraph under `[verse]` or
+//! `[pass]`, and a quoted paragraph (`"text"`, then `-- Author, Title`). A paragraph under `[quote]` needs no more than
 //! to be wrapped in a quote when it is complete.
 
 use crate::errors::ParserError;
@@ -15,16 +15,16 @@ use crate::scanner::{Token, TokenType};
 use super::Parser;
 
 impl Parser {
-    /// Called with each token, before it is parsed: opens a verse paragraph at the first line of
-    /// text under `[verse]`, and closes it at a blank line, or at a line that starts another
-    /// block. In between, its lines are text, as in a delimited verse.
-    pub(super) fn open_or_close_verse_paragraph(
+    /// Called with each token, before it is parsed: opens a verse (or passthrough) paragraph at the
+    /// first line of text under `[verse]` (or `[pass]`), and closes it at a blank line, or at a
+    /// line that starts another block. In between, its lines are text, as in the delimited block.
+    pub(super) fn open_or_close_text_paragraph(
         &mut self,
         token: &Token,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
         let token_type = token.token_type();
-        if self.in_verse_paragraph {
+        if self.in_text_paragraph {
             let in_list = self
                 .lists
                 .get(self.block_stack.len().saturating_sub(1))
@@ -39,21 +39,27 @@ impl Parser {
                 token_type => is_delimiter(token_type),
             };
             if ends {
-                self.close_verse_paragraph(asg)?;
+                self.close_text_paragraph(asg)?;
             }
-        } else if self.starts_verse_paragraph(token_type) {
-            self.open_verse_paragraph(token)?;
+        } else if let Some(name) = self.starts_text_paragraph(token_type) {
+            self.open_text_paragraph(name, token)?;
         }
         Ok(())
     }
 
-    fn starts_verse_paragraph(&self, token_type: TokenType) -> bool {
-        self.open_parse_after_as_text_type.is_none()
+    fn starts_text_paragraph(&self, token_type: TokenType) -> Option<LeafBlockName> {
+        let metadata = self.metadata.as_ref()?;
+        let is_pass = metadata
+            .attributes
+            .get("positional_1")
+            .is_some_and(|style| style == "pass");
+        let name = match metadata.declared_type {
+            Some(AttributeType::Verse) => LeafBlockName::Verse,
+            None if is_pass => LeafBlockName::Pass,
+            _ => return None,
+        };
+        let starts = self.open_parse_after_as_text_type.is_none()
             && !self.block_title_open
-            && self
-                .metadata
-                .as_ref()
-                .is_some_and(|metadata| metadata.declared_type == Some(AttributeType::Verse))
             && !is_delimiter(token_type)
             && !matches!(
                 token_type,
@@ -68,38 +74,57 @@ impl Parser {
                     | TokenType::Include
                     | TokenType::StartTag
                     | TokenType::EndTag
-            )
+            );
+        starts.then_some(name)
     }
 
-    fn open_verse_paragraph(&mut self, token: &Token) -> Result<(), ParserError> {
-        let mut verse = LeafBlock::new(
-            LeafBlockName::Verse,
+    fn open_text_paragraph(
+        &mut self,
+        name: LeafBlockName,
+        token: &Token,
+    ) -> Result<(), ParserError> {
+        let text_mode = match name {
+            LeafBlockName::Pass => TokenType::PassthroughBlock,
+            _ => TokenType::QuoteVerseBlock,
+        };
+        let mut paragraph = LeafBlock::new(
+            name,
             LeafBlockForm::Paragraph,
             None,
             token.locations(),
             vec![],
         );
         if let Some(title) = self.block_title.take() {
-            verse.title = title;
+            paragraph.title = title;
         }
-        // (a list item the verse is attached to takes no more text)
+        // (a list item the paragraph is attached to takes no more text)
         self.add_inlines_to_block_stack()?;
         self.dangling_newline = None;
-        self.push_block_to_stack(Block::LeafBlock(verse))?;
-        self.open_parse_after_as_text_type = Some(TokenType::QuoteVerseBlock);
-        self.in_verse_paragraph = true;
+        self.push_block_to_stack(Block::LeafBlock(paragraph))?;
+        self.open_parse_after_as_text_type = Some(text_mode);
+        self.in_text_paragraph = true;
         self.force_new_block = false;
         Ok(())
     }
 
-    fn close_verse_paragraph(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
-        self.in_verse_paragraph = false;
+    fn close_text_paragraph(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
+        self.in_text_paragraph = false;
         self.open_parse_after_as_text_type = None;
         self.force_new_block = false;
         self.add_inlines_to_block_stack()?;
         self.dangling_newline = None;
         match self.block_stack.pop() {
-            Some(verse) => self.complete_block(verse, asg),
+            Some(mut paragraph) => {
+                // (a verse's last newline isn't in its text)
+                if let Block::LeafBlock(leaf) = &mut paragraph
+                    && leaf.name == LeafBlockName::Pass
+                    && let Some(Inline::InlineLiteral(last)) = leaf.inlines_mut().last_mut()
+                    && last.value().ends_with('\n')
+                {
+                    last.remove_from_end(1);
+                }
+                self.complete_block(paragraph, asg)
+            }
             None => Err(ParserError::BlockStack(self.line)),
         }
     }

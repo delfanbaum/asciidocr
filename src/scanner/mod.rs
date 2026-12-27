@@ -350,6 +350,9 @@ impl<'a> Scanner<'a> {
                                 self.add_token(TokenType::BlockContinuation, false, 0)
                             } else if self.peek_back() == ' ' && ends_line {
                                 self.add_token(TokenType::LineContinuation, false, 0)
+                            } else if let Some(length) = self.inline_passthrough_length() {
+                                self.current = self.start + length;
+                                self.add_token_over_lines(TokenType::InlinePassthrough)
                             } else {
                                 self.handle_inline_formatting(
                                     c,
@@ -939,14 +942,49 @@ impl<'a> Scanner<'a> {
             return self.add_token(TokenType::LinkMacro, true, 0);
         };
         self.current += length + 1;
+        self.add_token_over_lines(TokenType::LinkMacroWithAttributes)
+    }
+
+    /// Adds a token for a whole macro, which may run over more than one line
+    fn add_token_over_lines(&mut self, token_type: TokenType) -> Result<Token, ScannerError> {
         let lexeme = &self.source[self.start..self.current];
         let newlines = lexeme.matches('\n').count();
         let last_line = lexeme.rsplit('\n').next().map_or(0, str::len);
-        let token = self.add_token(TokenType::LinkMacroWithAttributes, true, newlines)?;
+        let token = self.add_token(token_type, true, newlines)?;
         if newlines > 0 {
             self.startcol = last_line + 1;
         }
         Ok(token)
+    }
+
+    /// The length of the inline passthrough (`+++<b>text</b>+++`) that starts at this token, if
+    /// one does. It can run over lines, but not past the end of the paragraph
+    fn inline_passthrough_length(&self) -> Option<usize> {
+        let text = self.source[self.start..].strip_prefix("+++")?;
+        if self.verbatim.is_some() || self.peek_back() == '\\' {
+            return None;
+        }
+        let length = text.find("+++")?;
+        let inside = &text[..length];
+        let ends_paragraph = |line: &str| {
+            let line = line.trim_end();
+            let first = line.chars().next();
+            line.is_empty()
+                || line == "--"
+                || line.starts_with("|===")
+                || line.starts_with("include::")
+                || (line.len() >= 4
+                    && first.is_some_and(|c| "-=.*_+/".contains(c) && line.chars().all(|d| d == c)))
+        };
+        let mut lines = inside.split('\n').skip(1).peekable();
+        while let Some(line) = lines.next() {
+            // (the last piece isn't a whole line: the `+++` follows it)
+            if lines.peek().is_some() && ends_paragraph(line) {
+                return None;
+            }
+        }
+        // (a cell ends at its separator, whatever is around it)
+        (!self.in_table() || !inside.contains('|')).then_some(length + 6)
     }
 
     /// The length of what is between a link's brackets, given that its `[` was just read, if there

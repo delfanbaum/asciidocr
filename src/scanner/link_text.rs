@@ -5,14 +5,25 @@
 //! it has a comma or a `=` of its own), and a `^` at the end of the text opens the link in a new
 //! window.
 
-/// The characters of `text`, and where they are, outside any macro or styled text inside it
-/// (`image:a.png[alt]`), whose brackets are its own. An escaped bracket (`\]`) is left out too
+/// The characters of `text`, and where they are, outside any passthrough (`+++<b>+++`), macro or
+/// styled text inside it (`image:a.png[alt]`), whose brackets are its own. An escaped bracket
+/// (`\]`) is left out too
 fn outside_macros(text: &str) -> impl Iterator<Item = (usize, char)> + '_ {
     let mut depth = 0usize;
     let mut before = '\0';
+    let mut passthrough_end = 0;
     // whether the characters since the last space or bracket could be a macro's name and target
     let mut in_macro_name = false;
     text.char_indices().filter(move |(at, character)| {
+        if *at < passthrough_end {
+            return false;
+        }
+        if let Some(inside) = text[*at..].strip_prefix("+++")
+            && let Some(length) = inside.find("+++")
+        {
+            passthrough_end = at + length + 6;
+            return false;
+        }
         let escaped = before == '\\' && *character == ']';
         before = *character;
         if escaped {
@@ -113,6 +124,7 @@ mod tests {
     #[case::superscript("a^b^", false)]
     #[case::arrows("a => b <= c", false)]
     #[case::macro_inside("image:a.png[alt=b]", false)]
+    #[case::passthrough("+++<b class=c>+++", false)]
     fn tells_attributes_from_text(#[case] inside: &str, #[case] expected: bool) {
         assert_eq!(has_attributes(inside), expected);
     }

@@ -136,7 +136,6 @@ Some things `asciidocr` does _not_ do (yet):
 * Checklists
 * Table column widths, spans and cell alignment
 * The `subs` attribute on blocks
-* `+++inline passthroughs+++` (use `pass:[]`)
 * `ifeval::[]` (the other conditionals, `ifdef::` and `ifndef::`, work)
 
 `docx` files leave out inline images, and have only been checked in LibreOffice:
