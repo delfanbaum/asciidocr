@@ -278,6 +278,10 @@ fn test_docx_footnotes_do_not_warn() {
 #[case::leaf("----\ntext\n", "Line 1: Delimited block is never closed")]
 #[case::comment("////\ntext\n", "Line 1: Delimited block is never closed")]
 #[case::leaf_inside("====\n----\ntext\n", "Line 2: Delimited block is never closed")]
+#[case::parent_inside(
+    "****\n====\ntext\n****\n",
+    "Line 2: Delimited block is never closed; it ends with the block around it"
+)]
 fn test_unclosed_blocks_warn(#[case] adoc: &str, #[case] expected: &str) {
     let mut logger = logger();
     common::parsed_asg(adoc);

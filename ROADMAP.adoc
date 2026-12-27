@@ -892,7 +892,7 @@ conformance becomes a number we track.
 
 * [x] Attributes above a break (`[.x]` above `'''` or `<<<`) stopped the conversion;
   they are ignored, as in Asciidoctor
-* [ ] Delimiters longer than four characters (`=====`, `*****`, `-----`), which close
+* [x] Delimiters longer than four characters (`=====`, `*****`, `-----`), which close
   only with a line of the same length, so that blocks of a kind can nest
 * [ ] `ifdef::`, `ifndef::` and `endif::` (*decided* 2026-12-27). Without them, text
   meant only for drafts is in the finished document. `ifeval::` can wait, with a

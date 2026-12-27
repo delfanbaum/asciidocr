@@ -30,6 +30,15 @@ fn warn_unclosed(block: &Block) {
     warn!("Line {line}: Delimited block is never closed; it runs to the end of the document");
 }
 
+/// Whether this block is one that the delimiter (read as a new block) would close, if it is open:
+/// one of the same kind, whose delimiter is as long
+fn is_closed_by(block: &Block, delimiter: &ParentBlock) -> bool {
+    matches!(
+        block,
+        Block::ParentBlock(open) if open == delimiter && open.delimiter == delimiter.delimiter
+    )
+}
+
 /// The deepest section level, an `h6` in HTML
 const MAX_SECTION_LEVEL: i32 = 5;
 
@@ -413,13 +422,17 @@ impl Parser {
             self.block_title = None;
         }
 
-        if let Some(parent_block_idx) = self.innermost_open_block() {
-            let closes_open_block = matches!(
-                &self.block_stack[parent_block_idx],
-                Block::ParentBlock(open) if *open == block
-            );
-            if closes_open_block {
-                return self.close_delimited_block(parent_block_idx, Some(block.location), asg);
+        if self.is_open_delimited_block(&block) {
+            // like Asciidoctor, blocks inside it that were never closed end with it
+            while let Some(parent_block_idx) = self.innermost_open_block() {
+                if is_closed_by(&self.block_stack[parent_block_idx], &block) {
+                    return self.close_delimited_block(parent_block_idx, Some(block.location), asg);
+                }
+                let line = self.open_delimited_block_lines.last().unwrap_or(&0);
+                warn!(
+                    "Line {line}: Delimited block is never closed; it ends with the block around it"
+                );
+                self.close_delimited_block(parent_block_idx, None, asg)?;
             }
         }
         // note the open block line
@@ -439,6 +452,20 @@ impl Parser {
         }
         self.open_pending_admonition();
         self.push_block_to_stack(Block::ParentBlock(block))
+    }
+
+    /// Whether a delimited block with this one's delimiter is still open
+    fn is_open_delimited_block(&self, delimiter: &ParentBlock) -> bool {
+        self.block_stack
+            .iter()
+            .filter(|open| is_closed_by(open, delimiter))
+            .filter_map(|open| open.locations().into_iter().next())
+            .any(|start| {
+                self.open_delimited_block_lines
+                    .iter()
+                    .zip(&self.open_delimited_block_files)
+                    .any(|(line, file)| start.line == *line && &start.file == file)
+            })
     }
 
     /// Where the innermost delimited block that is still open is on the block stack: the one that

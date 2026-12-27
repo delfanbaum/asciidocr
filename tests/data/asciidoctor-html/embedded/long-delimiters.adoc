@@ -1,0 +1,65 @@
+====
+Outer.
+
+=====
+Inner.
+
+======
+Innermost.
+======
+=====
+
+Outer again.
+====
+
+*****
+A sidebar.
+
+****
+In a sidebar.
+****
+*****
+
+______
+A quote.
+
+____
+In a quote.
+____
+______
+
+-----
+----
+code
+----
+-----
+
+[source,ruby]
+--------
+puts 1
+--------
+
+.....
+....
+text
+.....
+
++++++
+<b>raw</b>
+++++
++++++
+
+/////
+Hidden.
+
+////
+Still hidden.
+/////
+
+* Item
++
+-----
+code
+-----
+
+After.

@@ -97,6 +97,8 @@ stylesheet. Known gaps:
 * Checklists and admonition icons
 * Block markup in a table cell is output as text (there are no AsciiDoc `a|`
   cells), an anchor (`[[id]]`) included
+* A listing or other verbatim block that is never closed runs to the end of the
+  document (with a warning), even inside another delimited block
 * Table cell specifiers (`2+|`, `^|`, `h|`) are ignored
 * Formatting can't run from one paragraph of a table cell to the next: its marks
   are text

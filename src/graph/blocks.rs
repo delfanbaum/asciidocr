@@ -1127,7 +1127,7 @@ pub struct LeafBlock {
     #[serde(skip_serializing_if = "LeafBlockForm::is_paragraph")]
     form: LeafBlockForm,
     #[serde(skip_serializing_if = "Option::is_none")]
-    delimiter: Option<String>, // if it's a delimited block, then we provide the delimiter
+    pub(crate) delimiter: Option<String>, // if it's a delimited block, then we provide the delimiter
     /// The block title above it, if any
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub title: Vec<Inline>,
@@ -1255,7 +1255,7 @@ pub struct ParentBlock {
     node_type: NodeTypes,
     form: String, // required as "delimited", but really could also be "paragraph"
     #[serde(skip_serializing_if = "String::is_empty")]
-    delimiter: String, // required, but if it should be "paragraph" it's empty
+    pub(crate) delimiter: String, // required, but if it should be "paragraph" it's empty
     /// The blocks inside; for a table, its cells, row after row
     pub blocks: Vec<Block>,
     /// The block title above it, if any

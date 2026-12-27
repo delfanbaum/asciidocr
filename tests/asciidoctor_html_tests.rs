@@ -63,6 +63,7 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::toc("asciidoctor-html/embedded/toc")]
 #[case::toc_preamble("asciidoctor-html/embedded/toc-preamble")]
 #[case::toc_macro("asciidoctor-html/embedded/toc-macro")]
+#[case::long_delimiters("asciidoctor-html/embedded/long-delimiters")]
 #[case::break_attributes("asciidoctor-html/embedded/break-attributes")]
 #[case::hyphenated_marks("asciidoctor-html/embedded/hyphenated-marks")]
 #[case::attribute_shorthand("asciidoctor-html/embedded/attribute-shorthand")]

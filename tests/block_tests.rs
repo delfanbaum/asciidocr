@@ -1489,3 +1489,14 @@ fn test_toc_macro_lines(#[case] adoc: &str, #[case] expected: &str) {
 fn test_one_line_blocks_stay_in_delimited_blocks(#[case] adoc: &str, #[case] inside: &str) {
     assert_eq!(block_tree(adoc), format!("example({inside})"));
 }
+
+/// A block's closing delimiter closes it even if a block inside it was never closed
+#[rstest]
+#[case::another_kind("****\n====\na\n****\n\nb", "sidebar(example(paragraph)) paragraph")]
+#[case::another_length(
+    "=====\na\n\n====\nb\n=====\n\nc",
+    "example(paragraph,example(paragraph)) paragraph"
+)]
+fn test_unclosed_blocks_end_with_their_parent(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_tree(adoc), expected);
+}

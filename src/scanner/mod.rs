@@ -37,9 +37,9 @@ pub struct Scanner<'a> {
     /// the length of the open table's delimiter (`|===`, or longer): between a table's
     /// delimiters, every `|` starts a cell
     table_delimiter: Option<usize>,
-    /// the delimited verbatim or comment block being scanned, if any, whose `|===` lines are
-    /// only text
-    verbatim: Option<TokenType>,
+    /// the delimited verbatim or comment block being scanned, if any, and the length of its
+    /// delimiter: its `|===` lines are only text
+    verbatim: Option<(TokenType, usize)>,
 }
 
 impl Iterator for Scanner<'_> {
@@ -111,12 +111,12 @@ impl<'a> Scanner<'a> {
         self.table_delimiter.is_some()
     }
 
-    fn track_verbatim_block(&mut self, delimiter: TokenType) {
+    fn track_verbatim_block(&mut self, delimiter: TokenType, length: usize) {
         // in a table, delimiters are text
         if self.in_table() {
             return;
         }
-        if self.verbatim == Some(delimiter) {
+        if self.verbatim == Some((delimiter, length)) {
             self.verbatim = None;
         } else if self.verbatim.is_none()
             && matches!(
@@ -127,7 +127,7 @@ impl<'a> Scanner<'a> {
                     | TokenType::CommentBlock
             )
         {
-            self.verbatim = Some(delimiter);
+            self.verbatim = Some((delimiter, length));
         }
     }
 
@@ -209,10 +209,10 @@ impl<'a> Scanner<'a> {
             '+' | '*' | '-' | '_' | '/' | '=' | '.' => {
                 if self.starts_end_tag_line() {
                     self.add_tag()
-                } else if self.starts_new_line() && self.starts_delimiter_line(c, 4) {
-                    self.current += 3; // the remaining repeated chars
+                } else if let Some(length) = self.block_delimiter_length(c) {
+                    self.current += length - 1; // the remaining repeated chars
                     let delimiter = TokenType::block_from_char(c)?;
-                    self.track_verbatim_block(delimiter);
+                    self.track_verbatim_block(delimiter, length);
                     self.add_delimiter(delimiter)
                 } else {
                     match c {
@@ -1038,6 +1038,17 @@ impl<'a> Scanner<'a> {
         let rest = String::from(c).repeat(delimiter_len - 1);
         let end = self.current + delimiter_len - 1;
         self.source.get(self.current..end) == Some(rest.as_str()) && self.is_blank_to_line_end(end)
+    }
+
+    /// The length of the block delimiter that this line is, if it is one: four or more of `c`. A
+    /// block closes at a delimiter as long as the one that opened it
+    fn block_delimiter_length(&self, c: char) -> Option<usize> {
+        if !self.starts_new_line() {
+            return None;
+        }
+        let line = self.source[self.start..].split('\n').next()?;
+        let length = line.len() - line.trim_start_matches(c).len();
+        (length >= 4 && self.is_blank_to_line_end(self.start + length)).then_some(length)
     }
 
     /// Whether this line is an open block's delimiter: `--` and a newline, perhaps with

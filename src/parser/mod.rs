@@ -310,10 +310,24 @@ impl Parser {
                 token = self.replace_leading_ellipsis(token)?;
             }
         }
+        if self.is_text_in_open_leaf(&token) {
+            token.make_text();
+        }
         let token_type = token.token_type();
         self.parse_token(token, asg)?;
         self.last_token_type = token_type;
         Ok(())
+    }
+
+    /// Whether this is a delimiter of the kind that the open verbatim block (or verse) has, but
+    /// of another length, which makes it part of the block's text
+    fn is_text_in_open_leaf(&self, token: &Token) -> bool {
+        matches!(
+            self.block_stack.last(),
+            Some(Block::LeafBlock(LeafBlock { delimiter: Some(delimiter), .. }))
+                if self.open_parse_after_as_text_type == Some(token.token_type())
+                    && *delimiter != token.text()
+        )
     }
 
     fn parse_token(&mut self, token: Token, asg: &mut Asg) -> Result<(), ParserError> {
