@@ -985,7 +985,11 @@ conformance becomes a number we track.
 * [ ] `link=` on an image in DOCX and in the terminal
 * [ ] A mark that is never closed in a link's text (`+https://x.com[x^2]+`) formats
   the rest of it; it should be text
-* [ ] Built-in attributes: `+{nbsp}+`, `+{zwsp}+`, `+{amp}+` and the like
+* [x] Built-in attributes: `+{nbsp}+`, `+{zwsp}+`, `+{amp}+` and the like
+* [ ] Attribute references in link targets, image paths and attribute lists
+  (`link:{url}/b[T]`, `image::{dir}/a.png[]`, `[quote,{author}]`) are kept as
+  written, and a URL or an email address in an attribute's value isn't a link
+  (`+{url}[Text]+`)
 * [ ] `+pass:q[]+` (a passthrough with substitutions) keeps its markup
 * [x] `+=>+` wasn't replaced by an arrow. (In inline code it stays as written)
 * [ ] Text between single plus signs is formatted, and set as

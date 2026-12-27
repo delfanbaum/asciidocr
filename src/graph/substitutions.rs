@@ -52,6 +52,43 @@ pub static CHARREF_MAP: Lazy<Mutex<HashMap<String, &'static str>>> = Lazy::new(|
     Mutex::new(m)
 });
 
+/// The value of an attribute that every document has (`{nbsp}`), if this is the name of one.
+/// Characters that are hard to see, or that a font may lack, are character references.
+pub(crate) fn built_in_attribute(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "blank" | "empty" => "",
+        "sp" => " ",
+        "nbsp" => "&#160;",
+        "zwsp" => "&#8203;",
+        "wj" => "&#8288;",
+        "apos" => "&#39;",
+        "quot" => "&#34;",
+        "lsquo" => "&#8216;",
+        "rsquo" => "&#8217;",
+        "ldquo" => "&#8220;",
+        "rdquo" => "&#8221;",
+        "deg" => "&#176;",
+        "brvbar" => "&#166;",
+        "plus" => "+",
+        "pp" => "++",
+        "cpp" => "C++",
+        "amp" => "&",
+        "lt" => "<",
+        "gt" => ">",
+        "startsb" => "[",
+        "endsb" => "]",
+        "vbar" => "|",
+        "caret" => "^",
+        "asterisk" => "*",
+        "tilde" => "~",
+        "backslash" => "\\",
+        "backtick" => "`",
+        "two-colons" => "::",
+        "two-semicolons" => ";;",
+        _ => return None,
+    })
+}
+
 /// Replaces character references with their characters, where they are known
 pub(crate) fn decode_references(text: &str) -> String {
     static REFERENCE: Lazy<Regex> = Lazy::new(|| {

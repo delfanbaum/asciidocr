@@ -1,0 +1,18 @@
+Spaces: a{nbsp}b, a{sp}b, a{zwsp}b, a{wj}b, a{empty}b and a{blank}b.
+
+Marks: {asterisk}a{asterisk}, {backtick}a{backtick}, {tilde}a{tilde}, {caret}a{caret}, {plus}a{plus},
+{startsb}a{endsb}, {vbar}, {backslash}, {two-colons}, {two-semicolons}, {pp} and {cpp}.
+
+Characters: {deg}, {brvbar}, {lsquo}a{rsquo}, {ldquo}a{rdquo}, {apos} and {quot}.
+
+In *bold{nbsp}text*, `code{nbsp}text` and https://example.com[link{nbsp}text], or {NBSP}.
+
+|===
+|a{vbar}b
+|===
+
+----
+a{nbsp}b
+----
+
+== A{nbsp}Title
