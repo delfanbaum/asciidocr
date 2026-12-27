@@ -68,8 +68,8 @@ cargo clippy -p asciidocr-python
   error variant alike.
 * Every module has a `//!` header and public items have `///` docs. Comments explain *why*. Note
   known gaps in `LIMITATIONS.adoc`.
-* The Python bindings follow the crate by one point release: new functionality that isn't the
-  parser's is ported in the following `x.x.1` release, when it makes sense in Python.
+* New functionality goes in the Python bindings too, as part of the same work, when it makes sense in
+  Python.
 
 ## Tests
 
