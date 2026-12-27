@@ -54,6 +54,10 @@ impl Parser {
             // unsetting it
             "leveloffset!" | "!leveloffset" => self.level_offset = 0,
             _ => {
+                // `:name!:` (or `:!name:`) unsets it
+                if let Some(name) = key.strip_suffix('!').or_else(|| key.strip_prefix('!')) {
+                    self.document_attributes.remove(name);
+                }
                 self.document_attributes
                     .insert(key.to_string(), value.to_string());
             }
