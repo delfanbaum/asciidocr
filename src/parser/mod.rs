@@ -1029,6 +1029,11 @@ impl Parser {
             }
             return self.attach_to_list_item(block).map(|_| ());
         }
+        // in a delimited block, it waits with the rest of that block's contents for the closing
+        // delimiter (the last block may be a paragraph, or a block that is already complete)
+        if !self.open_delimited_block_lines.is_empty() {
+            return self.push_block_to_stack(block);
+        }
         if let Some(last_block) = self.block_stack.last_mut()
             && last_block.takes_block_of_type(&block)
         {

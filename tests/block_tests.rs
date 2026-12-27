@@ -1477,3 +1477,15 @@ fn test_toc_macro() {
 fn test_toc_macro_lines(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
 }
+
+/// A block that is one line long stays where it is inside a delimited block
+#[rstest]
+#[case::image_after_paragraph("====\na\n\nimage::x.png[]\n\nb\n====", "paragraph,image,paragraph")]
+#[case::break_after_paragraph("====\na\n\n'''\n\nb\n====", "paragraph,break,paragraph")]
+#[case::image_after_block(
+    "====\n--\na\n--\n\nimage::x.png[]\n\nb\n====",
+    "open(paragraph),image,paragraph"
+)]
+fn test_one_line_blocks_stay_in_delimited_blocks(#[case] adoc: &str, #[case] inside: &str) {
+    assert_eq!(block_tree(adoc), format!("example({inside})"));
+}
