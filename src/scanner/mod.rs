@@ -605,8 +605,7 @@ impl<'a> Scanner<'a> {
             }
             '{' => {
                 if self.starts_attribute_reference() {
-                    while (self.peek().is_alphanumeric() || self.peek() == '-') && !self.is_at_end()
-                    {
+                    while (is_in_word(self.peek()) || self.peek() == '-') && !self.is_at_end() {
                         self.current += 1
                     }
                     self.current += 1; // add the "}" at the end
@@ -1389,7 +1388,7 @@ impl<'a> Scanner<'a> {
     /// * only contain word characters and hyphens.
     fn starts_attribute_reference(&mut self) -> bool {
         let current_placeholder = self.current;
-        while (self.peek().is_alphanumeric() || self.peek() == '-') && !self.is_at_end() {
+        while (is_in_word(self.peek()) || self.peek() == '-') && !self.is_at_end() {
             self.current += 1
         }
         let check = self.source.as_bytes().get(self.current) == Some(&b'}');

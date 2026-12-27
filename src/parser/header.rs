@@ -100,12 +100,16 @@ impl Parser {
             warn!("Empty attributes list at line: {}", token.line);
             return Ok(());
         }
-        let key = match key {
+        // (like Asciidoctor, whatever the case it is written in)
+        let key = key.to_lowercase();
+        let key = match key.as_str() {
             "numbered!" | "!numbered" => "sectnums!",
-            _ => current_name(key),
+            key => current_name(key),
         };
         if !self.is_locked(unset_name(key).unwrap_or(key)) {
-            self.enter_attribute(key, value.trim(), asg);
+            // a value has the other attributes' values as they are now
+            let value = self.fill_in_attributes(value.trim());
+            self.enter_attribute(key, &value, asg);
         }
         Ok(())
     }

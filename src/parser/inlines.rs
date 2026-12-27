@@ -240,22 +240,13 @@ impl Parser {
         let attribute_ref = token.text();
         let attribute_target: &str = &attribute_ref[1..attribute_ref.len() - 1];
         // update the token value
-        // (like Asciidoctor, whatever the case it is written in)
-        let value = self
-            .document_attributes
-            .get(attribute_target)
-            .or_else(|| {
-                self.document_attributes
-                    .get(&attribute_target.to_lowercase())
-            })
-            .cloned();
-        let built_in = built_in_attribute(&attribute_target.to_lowercase());
-        if let Some(value) = value.or(built_in.map(str::to_string)) {
+        if let Some(value) = self.attribute_value(attribute_target) {
             // update the ending col, adding the new value and then subtracting one because of
             // indexing
             token.endcol = token.startcol + value.len() - 1;
             // a built-in attribute that is a character reference is one in the text too
-            let is_reference = built_in == Some(value.as_str()) && value.starts_with("&#");
+            let is_reference = value.starts_with("&#")
+                && built_in_attribute(&attribute_target.to_lowercase()) == Some(value.as_str());
             token.literal = Some(value);
             if is_reference {
                 return self.parse_charref(token);

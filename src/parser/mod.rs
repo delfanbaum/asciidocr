@@ -18,6 +18,7 @@ use crate::graph::{
 };
 use crate::scanner::{Token, TokenType};
 
+mod attributes;
 mod blocks;
 mod conditionals;
 mod header;
