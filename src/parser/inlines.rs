@@ -150,6 +150,12 @@ impl Parser {
         Ok(())
     }
 
+    /// Whether a macro is waiting for its `]`
+    pub(super) fn in_open_macro(&self) -> bool {
+        self.open_parse_after_as_text_type == Some(TokenType::PassthroughInlineMacro)
+            || self.inline_stack.iter().any(Inline::holds_open_macro)
+    }
+
     pub(super) fn parse_inline_macro_close(&mut self, token: Token) -> Result<(), ParserError> {
         if let Some(TokenType::PassthroughInlineMacro) = self.open_parse_after_as_text_type {
             self.open_parse_after_as_text_type = None

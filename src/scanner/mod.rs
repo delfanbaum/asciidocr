@@ -485,6 +485,11 @@ impl<'a> Scanner<'a> {
                     self.add_text_until_next_markup()
                 }
             }
+            // an escaped bracket, which doesn't close a macro; its backslash goes if it's in one
+            '\\' if self.peek() == ']' => {
+                self.current += 1;
+                self.add_token(TokenType::Text, true, 0)
+            }
             // Assume that these are macro closes; the parser can always reject it
             ']' => self.add_token(TokenType::InlineMacroClose, true, 0),
             // & chars followed by some number of characters ending with ";" should be considered
@@ -740,13 +745,15 @@ impl<'a> Scanner<'a> {
     /// Adds the block image, consuming the target as well as any attributes
     fn add_inline_image(&mut self) -> Result<Token, ScannerError> {
         // a macro whose brackets don't close on its line is just text
-        if !self.closes_on_this_line("]") {
+        let rest = self.source.as_bytes()[self.current..].iter();
+        let closing = rest
+            .take_while(|b| **b != b'\n')
+            .zip(&self.source.as_bytes()[self.current - 1..])
+            .position(|(b, before)| *b == b']' && *before != b'\\');
+        let Some(closing) = closing else {
             return self.add_text_until_next_markup();
-        }
-        while self.peek() != ']' {
-            self.current += 1
-        }
-        self.current += 1; // consume the ']' char
+        };
+        self.current += closing + 1; // through the ']' char
         self.add_token(TokenType::InlineImageMacro, true, 0)
     }
 
@@ -941,6 +948,7 @@ impl<'a> Scanner<'a> {
             && !self.starts_link_macro(self.current)
             && !self.starts_ellipsis(self.current)
             && !self.starts_parens_symbol(self.current)
+            && !self.source.as_bytes()[self.current..].starts_with(b"\\]")
             && (!self.in_table() || !self.at_cell_separator())
         {
             self.current += 1;

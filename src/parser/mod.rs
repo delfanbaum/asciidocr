@@ -313,6 +313,10 @@ impl Parser {
         if self.is_text_in_open_leaf(&token) {
             token.make_text();
         }
+        if token.token_type() == TokenType::Text && token.text() == "\\]" && self.in_open_macro() {
+            token.lexeme = "]".to_string();
+            token.literal = None;
+        }
         let token_type = token.token_type();
         self.parse_token(token, asg)?;
         self.last_token_type = token_type;

@@ -101,6 +101,16 @@ impl Inline {
         }
     }
 
+    /// Whether this is a macro still waiting for its `]`, or an open span with one inside
+    pub(crate) fn holds_open_macro(&self) -> bool {
+        self.is_open_macro()
+            || matches!(
+                self,
+                Inline::InlineSpan(span)
+                    if span.open && span.inlines.iter().any(Inline::holds_open_macro)
+            )
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         match self {
             Inline::InlineSpan(span) => span.open,

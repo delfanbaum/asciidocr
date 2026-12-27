@@ -967,7 +967,7 @@ conformance becomes a number we track.
 
 * [ ] Curly quotes after an opening parenthesis (``("`y`")``), and at the start or
   end of a footnote, stay as written, some of them as code
-* [ ] An escaped `\]` in a footnote ends it
+* [x] An escaped `\]` in a footnote (or a link's text, or `pass:[]`) ended it
 * [x] A mark after an accented letter (`café_x_ y`) opened a span: the scanner
   didn't see non-ASCII characters beside a mark (as with the typographic quotes
   below)
