@@ -977,7 +977,7 @@ conformance becomes a number we track.
 * [x] A mark after an accented letter (`café_x_ y`) opened a span: the scanner
   didn't see non-ASCII characters beside a mark (as with the typographic quotes
   below)
-* [ ] Inline anchors (`text [[id]]more`, `+anchor:id[]+`), an anchor in a section
+* [x] Inline anchors (`text [[id]]more`, `+anchor:id[]+`), an anchor in a section
   title (which should set its ID), and IDs on inline text (`+[#id]#text#+`)
 * [ ] Link attributes (`+[Text^]+`, `role=`, `window=`), which are shown in the
   link's text now, and `link=` on a block image

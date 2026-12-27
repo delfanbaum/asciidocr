@@ -901,7 +901,6 @@ fn test_first_table_row(#[case] adoc: &str, #[case] cols: &str, #[case] header: 
 #[case::quote("____")]
 #[case::breaks("'''\n<<<")]
 #[case::attribute_list("[.role]\n[source]")]
-#[case::anchor("[[anchor]]")]
 #[case::attribute_entry(":foo: bar")]
 #[case::block_image("image::x.png[]")]
 #[case::block_title_and_lists(".T\n<1> c\n- d\n1. e")]

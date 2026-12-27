@@ -12,7 +12,7 @@ use crate::errors::BlockError;
 use crate::graph::{
     NodeTypes,
     ids::{IdSettings, generate_id, title_for_id, unique_id},
-    inlines::Inline,
+    inlines::{Inline, InlineRefVariant, take_title_anchor},
     lists::{DList, DListItem, List, ListItem},
     location::Location,
     metadata::ElementMetadata,
@@ -513,6 +513,50 @@ impl Block {
         };
         for child in children.iter_mut() {
             child.generate_section_ids(settings, taken, titles);
+        }
+    }
+
+    /// An anchor that ends a section's title (`== Title [[id]]`) gives the section its ID, unless
+    /// it has one, as in Asciidoctor. Does the same for the sections and headings inside
+    pub(crate) fn take_title_anchors(&mut self) {
+        let heading = match self {
+            Block::Section(section) => Some((&mut section.inlines, &mut section.metadata)),
+            Block::Heading(heading) => Some((&mut heading.inlines, &mut heading.metadata)),
+            _ => None,
+        };
+        if let Some((title, metadata)) = heading
+            && !metadata
+                .as_ref()
+                .is_some_and(|metadata| metadata.attributes.contains_key("id"))
+            && let Some(anchor) = take_title_anchor(title)
+        {
+            let from_anchor = anchor.into_block_metadata();
+            match metadata {
+                Some(metadata) => metadata.attributes.extend(from_anchor.attributes),
+                None => *metadata = Some(from_anchor),
+            }
+        }
+        for child in self.child_blocks_mut().into_iter().flatten() {
+            child.take_title_anchors();
+        }
+    }
+
+    /// The terms in this block that start with an anchor (`[[id]]term:: ...`), by its ID: cross
+    /// references to it show the term
+    pub(crate) fn anchored_terms(&self, terms: &mut HashMap<String, Vec<Inline>>) {
+        if let Block::DListItem(item) = self {
+            for term in &item.terms {
+                if let Some(Inline::InlineRef(anchor)) = term.first()
+                    && anchor.variant == InlineRefVariant::Anchor
+                {
+                    terms
+                        .entry(anchor.target.clone())
+                        .or_insert_with(|| term[1..].to_vec());
+                }
+            }
+        }
+        for child in self.child_blocks() {
+            child.anchored_terms(terms);
         }
     }
 

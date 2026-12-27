@@ -381,6 +381,8 @@ impl<'a> Scanner<'a> {
                 // block anchor, role, quote, verse, source, etc. TK add for generic options
                 if self.starts_new_line() && self.peek() == '[' {
                     self.add_block_anchor()
+                } else if let Some(length) = self.inline_anchor_length(self.start) {
+                    self.add_inline_anchor(length)
                 } else if self.starts_attribution_line() {
                     match self.source.as_bytes()[self.start + 1] as char {
                         'N' => self.add_token(TokenType::NotePara, true, 0),
@@ -470,6 +472,10 @@ impl<'a> Scanner<'a> {
                     self.add_text_until_next_markup()
                 }
             }
+            'a' if self.inline_anchor_length(self.start).is_some() => {
+                let length = self.inline_anchor_length(self.start).unwrap_or_default();
+                self.add_inline_anchor(length)
+            }
             'l' if self.starts_link_macro(self.start) => {
                 // `link:` and the target, through the `[`
                 self.current = self.source[self.current..]
@@ -556,6 +562,16 @@ impl<'a> Scanner<'a> {
                 }
             }
             // an escaped bracket, which doesn't close a macro; its backslash goes if it's in one
+            '\\' if self.inline_anchor_length(self.current).is_some() => {
+                // an escaped anchor is text, without the backslash (which code keeps)
+                let length = self.inline_anchor_length(self.current).unwrap_or_default();
+                self.current += length;
+                let mut token = self.add_token(TokenType::Text, true, 0)?;
+                if self.verbatim.is_none() {
+                    token.literal = Some(token.lexeme[1..].to_string());
+                }
+                Ok(token)
+            }
             '\\' if self.peek() == ']' => {
                 self.current += 1;
                 self.add_token(TokenType::Text, true, 0)
@@ -973,20 +989,49 @@ impl<'a> Scanner<'a> {
         self.add_token(TokenType::CrossReference, true, 0)
     }
 
-    // adds block anchors, e.g., "\n[[some_block_id]]\n"
+    /// The length of the inline anchor that starts here, if one does: `[[id]]` or
+    /// `[[id,reference text]]`, or the same as a macro, `anchor:id[reference text]`
+    fn inline_anchor_length(&self, at: usize) -> Option<usize> {
+        static ANCHOR: Lazy<Regex> = Lazy::new(|| {
+            Regex::new(
+                r"^(?:\[\[[\p{Alphabetic}_:][\w\-:.]*(?:, *.+?)?\]\]|anchor:[\p{Alphabetic}_:][\w\-:.]*\[(?:\]|.*?[^\\]\]))",
+            )
+            .unwrap()
+        });
+        let rest = self.source.get(at..)?;
+        if !rest.starts_with("[[") && !rest.starts_with("anchor:") {
+            return None;
+        }
+        let anchor = ANCHOR.find(rest)?.as_str();
+        // (a cell ends at its separator, whatever is around it)
+        (!self.in_table() || !anchor.contains('|')).then_some(anchor.len())
+    }
+
+    fn add_inline_anchor(&mut self, length: usize) -> Result<Token, ScannerError> {
+        self.current = self.start + length;
+        self.add_token(TokenType::InlineAnchor, true, 0)
+    }
+
+    /// Adds the anchor of the next block (`[[id]]` on a line of its own), or an inline one at the
+    /// start of a line's text
     fn add_block_anchor(&mut self) -> Result<Token, ScannerError> {
-        // an anchor that never closes (on its line) is just text
-        if !self.closes_on_this_line("]]") {
-            return self.add_text_until_next_markup();
+        let line = self.source[self.start..]
+            .split('\n')
+            .next()
+            .unwrap_or_default()
+            .trim_end();
+        let has_line_to_itself = line
+            .strip_prefix("[[")
+            .and_then(|rest| rest.strip_suffix("]]"))
+            .is_some_and(|inside| !inside.contains("]]"));
+        if has_line_to_itself && !self.in_table() {
+            self.current = self.start + line.len();
+            self.add_token(TokenType::BlockAnchor, true, 0)
+        } else if let Some(length) = self.inline_anchor_length(self.start) {
+            self.add_inline_anchor(length)
+        } else {
+            self.add_text_until_next_markup()
         }
-        // to the line's last `]]` (not the newline); `closes_on_this_line` found one
-        let line_end = self.source[self.current..]
-            .find('\n')
-            .map_or(self.source.len(), |idx| self.current + idx);
-        if let Some(idx) = self.source[self.current..line_end].rfind("]]") {
-            self.current += idx + 2;
-        }
-        self.add_token(TokenType::BlockAnchor, true, 0)
     }
 
     /// A description list marker at the start of the token: a run of two to four colons, or of
@@ -1047,11 +1092,22 @@ impl<'a> Scanner<'a> {
             && !self.starts_ellipsis(self.current)
             && !self.starts_parens_symbol(self.current)
             && !self.source.as_bytes()[self.current..].starts_with(b"\\]")
+            && !self.starts_anchor_or_escape(self.current)
             && (!self.in_table() || !self.at_cell_separator())
         {
             self.current += 1;
         }
         self.add_token(TokenType::Text, true, 0)
+    }
+
+    /// Whether an anchor macro (`anchor:id[]`), or an escaped anchor of either form, starts here
+    /// (the brackets of `[[id]]` are seen to with the others)
+    fn starts_anchor_or_escape(&self, at: usize) -> bool {
+        match self.source.as_bytes()[at] {
+            b'a' => self.inline_anchor_length(at).is_some(),
+            b'\\' => self.inline_anchor_length(at + 1).is_some(),
+            _ => false,
+        }
     }
 
     /// Whether an ellipsis starts here: three dots with no backslash before them

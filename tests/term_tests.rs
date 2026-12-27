@@ -292,3 +292,9 @@ fn test_section_numbers() {
 fn test_inline_ids() {
     assert_eq!(plain("a [#x]#b# c\n").trim(), "a b c");
 }
+
+/// An anchor shows nothing
+#[test]
+fn test_inline_anchors() {
+    assert_eq!(plain("a [[x]]b anchor:y[]c <<x>>\n").trim(), "a b c [x]");
+}

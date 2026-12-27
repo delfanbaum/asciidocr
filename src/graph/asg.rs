@@ -75,6 +75,14 @@ pub struct Asg {
     pub location: Vec<Location>,
 }
 
+/// What cross references to an ID show (`[[id,text]]`, or `reftext=`)
+pub(crate) struct ReferenceText {
+    pub(crate) id: String,
+    /// as written
+    pub(crate) text: String,
+    pub(crate) line: usize,
+}
+
 impl Default for Asg {
     fn default() -> Self {
         Self::new()
@@ -127,6 +135,7 @@ impl Asg {
     /// Adds a block (tree) to the "root" of the document
     pub(crate) fn push_block(&mut self, mut block: Block) -> Result<(), AsgError> {
         block.consolidate_locations();
+        block.take_title_anchors();
         self.document_id_hash.extend(block.id_hashes());
         if sections::demote_special_part(&mut block, self.doctype) {
             self.blocks.push(block);
@@ -169,35 +178,54 @@ impl Asg {
         }
     }
 
-    /// Notes the IDs given to inline text, for cross references to them
-    pub(crate) fn collect_inline_ids(&mut self) {
-        fn collect(inline: &mut Inline, ids: &mut HashSet<String>) {
-            ids.extend(inline.id().map(str::to_string));
+    /// Notes the IDs in inline text, for cross references to them. Returns the reference text of
+    /// those that have it
+    pub(crate) fn collect_inline_ids(&mut self) -> Vec<ReferenceText> {
+        fn collect(inline: &mut Inline, found: &mut Vec<(String, Option<ReferenceText>)>) {
+            if let Some(id) = inline.id() {
+                found.push((id.to_string(), inline.reference_text()));
+            }
             for child in inline.children_mut() {
-                collect(child, ids);
+                collect(child, found);
             }
         }
+        let mut found = vec![];
         for block in self.blocks.iter_mut() {
             for inline in block.inlines_mut() {
-                collect(inline, &mut self.inline_ids);
+                collect(inline, &mut found);
             }
         }
-        for id in &self.inline_ids {
-            // (a block with the same ID keeps it)
-            self.document_id_hash.entry(id.clone()).or_default();
+        let mut terms = HashMap::new();
+        for block in &self.blocks {
+            block.anchored_terms(&mut terms);
         }
+        let mut texts = vec![];
+        for (id, text) in found {
+            // (a block, or an earlier inline, with the same ID keeps it)
+            if !self.document_id_hash.contains_key(&id) {
+                let term = terms.remove(&id).unwrap_or_default();
+                self.document_id_hash.insert(id.clone(), term);
+                texts.extend(text);
+            }
+            self.inline_ids.insert(id);
+        }
+        texts
     }
 
     /// The ID, reference text (as written) and line of each block that has reference text
-    pub(crate) fn reference_texts(&self) -> Vec<(String, String, usize)> {
-        fn collect(blocks: &[Block], texts: &mut Vec<(String, String, usize)>) {
+    pub(crate) fn reference_texts(&self) -> Vec<ReferenceText> {
+        fn collect(blocks: &[Block], texts: &mut Vec<ReferenceText>) {
             for block in blocks {
                 if let Some(metadata) = block.metadata()
                     && let Some(id) = block.section_id().or_else(|| block.id())
                     && let Some(text) = metadata.attributes.get("reftext")
                     && !text.is_empty()
                 {
-                    texts.push((id, text.clone(), metadata.line.max(1)));
+                    texts.push(ReferenceText {
+                        id,
+                        text: text.clone(),
+                        line: metadata.line.max(1),
+                    });
                 }
                 collect(block.child_blocks(), texts);
             }

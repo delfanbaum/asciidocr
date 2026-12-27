@@ -164,6 +164,8 @@ impl Renderer<'_> {
                     .unwrap_or_else(|| default_image_alt(&reference.target));
                 runs.push(Run::new(decode(&alt), styled(style::DIM).style).at(line));
             }
+            // only somewhere to go to
+            InlineRefVariant::Anchor => {}
             InlineRefVariant::Xref => {
                 // the title referred to may have footnotes of its own, which are its business
                 let text = without_footnotes(&reference.inlines);

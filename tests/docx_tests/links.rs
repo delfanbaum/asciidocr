@@ -210,3 +210,17 @@ fn test_inline_ids_are_bookmarks() {
     assert_eq!(anchors.len(), 4, "the contents, x, y and the section");
     assert!(anchors.iter().all(|anchor| bookmarks.contains(anchor)));
 }
+
+/// An anchor in text is a bookmark there, whatever it is in, and shows nothing
+#[rstest]
+#[case::text("a [[x]]b <<x,c>>\n", "a b c")]
+#[case::footnote("a footnote:[[[x]]b] <<x,c>>\n", "a  c")]
+#[case::verse("[verse]\na [[x]]b <<x,c>>\n", "a b c")]
+fn anchors_are_bookmarks(#[case] adoc: &str, #[case] expected: &str) {
+    let runs = rendered_docx_runs(adoc);
+    let text: String = runs[0].iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(text, expected);
+    let all = rendered_docx_parts(adoc, ["word/document.xml", "word/footnotes.xml"]).concat();
+    assert_eq!(all.matches("<w:bookmarkStart").count(), 1);
+    assert!(all.contains(r#"w:anchor="ref0""#), "nothing links to it");
+}

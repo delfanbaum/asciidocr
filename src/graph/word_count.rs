@@ -82,6 +82,7 @@ fn push_text(inlines: &[Inline], text: &mut String) {
             }
             // an image shows no text (its alt text stands in for it)
             Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Image => text.push(' '),
+            Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Anchor => {}
             // a link without text of its own shows its target
             Inline::InlineRef(iref) if iref.inlines.is_empty() => text.push_str(&iref.target),
             Inline::InlineRef(iref) => push_text(&iref.inlines, text),

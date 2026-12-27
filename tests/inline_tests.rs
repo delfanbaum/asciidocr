@@ -515,3 +515,33 @@ fn test_bare_url_in_brackets_or_quotes(#[case] adoc: &str, #[case] expected: &st
 fn test_mark_before_hyphen_only_closes(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(parsed_text(adoc), expected);
 }
+
+/// What looks like an anchor, but is text or part of something else
+#[rstest]
+#[case::escaped("a \\[[x]] b", "a [[x]] b")]
+#[case::escaped_macro("a \\anchor:x[] b", "a anchor:x[] b")]
+#[case::escaped_in_a_listing("----\n\\[[x]]\n----", "\n\\[[x]]\n")]
+#[case::in_a_listing("----\na [[x]]\n----", "\na [[x]]\n")]
+#[case::index("a[[0]]", "a[[0]]")]
+#[case::test_command("if [[ -f x ]]", "if [[ -f x ]]")]
+#[case::unclosed("a [[x] b", "a [[x] b")]
+#[case::unclosed_macro("a anchor:x[ b", "a anchor:x[ b")]
+#[case::passthrough("a pass:[[[x]] b", "a [[x] b")]
+#[case::word("panchor: an anchor", "panchor: an anchor")]
+fn test_not_an_inline_anchor(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(parsed_text(adoc), expected);
+}
+
+/// The IDs in a document's text aren't counted as words, and its JSON says where they are
+#[test]
+fn test_inline_anchor_in_the_graph() {
+    let graph: asciidocr::graph::asg::Asg = "a [[the-id,Its text]]b".parse().unwrap();
+    assert_eq!(graph.word_count(), 2);
+    let json = serde_json::to_value(&graph).unwrap();
+    let anchor = &json["blocks"][0]["inlines"][1];
+    assert_eq!(anchor["name"], "ref");
+    assert_eq!(anchor["variant"], "anchor");
+    assert_eq!(anchor["target"], "the-id");
+    assert_eq!(anchor["metadata"]["attributes"]["reftext"], "Its text");
+    assert_eq!(anchor["location"][0]["col"], 3);
+}

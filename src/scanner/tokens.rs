@@ -130,6 +130,7 @@ impl Token {
             TokenType::Include
                 | TokenType::Comment
                 | TokenType::CrossReference
+                | TokenType::InlineAnchor
                 | TokenType::LinkMacro
                 | TokenType::Hyperlink
                 | TokenType::FootnoteMacro
@@ -157,6 +158,31 @@ impl Token {
     /// Whether the token is an admonition's attribute line (`[NOTE]`)
     pub(crate) fn is_admonition_label_line(&self) -> bool {
         self.is_admonition() && self.lexeme.starts_with('[')
+    }
+
+    /// Whether this token, scanned as one that has a `]` in it, would end a passthrough macro it is
+    /// in: like Asciidoctor, `pass:[]` ends at the first `]`, whatever is before it
+    pub(crate) fn closes_passthrough_at(&self) -> Option<usize> {
+        let has_bracket = match self.token_type {
+            TokenType::InlineAnchor => true,
+            TokenType::InlineStyle => self.lexeme.starts_with("[#"),
+            _ => false,
+        };
+        has_bracket.then(|| self.lexeme.find(']')).flatten()
+    }
+
+    /// Splits a token in two, as text, before this byte of its lexeme
+    pub(crate) fn split_text_at(&self, at: usize) -> (Token, Token) {
+        let part = |from: usize, to: usize| {
+            let mut part = self.clone();
+            part.token_type = TokenType::Text;
+            part.lexeme = self.lexeme[from..to].to_string();
+            part.literal = Some(part.lexeme.clone());
+            part.startcol = self.startcol + from;
+            part.endcol = self.startcol + to.saturating_sub(1);
+            part
+        };
+        (part(0, at), part(at, self.lexeme.len()))
     }
 
     /// Splits a token that starts a line with `...` (perhaps after indentation) into the
@@ -255,6 +281,7 @@ impl Token {
                     | TokenType::LinkMacro
                     | TokenType::Hyperlink
                     | TokenType::CrossReference
+                    | TokenType::InlineAnchor
                     | TokenType::FootnoteMacro
                     | TokenType::InlineImageMacro
                     | TokenType::AttributeReference
@@ -460,6 +487,7 @@ pub enum TokenType {
 
     // Attributes, anchors and references
     BlockAnchor,
+    InlineAnchor,      // [[id]] in text, or anchor:id[]
     ElementAttributes, // any of: [quote], [quote], [role="foo"], [#foo], etc.
     CrossReference,
     Attribute,

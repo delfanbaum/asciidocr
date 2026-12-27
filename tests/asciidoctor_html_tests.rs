@@ -63,6 +63,7 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::toc("asciidoctor-html/embedded/toc")]
 #[case::toc_preamble("asciidoctor-html/embedded/toc-preamble")]
 #[case::toc_macro("asciidoctor-html/embedded/toc-macro")]
+#[case::inline_anchors("asciidoctor-html/embedded/inline-anchors")]
 #[case::inline_ids("asciidoctor-html/embedded/inline-ids")]
 #[case::xrefs_inside_markup("asciidoctor-html/embedded/xrefs-inside-markup")]
 #[case::reset_attributes("asciidoctor-html/embedded/reset-attributes")]
@@ -260,4 +261,12 @@ fn test_role_in_a_heading() {
         html.contains(r#"<h2 id="_a_b">A <strong class="r">b</strong></h2>"#),
         "{html}"
     );
+}
+
+/// An anchor on a line of its own in a table cell is part of the cell's text, as in Asciidoctor,
+/// rather than the next block's
+#[test]
+fn test_anchor_line_in_a_table_cell() {
+    let html = render_asciidoctor_embedded_from_str("|===\n|a\n[[x]]\n|b\n|===\n");
+    assert!(html.contains("a\n<a id=\"x\"></a></p></td>"), "{html}");
 }

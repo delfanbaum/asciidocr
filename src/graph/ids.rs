@@ -134,7 +134,7 @@ pub fn title_for_id(inlines: &[Inline]) -> String {
                 text.push_str(&title_for_id(&span.inlines))
             }
             Inline::InlineRef(iref) => match iref.variant {
-                InlineRefVariant::Image => {}
+                InlineRefVariant::Image | InlineRefVariant::Anchor => {}
                 _ if iref.inlines.is_empty() => text.push_str(&iref.target),
                 _ => text.push_str(&title_for_id(&iref.inlines)),
             },

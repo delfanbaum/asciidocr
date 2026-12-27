@@ -7,7 +7,7 @@ use crate::{errors::ParserError, scanner::Scanner};
 use crate::{
     graph::metadata::target_and_attrs_from_token,
     graph::{
-        asg::Asg,
+        asg::{Asg, ReferenceText},
         inlines::{Inline, InlineLiteral, InlineLiteralName, InlineRef, InlineSpan},
         metadata::ElementMetadata,
     },
@@ -98,6 +98,11 @@ impl Parser {
     pub(super) fn parse_hyperlink(&mut self, token: Token) -> Result<(), ParserError> {
         let link = Inline::InlineRef(InlineRef::new_link_from_token(token));
         self.push_link(link);
+        Ok(())
+    }
+
+    pub(super) fn parse_inline_anchor(&mut self, token: Token) -> Result<(), ParserError> {
+        self.push_link(Inline::InlineRef(InlineRef::new_anchor_from_token(token)));
         Ok(())
     }
 
@@ -261,8 +266,14 @@ impl Parser {
     /// Cross references show a block's reference text (`reftext=`, or an anchor's
     /// `[[id,text]]`) rather than its title. It can have formatting and attribute references, so
     /// it is parsed, with the attributes' values at the end of the document
-    pub(super) fn add_reference_texts(&self, asg: &mut Asg) -> Result<(), ParserError> {
-        for (id, text, line) in asg.reference_texts() {
+    pub(super) fn add_reference_texts(
+        &self,
+        asg: &mut Asg,
+        inline_texts: Vec<ReferenceText>,
+    ) -> Result<(), ParserError> {
+        for ReferenceText { id, text, line } in
+            asg.reference_texts().into_iter().chain(inline_texts)
+        {
             let mut parser = Parser::new_no_target_resolution(self.origin_directory.clone());
             parser.document_attributes = self.document_attributes.clone();
             // (the parser adds blocks to a graph, but this text is only inlines)

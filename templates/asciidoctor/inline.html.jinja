@@ -37,6 +37,8 @@
     {%- if tag -%}<{{ tag }}{%- if id %} id="{{ id | escape_attr }}"{%- endif -%}{%- if roles %} class="{{ roles | join(" ") | escape_attr }}"{%- endif -%}>{%- endif -%}
     {{- render_inlines(inline.inlines) -}}
     {%- if tag -%}</{{ tag }}>{%- endif -%}
+{%- elif inline.name == "ref" and inline.variant == "anchor" -%}
+    <a id="{{ inline.target | escape_attr }}"></a>
 {%- elif inline.name == "ref" and inline.variant == "link" -%}
     {#- a link with no text of its own is a "bare" URL -#}
     <a href="{{ inline.target | escape_attr }}"{% if not inline.inlines %} class="bare"{% endif %}>

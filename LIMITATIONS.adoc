@@ -11,9 +11,6 @@ non-features.
   changes partway through a document, its last value counts for every section.
   The generated IDs are not part of the `json` output, as the AsciiDoc TCK
   expects
-* Inline anchors (`+Some [[id]]text+` or `+[[id,text]]+` after other text on a
-  line) are output as text, and cross references to them aren't found. An anchor
-  on its own line above a block works
 * Literal (indented) paragraphs: only the delimited form (`....`) is a literal
   block
 * `+pass:[]+` inline passthroughs work, but `+++text+++` does not (it is
@@ -114,8 +111,8 @@ stylesheet. Known gaps:
   `.Title` line
 * A block image's width and height (`image::x.png[alt,100]`, `width=100`) are
   not applied
-* The attribute shorthand works above blocks, but not before inline text:
-  `[#id]#text#` comes out as written, and `[.role#id]#text#` has no ID
+* Before inline text, the attribute shorthand takes roles that start with a dot
+  and an ID (`[.role#id]#text#`), but not a bare role (`[role]#text#`)
 * `:sectnums:` doesn't number sections in HTMLBook, whose stylesheets number them
   (as they do appendixes), or in the terminal's table of contents
 * `:xrefstyle:` is ignored: a cross reference shows a section's title, without its

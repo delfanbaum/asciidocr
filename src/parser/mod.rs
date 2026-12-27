@@ -278,8 +278,8 @@ impl Parser {
         // the IDs of sections that weren't given one, before cross references are resolved
         asg.generate_section_ids(&self.document_attributes);
         asg.classify_sections(&self.document_attributes);
-        asg.collect_inline_ids();
-        self.add_reference_texts(&mut asg)?;
+        let inline_texts = asg.collect_inline_ids();
+        self.add_reference_texts(&mut asg, inline_texts)?;
         asg.consolidate();
         Ok(asg)
     }
@@ -362,6 +362,16 @@ impl Parser {
                     }
                 }
                 TokenType::PassthroughInlineMacro => {
+                    if let Some(end) = token.closes_passthrough_at() {
+                        let (inside, rest) = token.split_text_at(end);
+                        self.pass_text_through(inside)?;
+                        let (close, rest) = rest.split_text_at(1);
+                        self.parse_inline_macro_close(close)?;
+                        if !rest.lexeme.is_empty() {
+                            self.parse_text(rest)?;
+                        }
+                        return Ok(());
+                    }
                     if [
                         TokenType::PassthroughInlineMacro,
                         TokenType::InlineMacroClose,
@@ -495,6 +505,7 @@ impl Parser {
             // inline macros
             TokenType::FootnoteMacro => self.parse_footnote_macro(token),
             TokenType::LinkMacro => self.parse_link_macro(token),
+            TokenType::InlineAnchor => self.parse_inline_anchor(token),
             TokenType::Hyperlink => self.parse_hyperlink(token),
             TokenType::InlineImageMacro => self.parse_inline_image_macro(token),
             TokenType::PassthroughInlineMacro => self.parse_passthrough_inline_macro(token),

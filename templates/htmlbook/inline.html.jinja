@@ -1,6 +1,8 @@
 {%- macro render_inline(inline) -%}
 {%- if inline.name == "linebreak" -%}
     <br />
+{%- elif inline.name == "ref" and inline.variant == "anchor" -%}
+    <a id="{{ inline.target | escape_attr }}"></a>
 {%- else -%}
     {%- if inline.name == "span" -%}
         {%- if inline.variant == "emphasis" -%}

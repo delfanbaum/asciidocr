@@ -11,7 +11,10 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::Serialize;
 
-use super::{NodeTypes, location::Location, metadata::ElementMetadata, substitutions::CHARREF_MAP};
+use super::{
+    NodeTypes, asg::ReferenceText, location::Location, metadata::ElementMetadata,
+    substitutions::CHARREF_MAP,
+};
 use crate::scanner::{Token, TokenType};
 
 /// Inlines enum containing literals, spans, and references (the latter not implemented)
@@ -293,13 +296,32 @@ impl Inline {
         }
     }
 
-    /// The ID given to this inline (`[#id]*text*`), if any
+    /// The ID given to this inline (`[#id]*text*`), or an anchor's (`[[id]]`), if any
     pub fn id(&self) -> Option<&str> {
         let metadata = match self {
             Inline::InlineSpan(span) => span.metadata.as_ref(),
+            Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Anchor => {
+                return Some(&iref.target);
+            }
             _ => None,
         }?;
         metadata.attributes.get("id").map(String::as_str)
+    }
+
+    /// The reference text of an anchor (`[[id,text]]`), if this is one that has it
+    pub(crate) fn reference_text(&self) -> Option<ReferenceText> {
+        let Inline::InlineRef(iref) = self else {
+            return None;
+        };
+        let metadata = iref
+            .metadata
+            .as_ref()
+            .filter(|_| iref.variant == InlineRefVariant::Anchor)?;
+        Some(ReferenceText {
+            id: iref.target.clone(),
+            text: metadata.attributes.get("reftext")?.clone(),
+            line: metadata.line.max(1),
+        })
     }
 
     /// The inlines directly inside this one, to change them
@@ -724,6 +746,48 @@ impl InlineRef {
         }
     }
 
+    /// An anchor: `[[id]]` or `[[id,reference text]]`, or `anchor:id[reference text]`
+    pub(crate) fn new_anchor_from_token(token: Token) -> Self {
+        let markup = token.text();
+        let macro_form = markup.strip_prefix("anchor:");
+        let (id, text) = match macro_form {
+            Some(rest) => rest
+                .strip_suffix(']')
+                .and_then(|rest| rest.split_once('['))
+                .unwrap_or((rest, "")),
+            None => {
+                let inside = markup.trim_start_matches('[').trim_end_matches(']');
+                inside.split_once(',').unwrap_or((inside, ""))
+            }
+        };
+        let text = text.trim().replace("\\]", "]");
+        let metadata = (!text.is_empty()).then(|| ElementMetadata {
+            attributes: HashMap::from([("reftext".to_string(), text)]),
+            inline_metadata: true,
+            location: token.locations(),
+            line: token.line,
+            ..Default::default()
+        });
+        InlineRef {
+            metadata,
+            markup: markup.clone(),
+            ..InlineRef::new(InlineRefVariant::Anchor, id.to_string(), token.locations())
+        }
+    }
+
+    /// What this anchor says about a block, if it is the block's
+    pub(crate) fn into_block_metadata(self) -> ElementMetadata {
+        let line = self.location.first().map_or(1, |start| start.line);
+        let mut metadata = self.metadata.unwrap_or_else(|| ElementMetadata {
+            location: self.location,
+            line,
+            ..Default::default()
+        });
+        metadata.inline_metadata = false;
+        metadata.attributes.insert("id".to_string(), self.target);
+        metadata
+    }
+
     pub(crate) fn new_link_from_token(token: Token) -> Self {
         let target = token.text();
         InlineRef::new(InlineRefVariant::Link, target, token.locations())
@@ -790,6 +854,8 @@ pub enum InlineRefVariant {
     Xref,
     /// An inline image
     Image,
+    /// A place that cross references can go to (`[[id]]`): its target is the ID
+    Anchor,
 }
 
 /// A run of text
@@ -1041,6 +1107,7 @@ pub(crate) fn without_ids(inlines: &[Inline]) -> Vec<Inline> {
     let mut without = vec![];
     for mut inline in inlines.iter().cloned() {
         match &mut inline {
+            Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Anchor => continue,
             Inline::InlineSpan(span) => {
                 span.inlines = without_ids(&span.inlines);
                 if let Some(metadata) = &mut span.metadata
@@ -1059,6 +1126,39 @@ pub(crate) fn without_ids(inlines: &[Inline]) -> Vec<Inline> {
         without.push(inline);
     }
     without
+}
+
+/// Takes the anchor from the end of a title (`Title [[id]]`), with the space before it, if there
+/// is one. (Like Asciidoctor, not one in the macro form, or without a space.)
+pub(crate) fn take_title_anchor(title: &mut Vec<Inline>) -> Option<InlineRef> {
+    let [before @ .., Inline::InlineRef(anchor)] = title.as_mut_slice() else {
+        return None;
+    };
+    if anchor.variant != InlineRefVariant::Anchor || !anchor.markup.starts_with("[[") {
+        return None;
+    }
+    let is_first = before.len() == 1;
+    let Some(Inline::InlineLiteral(text)) = before.last_mut() else {
+        return None;
+    };
+    let trimmed = text.value.trim_end_matches(' ');
+    let spaces = text.value.len() - trimmed.len();
+    if spaces == 0 || (is_first && trimmed.is_empty()) {
+        return None;
+    }
+    text.value = trimmed.to_string();
+    if let Some(end) = text.location.last_mut() {
+        end.col = end.col.saturating_sub(spaces);
+    }
+    let nothing_left = text.value.is_empty();
+    let anchor = title.pop();
+    if nothing_left {
+        title.pop();
+    }
+    match anchor {
+        Some(Inline::InlineRef(anchor)) => Some(anchor),
+        _ => None,
+    }
 }
 
 fn is_footnote(inline: &Inline) -> bool {

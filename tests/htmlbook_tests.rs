@@ -869,3 +869,14 @@ fn test_inline_ids() {
         r##"<p><strong id="a">b</strong> <span class="r" id="c">d</span> <a data-type="xref" href="#a">#a</a></p>"##,
     );
 }
+
+/// Anchors in text are kept, and one that ends a title is the section's ID
+#[test]
+fn test_inline_anchors() {
+    let html = render_htmlbook_embedded_from_str("== A [[x]]\n\nb [[y,Text]]c <<x>> <<y>>\n");
+    assert_html_eq(
+        &select(&html, "section"),
+        r##"<section data-type="sect1" id="x"><h1>A</h1><p>b <a id="y"></a>c
+        <a data-type="xref" href="#x">A</a> <a data-type="xref" href="#y">Text</a></p></section>"##,
+    );
+}

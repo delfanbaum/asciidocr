@@ -266,6 +266,9 @@ impl DocxWriter {
                 self.text.after_line_break = true;
                 vec![Piece::run(Run::new().add_break(BreakType::TextWrapping))]
             }
+            Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Anchor => {
+                self.bookmark(&iref.target).into_iter().collect()
+            }
             Inline::InlineRef(iref) => self.pieces_from_reference(iref, variants),
         }
     }
