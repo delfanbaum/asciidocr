@@ -460,9 +460,11 @@ fn test_open_block_delimiter_is_not_an_em_dash() {
     );
 }
 
-/// In code, apostrophes, `=>` and `(C)`, `(R)` and `(TM)` stay as written
+/// In code, apostrophes, arrows and `(C)`, `(R)` and `(TM)` stay as written
 #[rstest]
 #[case::arrow("`x => y`\n", "x => y")]
+#[case::other_arrows("`a -> b <- c <= d`\n", "a -> b <- c <= d")]
+#[case::arrows_outside_code("a -> b <- c <= d\n", "a &#8594; b &#8592; c &#8656; d")]
 #[case::start("`(C) x`\n", "(C) x")]
 #[case::middle("`f(C) g(R) h(TM)`\n", "f(C) g(R) h(TM)")]
 #[case::unconstrained("a``f(C)``b\n", "af(C)b")]

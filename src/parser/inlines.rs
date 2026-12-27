@@ -474,7 +474,7 @@ impl Parser {
     pub(super) fn parse_charref(&mut self, mut token: Token) -> Result<(), ParserError> {
         // some characters stay as written in code (unlike in Asciidoctor, which replaces them):
         // a curly quote, a copyright sign or an arrow (`x => y`) changes the code
-        if ["'", "(C)", "(R)", "(TM)", "=>"].contains(&token.lexeme.as_str())
+        if ["'", "(C)", "(R)", "(TM)", "=>", "->", "<-", "<="].contains(&token.lexeme.as_str())
             && let Some(Inline::InlineSpan(span)) = self
                 .inline_stack
                 .iter()
