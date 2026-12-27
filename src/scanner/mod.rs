@@ -1,6 +1,7 @@
 //! The Scanner scans the asciidoc string into Tokens, which is then consumed by the Parser.
 
 pub(crate) mod conditionals;
+pub(crate) mod link_text;
 mod tokens;
 
 use core::str;
@@ -481,7 +482,7 @@ impl<'a> Scanner<'a> {
                 self.current = self.source[self.current..]
                     .find('[')
                     .map_or(self.source.len(), |idx| self.current + idx + 1);
-                self.add_token(TokenType::LinkMacro, true, 0)
+                self.add_link_macro()
             }
             'h' => {
                 if self.peeks_ahead(3) == "ttp" {
@@ -912,7 +913,7 @@ impl<'a> Scanner<'a> {
         // it's an attribute-styled link
         if self.peek() == '[' {
             self.current += 1; // consume the '[' char
-            return self.add_token(TokenType::LinkMacro, true, 0);
+            return self.add_link_macro();
         }
         let trailing = self.source[self.start..self.current]
             .chars()
@@ -927,6 +928,44 @@ impl<'a> Scanner<'a> {
         // (the trailing characters are ASCII, so their count is their length in bytes)
         self.current -= trailing.min(self.current - self.start - 1);
         self.add_token(TokenType::Hyperlink, true, 0)
+    }
+
+    /// Adds a link with brackets, up to and including the `[`: its text and the `]` are the tokens
+    /// that follow. One that has attributes as well is a single token, to its `]`
+    fn add_link_macro(&mut self) -> Result<Token, ScannerError> {
+        let Some(length) = self.link_attributes_length() else {
+            return self.add_token(TokenType::LinkMacro, true, 0);
+        };
+        self.current += length + 1;
+        let lexeme = &self.source[self.start..self.current];
+        let newlines = lexeme.matches('\n').count();
+        let last_line = lexeme.rsplit('\n').next().map_or(0, str::len);
+        let token = self.add_token(TokenType::LinkMacroWithAttributes, true, newlines)?;
+        if newlines > 0 {
+            self.startcol = last_line + 1;
+        }
+        Ok(token)
+    }
+
+    /// The length of what is between a link's brackets, given that its `[` was just read, if there
+    /// are attributes in it
+    fn link_attributes_length(&self) -> Option<usize> {
+        if self.verbatim.is_some() {
+            return None;
+        }
+        let rest = &self.source[self.current..];
+        let paragraph = rest.split("\n\n").next().unwrap_or_default();
+        let length = link_text::closing_bracket(paragraph)?;
+        let inside = &paragraph[..length];
+        // a line that could be markup for a block, or an include, isn't the link's
+        let is_text = |line: &str| {
+            line.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '"' | '\'' | '('))
+                && !line.contains("::")
+        };
+        let fits = inside.split('\n').skip(1).all(is_text)
+            // (a cell ends at its separator, whatever is around it)
+            && (!self.in_table() || !inside.contains('|'));
+        (fits && link_text::has_attributes(inside)).then_some(length)
     }
 
     /// Whether an ID on inline text starts at the token's `[` (`[#id]*text*`): what follows the

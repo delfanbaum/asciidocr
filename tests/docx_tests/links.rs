@@ -224,3 +224,14 @@ fn anchors_are_bookmarks(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(all.matches("<w:bookmarkStart").count(), 1);
     assert!(all.contains(r#"w:anchor="ref0""#), "nothing links to it");
 }
+
+/// A link's attributes aren't part of its text, and its ID is a bookmark
+#[test]
+fn link_attributes_are_not_text() {
+    let adoc = "https://x.com[A^] https://x.com[B,role=r,id=b] <<b,c>>\n";
+    let runs = rendered_docx_runs(adoc);
+    let text: String = runs[0].iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(text, "A B c");
+    let xml = rendered_docx_part(adoc, "word/document.xml");
+    assert_eq!(xml.matches("<w:bookmarkStart").count(), 1);
+}

@@ -5,7 +5,7 @@ use log::warn;
 use crate::scanner::{Token, TokenType};
 use crate::{errors::ParserError, scanner::Scanner};
 use crate::{
-    graph::metadata::target_and_attrs_from_token,
+    graph::metadata::{LinkText, target_and_attrs_from_token},
     graph::{
         asg::{Asg, ReferenceText},
         inlines::{Inline, InlineLiteral, InlineLiteralName, InlineRef, InlineSpan},
@@ -243,24 +243,58 @@ impl Parser {
         )));
         // (the text's tokens start at column 1, so this is one less than the text's column)
         let offset = col + token.lexeme.len() - text.len() - 3;
-        for result in Scanner::new_fragment(&text) {
-            match result {
-                Ok(mut text_token) => {
-                    if text_token.token_type() == TokenType::Eof {
-                        continue;
-                    }
-                    // the text is scanned as if it started a line, but an include is only one
-                    // at the start of a line of the document
-                    if text_token.token_type() == TokenType::Include {
-                        text_token.make_text();
-                    }
-                    text_token.update_token_loc_offsets_by(line, offset);
-                    self.token_into(text_token, asg)?;
-                }
-                Err(e) => return Err(ParserError::Scanner(e)),
-            }
-        }
+        self.parse_reference_text(&text, line, offset, asg)?;
         self.parse_inline_macro_close(token)
+    }
+
+    /// Parses the text of a link or cross reference that was scanned whole, into the open
+    /// reference. It is on this line, with this many columns before it
+    fn parse_reference_text(
+        &mut self,
+        text: &str,
+        line: usize,
+        offset: usize,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
+        for result in Scanner::new_fragment(text) {
+            let mut token = result.map_err(ParserError::Scanner)?;
+            if token.token_type() == TokenType::Eof {
+                continue;
+            }
+            // the text is scanned as if it started a line, but nothing in it starts a block, or is
+            // a comment or an include, which are only that at the start of a line of the document
+            if token.is_text_in_table()
+                || matches!(
+                    token.token_type(),
+                    TokenType::Include | TokenType::Comment | TokenType::Table
+                )
+            {
+                token.make_text();
+            }
+            let cols = if token.line == 1 { offset } else { 0 };
+            token.update_token_loc_offsets_by(line, cols);
+            self.token_into(token, asg)?;
+        }
+        Ok(())
+    }
+
+    /// A link with attributes (`https://example.com[text,role=x]`), or whose text ends in the `^`
+    /// that opens it in a new window
+    pub(super) fn parse_link_with_attributes(
+        &mut self,
+        token: Token,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
+        let LinkText {
+            text,
+            start,
+            metadata,
+        } = LinkText::from_token(&token);
+        self.push_link(Inline::InlineRef(InlineRef::new_link_with_attributes(
+            &token, metadata,
+        )));
+        self.parse_reference_text(&text, token.line, token.startcol - 1 + start, asg)?;
+        self.parse_inline_macro_close(token.closing_bracket())
     }
 
     /// Cross references show a block's reference text (`reftext=`, or an anchor's

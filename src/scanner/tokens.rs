@@ -132,6 +132,7 @@ impl Token {
                 | TokenType::CrossReference
                 | TokenType::InlineAnchor
                 | TokenType::LinkMacro
+                | TokenType::LinkMacroWithAttributes
                 | TokenType::Hyperlink
                 | TokenType::FootnoteMacro
                 | TokenType::InlineImageMacro
@@ -164,11 +165,26 @@ impl Token {
     /// in: like Asciidoctor, `pass:[]` ends at the first `]`, whatever is before it
     pub(crate) fn closes_passthrough_at(&self) -> Option<usize> {
         let has_bracket = match self.token_type {
-            TokenType::InlineAnchor => true,
+            TokenType::InlineAnchor | TokenType::LinkMacroWithAttributes => true,
             TokenType::InlineStyle => self.lexeme.starts_with("[#"),
             _ => false,
         };
         has_bracket.then(|| self.lexeme.find(']')).flatten()
+    }
+
+    /// The `]` at the end of a macro that was scanned whole
+    pub(crate) fn closing_bracket(&self) -> Token {
+        let newlines = self.lexeme.matches('\n').count();
+        let mut bracket = self.clone();
+        bracket.token_type = TokenType::InlineMacroClose;
+        bracket.lexeme = "]".to_string();
+        bracket.literal = Some("]".to_string());
+        if newlines > 0 {
+            bracket.line += newlines;
+            bracket.endcol = self.lexeme.rsplit('\n').next().map_or(1, str::len);
+        }
+        bracket.startcol = bracket.endcol;
+        bracket
     }
 
     /// Splits a token in two, as text, before this byte of its lexeme
@@ -279,6 +295,7 @@ impl Token {
                     | TokenType::Subscript
                     | TokenType::LineContinuation
                     | TokenType::LinkMacro
+                    | TokenType::LinkMacroWithAttributes
                     | TokenType::Hyperlink
                     | TokenType::CrossReference
                     | TokenType::InlineAnchor
@@ -454,6 +471,7 @@ pub enum TokenType {
     TocMacro, // toc::[]
     InlineImageMacro,
     LinkMacro,
+    LinkMacroWithAttributes, // all of it: https://example.com[text,role=x]
     FootnoteMacro, // requires a second pass? OR: do some kind of `self.last_token` check on the
     PassthroughInlineMacro,
     InlineMacroClose,

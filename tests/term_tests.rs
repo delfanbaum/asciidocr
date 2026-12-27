@@ -298,3 +298,12 @@ fn test_inline_ids() {
 fn test_inline_anchors() {
     assert_eq!(plain("a [[x]]b anchor:y[]c <<x>>\n").trim(), "a b c [x]");
 }
+
+/// A link's attributes aren't shown
+#[test]
+fn test_link_attributes() {
+    assert_eq!(
+        plain("https://a.com[T^] https://a.com[U,role=r]\n").trim(),
+        "T (https://a.com) U (https://a.com)"
+    );
+}

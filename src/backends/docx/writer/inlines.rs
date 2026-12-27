@@ -269,7 +269,15 @@ impl DocxWriter {
             Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Anchor => {
                 self.bookmark(&iref.target).into_iter().collect()
             }
-            Inline::InlineRef(iref) => self.pieces_from_reference(iref, variants),
+            Inline::InlineRef(iref) => {
+                let mut pieces: Vec<Piece> = inline
+                    .id()
+                    .and_then(|id| self.bookmark(id))
+                    .into_iter()
+                    .collect();
+                pieces.extend(self.pieces_from_reference(iref, variants));
+                pieces
+            }
         }
     }
 

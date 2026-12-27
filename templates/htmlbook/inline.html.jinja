@@ -1,3 +1,10 @@
+{#- Where a link opens, and what that page may do -#}
+{%- macro window_attrs(metadata) -%}
+{%- if metadata and metadata.attributes.window %} target="{{ metadata.attributes.window | escape_attr }}"{% endif -%}
+{%- set rel = link_rel(metadata) if metadata else none -%}
+{%- if rel %} rel="{{ rel }}"{% endif -%}
+{%- endmacro -%}
+
 {%- macro render_inline(inline) -%}
 {%- if inline.name == "linebreak" -%}
     <br />
@@ -42,11 +49,16 @@
     {%- if inline.metadata.roles %} class="{{inline.metadata.roles | join(" ") | escape_attr}}"
     {%- endif -%}
     {%- endif -%}
-    {%- if inline.name == "span" and inline.metadata and inline.metadata.attributes and inline.metadata.attributes.id %} id="{{ inline.metadata.attributes.id | escape_attr }}"
+    {%- if (inline.name == "span" or inline.variant == "link") and inline.metadata and inline.metadata.attributes and inline.metadata.attributes.id %} id="{{ inline.metadata.attributes.id | escape_attr }}"
     {%- endif -%}
     {%- if data_type %} data-type="{{data_type}}"
     {%- endif -%}
     {%- if target %} {{target}}
+    {%- endif -%}
+    {%- if inline.variant == "link" and inline.metadata -%}
+        {%- if inline.metadata.attributes.title %} title="{{ inline.metadata.attributes.title | escape_attr }}"
+        {%- endif -%}
+        {{- window_attrs(inline.metadata) -}}
     {%- endif -%}
     {%- if inline.variant == "image" -%}
         {%- set attrs = inline.metadata.attributes if inline.metadata and inline.metadata.attributes else {} -%}

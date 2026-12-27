@@ -880,3 +880,16 @@ fn test_inline_anchors() {
         <a data-type="xref" href="#x">A</a> <a data-type="xref" href="#y">Text</a></p></section>"##,
     );
 }
+
+/// A link's attributes are HTML attributes, not part of its text
+#[test]
+fn test_link_attributes() {
+    let html = render_htmlbook_embedded_from_str(
+        "https://a.com[*T*^] https://a.com[T,role=\"r s\",id=x,title=\"a \\\"b\\\"\",opts=nofollow]\n",
+    );
+    assert_html_eq(
+        &select(&html, "a"),
+        r#"<a href="https://a.com" target="_blank" rel="noopener"><strong>T</strong></a>
+        <a class="r s" id="x" href="https://a.com" title="a &quot;b&quot;" rel="nofollow">T</a>"#,
+    );
+}

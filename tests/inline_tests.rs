@@ -545,3 +545,41 @@ fn test_inline_anchor_in_the_graph() {
     assert_eq!(anchor["metadata"]["attributes"]["reftext"], "Its text");
     assert_eq!(anchor["location"][0]["col"], 3);
 }
+
+/// Links whose text looks like it has attributes or ends in `^`, where they aren't a link's
+#[rstest]
+#[case::in_a_listing("----\nlink:a[b^]\n----", "\nlink:a[b^]\n")]
+#[case::in_a_passthrough("pass:[link:a[b^]]", "link:a[b^]")]
+#[case::over_a_block("link:a[b\n----\nc^]\n----", "link:a[b")]
+#[case::arrow("link:a[b => c]", "b => c")]
+#[case::looks_like_a_block("link:a[----^]", "----")]
+#[case::looks_like_a_comment("link:a[// b^]", "// b")]
+#[case::looks_like_an_include("link:a[include::b.adoc[\\]^]", "include::b.adoc[]")]
+fn test_not_link_attributes(#[case] adoc: &str, #[case] expected: &str) {
+    let text = parsed_text(adoc);
+    assert!(text.starts_with(expected), "{text:?}");
+}
+
+/// The locations of a link that has attributes, and of its text, over more than one line
+#[test]
+fn test_link_with_attributes_locations() {
+    let graph: asciidocr::graph::asg::Asg = "a link:b[c *d*\ne,role=r] *f*".parse().unwrap();
+    let json = serde_json::to_value(&graph).unwrap();
+    let inlines = &json["blocks"][0]["inlines"];
+    let place = |inline: &serde_json::Value| {
+        let at = |end: usize| {
+            let place = &inline["location"][end];
+            (
+                place["line"].as_u64().unwrap(),
+                place["col"].as_u64().unwrap(),
+            )
+        };
+        (at(0), at(1))
+    };
+    let link = &inlines[1];
+    assert_eq!(link["metadata"]["roles"][0], "r");
+    assert_eq!(place(link), ((1, 3), (2, 9)));
+    assert_eq!(place(&link["inlines"][0]), ((1, 10), (1, 11)));
+    assert_eq!(place(&link["inlines"][1]), ((1, 12), (1, 14)));
+    assert_eq!(place(&inlines[3]), ((2, 11), (2, 13)));
+}

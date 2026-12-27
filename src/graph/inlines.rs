@@ -296,12 +296,15 @@ impl Inline {
         }
     }
 
-    /// The ID given to this inline (`[#id]*text*`), or an anchor's (`[[id]]`), if any
+    /// The ID given to this inline (`[#id]*text*`, or a link's `id=`), or an anchor's (`[[id]]`), if any
     pub fn id(&self) -> Option<&str> {
         let metadata = match self {
             Inline::InlineSpan(span) => span.metadata.as_ref(),
             Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Anchor => {
                 return Some(&iref.target);
+            }
+            Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Link => {
+                iref.metadata.as_ref()
             }
             _ => None,
         }?;
@@ -746,6 +749,26 @@ impl InlineRef {
         }
     }
 
+    /// A link that has attributes, open for the parser to add its text to
+    pub(crate) fn new_link_with_attributes(
+        token: &Token,
+        metadata: Option<ElementMetadata>,
+    ) -> Self {
+        let markup = token.lexeme.split_inclusive('[').next().unwrap_or_default();
+        let target = markup.trim_end_matches('[');
+        let target = target.strip_prefix("link:").unwrap_or(target);
+        InlineRef {
+            open: true,
+            metadata,
+            markup: markup.to_string(),
+            ..InlineRef::new(
+                InlineRefVariant::Link,
+                target.to_string(),
+                token.locations(),
+            )
+        }
+    }
+
     /// An anchor: `[[id]]` or `[[id,reference text]]`, or `anchor:id[reference text]`
     pub(crate) fn new_anchor_from_token(token: Token) -> Self {
         let markup = token.text();
@@ -1120,7 +1143,12 @@ pub(crate) fn without_ids(inlines: &[Inline]) -> Vec<Inline> {
                     continue;
                 }
             }
-            Inline::InlineRef(iref) => iref.inlines = without_ids(&iref.inlines),
+            Inline::InlineRef(iref) => {
+                iref.inlines = without_ids(&iref.inlines);
+                if let Some(metadata) = &mut iref.metadata {
+                    metadata.attributes.remove("id");
+                }
+            }
             _ => {}
         }
         without.push(inline);

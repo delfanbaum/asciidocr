@@ -505,6 +505,7 @@ impl Parser {
             // inline macros
             TokenType::FootnoteMacro => self.parse_footnote_macro(token),
             TokenType::LinkMacro => self.parse_link_macro(token),
+            TokenType::LinkMacroWithAttributes => self.parse_link_with_attributes(token, asg),
             TokenType::InlineAnchor => self.parse_inline_anchor(token),
             TokenType::Hyperlink => self.parse_hyperlink(token),
             TokenType::InlineImageMacro => self.parse_inline_image_macro(token),

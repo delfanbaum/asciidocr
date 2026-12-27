@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::errors::ParserError;
 use crate::graph::location::Location;
-use crate::scanner::{Token, TokenType};
+use crate::scanner::{Token, TokenType, link_text};
 
 // just make this quoted, and then pull everything else out
 /// A column in a table's `cols`: a repeat count, alignment, width and style, all optional
@@ -283,6 +283,52 @@ impl ElementMetadata {
         self.roles.extend(incoming.roles.clone());
     }
 
+    /// Adds the attributes of a link. One that means nothing on a link was more likely meant as
+    /// its text, so that is reported
+    fn add_link_attributes(&mut self, list: &str) {
+        for attribute in extract_attributes(list) {
+            let named = key_values_from_named_attribute(&attribute, self.line);
+            match named {
+                Ok((name, values)) => match name.as_str() {
+                    "role" => self.roles.extend(
+                        values
+                            .into_iter()
+                            .filter(|role| !role.is_empty())
+                            .map(str::to_string),
+                    ),
+                    "opts" | "options" => self.options.extend(
+                        values
+                            .iter()
+                            .flat_map(|value| value.split(','))
+                            .filter(|option| !option.is_empty())
+                            .map(str::to_string),
+                    ),
+                    "id" | "title" | "window" => {
+                        self.attributes
+                            .insert(name, values.join(" ").replace("\\\"", "\""));
+                    }
+                    _ => self.warn_not_a_link_attribute(&attribute),
+                },
+                Err(_) if attribute.is_empty() => {}
+                Err(_) => self.warn_not_a_link_attribute(&attribute),
+            }
+        }
+    }
+
+    fn warn_not_a_link_attribute(&self, attribute: &str) {
+        warn!(
+            "Line {}: Ignoring \"{attribute}\" in a link's attributes (if it is part of the text, put the text in quotes)",
+            self.line
+        );
+    }
+
+    /// What a `^` at the end of a link's text means, unless the link names a window itself
+    fn open_in_new_window(&mut self) {
+        self.attributes
+            .entry("window".to_string())
+            .or_insert_with(|| "_blank".to_string());
+    }
+
     pub(crate) fn process_attributes(&mut self, mut attributes: Vec<String>) {
         for (idx, attribute) in attributes.iter_mut().enumerate() {
             match key_values_from_named_attribute(attribute, self.line) {
@@ -453,6 +499,55 @@ pub(crate) fn key_values_from_named_attribute(
             line,
             format!("{} does not contain a named attribute", attribute),
         )),
+    }
+}
+
+/// What a link has between its brackets
+pub(crate) struct LinkText {
+    /// the link's own text, as written, which may be empty
+    pub(crate) text: String,
+    /// how far into the token the text starts
+    pub(crate) start: usize,
+    pub(crate) metadata: Option<ElementMetadata>,
+}
+
+impl LinkText {
+    /// From a token for a link that has attributes (see [`link_text`])
+    pub(crate) fn from_token(token: &Token) -> Self {
+        let (before, inside) = token.lexeme.split_once('[').unwrap_or((&token.lexeme, ""));
+        let inside = inside.strip_suffix(']').unwrap_or(inside);
+        let start = before.len() + 1;
+        let mut metadata = ElementMetadata {
+            inline_metadata: true,
+            location: token.locations(),
+            line: token.line,
+            ..Default::default()
+        };
+        // the text by itself, but for the mark at its end
+        if let Some(text) = link_text::without_window_mark(inside) {
+            metadata.open_in_new_window();
+            return LinkText {
+                text: text.trim_end_matches('\n').to_string(),
+                start,
+                metadata: Some(metadata),
+            };
+        }
+        let inside = inside.replace('\n', " ");
+        let (mut text_start, mut text, mut rest) = link_text::split_text(&inside);
+        if text_start == 0 && RE_NAMED.is_match(&text) {
+            // there is no text, only attributes
+            (text_start, text, rest) = (0, String::new(), &inside);
+        }
+        metadata.add_link_attributes(&rest.replace("\\]", "]"));
+        if let Some(marked) = link_text::without_window_mark(&text) {
+            text = marked.to_string();
+            metadata.open_in_new_window();
+        }
+        LinkText {
+            text,
+            start: start + text_start,
+            metadata: Some(metadata).filter(|metadata| !metadata.is_empty()),
+        }
     }
 }
 

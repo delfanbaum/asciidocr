@@ -979,8 +979,11 @@ conformance becomes a number we track.
   below)
 * [x] Inline anchors (`text [[id]]more`, `+anchor:id[]+`), an anchor in a section
   title (which should set its ID), and IDs on inline text (`+[#id]#text#+`)
-* [ ] Link attributes (`+[Text^]+`, `role=`, `window=`), which are shown in the
-  link's text now, and `link=` on a block image
+* [x] Link attributes (`+[Text^]+`, `role=`, `window=`), which were shown in the
+  link's text
+* [ ] `link=` on an image
+* [ ] A mark that is never closed in a link's text (`+https://x.com[x^2]+`) formats
+  the rest of it; it should be text
 * [ ] Built-in attributes: `+{nbsp}+`, `+{zwsp}+`, `+{amp}+` and the like
 * [ ] `+pass:q[]+` (a passthrough with substitutions) keeps its markup, and `+=>+`
   isn't replaced by an arrow

@@ -87,7 +87,7 @@ fn test_xref_to_generated_id_does_not_warn() {
 }
 
 /// A `= Title` after content is kept, and reported; so are attributes above the document title,
-/// which are ignored
+/// which are ignored, and what isn't an attribute in a link that has some
 #[rstest]
 #[case::level_zero_section(
     "text\n\n= One\n",
@@ -96,6 +96,14 @@ fn test_xref_to_generated_id_does_not_warn() {
 #[case::attributes_above_title(
     "[[top]]\n= Title\n",
     "Line 2: Attributes above the document title are not supported"
+)]
+#[case::link_text_with_an_equals_sign(
+    "a\nhttps://x.com[E=mc2]\n",
+    "Line 2: Ignoring \"E=mc2\" in a link's attributes (if it is part of the text, put the text in quotes)"
+)]
+#[case::link_text_with_a_comma(
+    "https://x.com[a, b,role=r]\n",
+    "Line 1: Ignoring \"b\" in a link's attributes"
 )]
 fn test_title_problems_warn(#[case] adoc: &str, #[case] expected: &str) {
     let mut logger = logger();

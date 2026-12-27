@@ -1,0 +1,34 @@
+In a new window: https://example.com[Text^], link:a.html[*Bold* text^],
+https://example.com[Text,window=_blank], or another: https://example.com[Text,window=other].
+
+Without text: https://example.com[^], https://example.com[role=big] and link:a.html[window=_blank].
+
+With roles: https://example.com[Text,role=big], https://example.com[Text^,role="big red"] and
+https://example.com["Text, with `commas` and a \"quote\"^",role=big].
+
+Others: https://example.com[Text,id=the-link,title="A <title> & more"],
+https://example.com[Text,opts=nofollow] and
+https://example.com[Text,window=_blank,opts="noopener,nofollow"]. See <<the-link>>.
+
+Around it: *https://example.com[Text^]*, `link:a.html[Text,role=big]`,
+"https://example.com[Text^]", https://example.com[image:a.png[An image],role=big]
+and https://example.com[a \] bracket^].
+
+Over a line: https://example.com[Some
+text^] and https://example.com[some more
+text,role=big] here.
+
+All text: https://example.com[Text, with a comma],
+https://example.com[the 2^nd^] and https://example.com["a=b"].
+
+* https://example.com[Text^]
+
+|===
+|https://example.com[Text^] |https://example.com[Text,role=big]
+|===
+
+----
+https://example.com[Text^]
+----
+
+== https://example.com[Text^]
