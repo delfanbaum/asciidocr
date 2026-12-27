@@ -6,6 +6,7 @@
 //! in the output.
 
 use std::{
+    collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -124,6 +125,37 @@ impl UnresolvedInclude {
     }
 }
 
+/// An attribute's value: text, or whether it is set
+#[derive(FromPyObject)]
+enum AttributeValue {
+    // (first, as a boolean isn't text)
+    IsSet(bool),
+    Text(String),
+}
+
+type Attributes = BTreeMap<String, AttributeValue>;
+
+/// Gives the parser the caller's attributes. A name that ends in `@` is for a value that the
+/// document can change, as on the command line
+fn set_attributes(parser: &mut Parser, attributes: &Attributes) -> PyResult<()> {
+    for (key, value) in attributes {
+        let name = key.strip_suffix('@').unwrap_or(key);
+        let is_name = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+        if name.is_empty() || !name.chars().all(is_name) {
+            return Err(PyValueError::new_err(format!(
+                "{key:?} can't be an attribute's name, which is letters, digits, \"-\" and \"_\""
+            )));
+        }
+        let value = match value {
+            AttributeValue::IsSet(true) => Some(""),
+            AttributeValue::IsSet(false) => None,
+            AttributeValue::Text(text) => Some(text.as_str()),
+        };
+        parser.set_attribute(name, value, name != key);
+    }
+    Ok(())
+}
+
 /// A parsed AsciiDoc document. Make one with `parse` or `parse_file`.
 #[pyclass(frozen, module = "asciidocr")]
 struct Document {
@@ -142,16 +174,18 @@ impl Document {
         source: &str,
         origin: Option<PathBuf>,
         skip_missing_includes: bool,
+        attributes: Option<Attributes>,
     ) -> PyResult<Self> {
+        let reads_files = origin.is_some();
+        let mut parser = match origin {
+            Some(origin) => Parser::new(origin),
+            None => Parser::default(),
+        };
+        parser.read_includes = reads_files;
+        parser.resolve_targets = reads_files;
+        parser.skip_unresolved_includes = skip_missing_includes;
+        set_attributes(&mut parser, &attributes.unwrap_or_default())?;
         py.detach(|| {
-            let reads_files = origin.is_some();
-            let mut parser = match origin {
-                Some(origin) => Parser::new(origin),
-                None => Parser::default(),
-            };
-            parser.read_includes = reads_files;
-            parser.resolve_targets = reads_files;
-            parser.skip_unresolved_includes = skip_missing_includes;
             let graph = parser.parse(Scanner::new(source))?;
             Ok(Document {
                 graph,
@@ -240,7 +274,9 @@ impl Document {
 
     /// The document as styled text to read in a terminal, wrapped to `width` columns. `links`
     /// is "auto", "clickable" or "inline".
-    #[pyo3(signature = (*, width = 80, color = true, links = "auto", line_numbers = false, code_numbers = true))]
+    #[pyo3(signature = (*, width = 80, color = true, links = "auto", line_numbers = false, code_numbers = true, toc = true))]
+    // (in Python these are keyword arguments, so there can be a good number of them)
+    #[allow(clippy::too_many_arguments)]
     fn to_term(
         &self,
         py: Python<'_>,
@@ -249,6 +285,7 @@ impl Document {
         links: &str,
         line_numbers: bool,
         code_numbers: bool,
+        toc: bool,
     ) -> PyResult<String> {
         let mut options = TermOptions::default();
         options.links = match links {
@@ -265,6 +302,7 @@ impl Document {
         options.color = color;
         options.line_numbers = line_numbers;
         options.code_numbers = code_numbers;
+        options.toc = toc;
         py.detach(|| render_term(&self.graph, &options))
             .map_err(conversion_error)
     }
@@ -307,28 +345,36 @@ impl Document {
 /// `base_dir` is a switch, not a sandbox: once files are read, the text can name any file the
 /// process can read, by an absolute path or with `../`. Don't pass it for text from someone you
 /// don't trust.
+///
+/// `attributes` are document attributes that take the place of the document's own.
 #[pyfunction]
-#[pyo3(signature = (source, *, base_dir = None, skip_missing_includes = false))]
+#[pyo3(signature = (source, *, base_dir = None, skip_missing_includes = false, attributes = None))]
 fn parse(
     py: Python<'_>,
     source: &str,
     base_dir: Option<PathBuf>,
     skip_missing_includes: bool,
+    attributes: Option<Attributes>,
 ) -> PyResult<Document> {
     // the parser wants the document's own path; any name in the directory will do
     let origin = base_dir.map(|directory| directory.join("<string>"));
-    Document::new(py, source, origin, skip_missing_includes)
+    Document::new(py, source, origin, skip_missing_includes, attributes)
 }
 
 /// Parses an AsciiDoc file, finding its includes and images from its directory. Like `parse` with
 /// a `base_dir`, it is not a sandbox: the file can name any file the process can read.
 #[pyfunction]
-#[pyo3(signature = (path, *, skip_missing_includes = false))]
-fn parse_file(py: Python<'_>, path: PathBuf, skip_missing_includes: bool) -> PyResult<Document> {
+#[pyo3(signature = (path, *, skip_missing_includes = false, attributes = None))]
+fn parse_file(
+    py: Python<'_>,
+    path: PathBuf,
+    skip_missing_includes: bool,
+    attributes: Option<Attributes>,
+) -> PyResult<Document> {
     let bytes = fs::read(&path).map_err(|e| os_error(&e, path.clone()))?;
     let source = String::from_utf8(bytes)
         .map_err(|e| PyValueError::new_err(format!("{} is not UTF-8: {e}", path.display())))?;
-    Document::new(py, &source, Some(path), skip_missing_includes)
+    Document::new(py, &source, Some(path), skip_missing_includes, attributes)
 }
 
 #[pymodule]

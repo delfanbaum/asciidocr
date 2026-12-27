@@ -256,3 +256,49 @@ def test_to_term_links():
     assert "\x1b]8;;https://example.com" in doc.to_term(links="clickable")
     with pytest.raises(ValueError, match="unknown links"):
         doc.to_term(links="nope")
+
+
+@pytest.mark.parametrize(
+    "attributes, expected",
+    [
+        ({"x": "1"}, "x is 1 set"),
+        ({"x": True}, "x is set"),
+        ({"x": False}, "x is {x}"),
+        ({"x@": "1"}, "x is 2 set"),
+        ({}, "x is 2 set"),
+        (None, "x is 2 set"),
+    ],
+)
+def test_attributes(tmp_path, attributes, expected):
+    """Attributes take the place of the document's own, unless their names end
+    in `@`, however the document is parsed."""
+    source = ":x: 2\n\nx is {x}\nifdef::x[set]\n"
+    path = tmp_path / "a.adoc"
+    path.write_text(source)
+    for document in (
+        asciidocr.parse(source, attributes=attributes),
+        asciidocr.parse_file(path, attributes=attributes),
+    ):
+        assert document.to_term(color=False).strip() == expected
+    html = asciidocr.to_html(source, attributes=attributes)
+    assert expected.split()[-1] in html
+    asciidocr.to_docx(source, tmp_path / "a.docx", attributes=attributes)
+    part = docx_part((tmp_path / "a.docx").read_bytes(), "word/document.xml")
+    assert ("set" in part) == ("set" in expected)
+
+
+def test_attributes_that_make_no_sense():
+    """A name that can't be an attribute's is a ValueError, and a value that
+    isn't text or a boolean is a TypeError."""
+    for name in ("", "@", "a b", "x!"):
+        with pytest.raises(ValueError, match="attribute"):
+            asciidocr.parse("x", attributes={name: "1"})
+    with pytest.raises(TypeError):
+        asciidocr.parse("x", attributes={"x": 1})
+
+
+def test_to_term_toc():
+    """The list of headings that `:toc:` asks for can be left out."""
+    doc = asciidocr.parse("= T\n:toc:\n\n== One\n")
+    assert "Table of Contents" in doc.to_term(color=False)
+    assert "Table of Contents" not in doc.to_term(color=False, toc=False)

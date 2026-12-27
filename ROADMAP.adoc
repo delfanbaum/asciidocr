@@ -535,8 +535,7 @@ Decisions (2026-12-18):
 * We don't write a pager: the output goes to the one on the machine, as
   https://github.com/sharkdp/bat[`bat`] does
 * Passthrough content is shown as written, dimmed
-* Python gets it in 0.5.1: new functionality that isn't the parser's is ported
-  to Python in the following `x.x.1` release, when it makes sense there
+* Python gets it in 0.5.1
 
 ==== Shape (L)
 
@@ -897,8 +896,8 @@ conformance becomes a number we track.
 * [x] `ifdef::`, `ifndef::` and `endif::` (*decided* 2026-12-27). Without them, text
   meant only for drafts was in the finished document. `ifeval::` can wait: its
   text is kept, with a warning
-* [x] `-a name=value` on the command line (and `Parser::set_attribute`), as in
-  Asciidoctor
+* [x] `-a name=value` on the command line (and `Parser::set_attribute`, and
+  `attributes=` in Python), as in Asciidoctor
 * [ ] `:lang:` in the Asciidoctor-style output, which always says `lang="en"`
 * [ ] `:sectnums:`, in headings and tables of contents
 * [ ] Ordered lists: `[start=4]`, `[%reversed]` and the numbering styles
