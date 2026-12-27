@@ -40,6 +40,8 @@
     {%- if inline.metadata.roles %} class="{{inline.metadata.roles | join(" ") | escape_attr}}"
     {%- endif -%}
     {%- endif -%}
+    {%- if inline.name == "span" and inline.metadata and inline.metadata.attributes and inline.metadata.attributes.id %} id="{{ inline.metadata.attributes.id | escape_attr }}"
+    {%- endif -%}
     {%- if data_type %} data-type="{{data_type}}"
     {%- endif -%}
     {%- if target %} {{target}}

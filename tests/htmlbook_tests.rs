@@ -859,3 +859,13 @@ fn test_section_numbers_are_the_stylesheets() {
     let html = render_htmlbook_embedded_from_str(":sectnums:\n\n== One\n");
     assert_html_eq(&select(&html, "h1"), "<h1>One</h1>");
 }
+
+/// Inline text can have an ID
+#[test]
+fn test_inline_ids() {
+    let html = render_htmlbook_embedded_from_str("[#a]*b* [.r#c]#d# <<a>>\n");
+    assert_html_eq(
+        &select(&html, "p"),
+        r##"<p><strong id="a">b</strong> <span class="r" id="c">d</span> <a data-type="xref" href="#a">#a</a></p>"##,
+    );
+}

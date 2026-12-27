@@ -35,6 +35,11 @@ impl DocxWriter {
         }
     }
 
+    /// Notes the IDs of inline text, which cross references can jump to as well
+    pub fn add_inline_targets(&mut self, ids: &HashSet<String>) {
+        self.targets.extend(ids.iter().cloned());
+    }
+
     /// The name of the bookmark for an ID. (An ID itself may not be a name Word allows.)
     pub(super) fn bookmark_name(&mut self, id: &str) -> (usize, String) {
         let next = self.bookmarks.len();

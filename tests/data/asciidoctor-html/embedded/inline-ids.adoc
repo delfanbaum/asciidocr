@@ -1,0 +1,12 @@
+An ID on [#marked]#plain text#, on [#strong]*strong*, [#em]_emphasis_, [#code]`code`,
+[#sup]^super^ and [#sub]~sub~, or in a wo[#part]##r##d.
+
+With roles: [.big#both]*bold* and [#other.big.red]#text#.
+
+Not one: [#no] text, [#no]text#, and `a[#1]`.
+
+See <<marked>> and <<both,the bold text>>.
+
+== Title [#in-title]#with an ID#
+
+* [#item]*Item*

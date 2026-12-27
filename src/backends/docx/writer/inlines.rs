@@ -38,6 +38,8 @@ pub(super) enum LinkTarget {
 pub(super) enum Piece {
     Run(Box<Run>),
     Link(LinkTarget, Vec<Run>),
+    /// where cross references to inline text jump to
+    Bookmark(usize, String),
 }
 
 impl Piece {
@@ -49,6 +51,7 @@ impl Piece {
         match self {
             Piece::Run(run) => std::slice::from_ref(run),
             Piece::Link(_, runs) => runs,
+            Piece::Bookmark(..) => &[],
         }
     }
 
@@ -56,6 +59,7 @@ impl Piece {
         match self {
             Piece::Run(run) => vec![*run],
             Piece::Link(_, runs) => runs,
+            Piece::Bookmark(..) => vec![],
         }
     }
 }
@@ -121,6 +125,9 @@ impl DocxWriter {
     pub(super) fn add_pieces(&mut self, para: Paragraph, pieces: Vec<Piece>) -> Paragraph {
         pieces.into_iter().fold(para, |para, piece| match piece {
             Piece::Run(run) => para.add_run(*run),
+            Piece::Bookmark(number, name) => para
+                .add_bookmark_start(number, name)
+                .add_bookmark_end(number),
             Piece::Link(target, runs) => {
                 let link = match target {
                     LinkTarget::Address(address) => {
@@ -245,10 +252,15 @@ impl DocxWriter {
                 }
                 let mut nested = variants.to_vec();
                 nested.push(&span.variant);
-                span.inlines
-                    .iter()
-                    .flat_map(|inline| self.pieces_from_inline(inline, &nested))
-                    .collect()
+                let mut pieces: Vec<Piece> = inline
+                    .id()
+                    .and_then(|id| self.bookmark(id))
+                    .into_iter()
+                    .collect();
+                for inline in &span.inlines {
+                    pieces.extend(self.pieces_from_inline(inline, &nested));
+                }
+                pieces
             }
             Inline::InlineBreak(_) => {
                 self.text.after_line_break = true;
@@ -258,6 +270,15 @@ impl DocxWriter {
         }
     }
 
+    /// The bookmark for an inline's ID, unless something before it has the same one
+    fn bookmark(&mut self, id: &str) -> Option<Piece> {
+        if !self.bookmarked.insert(id.to_string()) {
+            return None;
+        }
+        let (number, name) = self.bookmark_name(id);
+        Some(Piece::Bookmark(number, name))
+    }
+
     /// A link or a cross reference. (Inline images aren't written yet.)
     fn pieces_from_reference<'a>(
         &mut self,
@@ -265,20 +286,23 @@ impl DocxWriter {
         variants: &[&'a InlineSpanVariant],
     ) -> Vec<Piece> {
         let is_xref = matches!(iref.variant, InlineRefVariant::Xref);
-        let mut runs: Vec<Run> = if is_xref {
+        let inside: Vec<Piece> = if is_xref {
             // a section's title, say, whose footnotes stay where they are
             without_footnotes(&iref.inlines)
                 .iter()
                 .flat_map(|inline| self.pieces_from_inline(inline, variants))
-                .flat_map(Piece::into_runs)
                 .collect()
         } else {
             iref.inlines
                 .iter()
                 .flat_map(|inline| self.pieces_from_inline(inline, variants))
-                .flat_map(Piece::into_runs)
                 .collect()
         };
+        // a link only holds text, so the bookmarks in it go ahead of it
+        let (mut pieces, inside): (Vec<Piece>, Vec<Piece>) = inside
+            .into_iter()
+            .partition(|piece| matches!(piece, Piece::Bookmark(..)));
+        let mut runs: Vec<Run> = inside.into_iter().flat_map(Piece::into_runs).collect();
         let target = match iref.variant {
             InlineRefVariant::Link => {
                 if iref.inlines.is_empty() {
@@ -305,8 +329,9 @@ impl DocxWriter {
             _ => None,
         };
         match target {
-            Some(target) => vec![Piece::Link(target, runs)],
-            None => runs.into_iter().map(Piece::run).collect(),
+            Some(target) => pieces.push(Piece::Link(target, runs)),
+            None => pieces.extend(runs.into_iter().map(Piece::run)),
         }
+        pieces
     }
 }

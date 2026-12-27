@@ -63,6 +63,7 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::toc("asciidoctor-html/embedded/toc")]
 #[case::toc_preamble("asciidoctor-html/embedded/toc-preamble")]
 #[case::toc_macro("asciidoctor-html/embedded/toc-macro")]
+#[case::inline_ids("asciidoctor-html/embedded/inline-ids")]
 #[case::xrefs_inside_markup("asciidoctor-html/embedded/xrefs-inside-markup")]
 #[case::reset_attributes("asciidoctor-html/embedded/reset-attributes")]
 #[case::section_numbers_book("asciidoctor-html/embedded/section-numbers-book")]
@@ -236,6 +237,19 @@ fn test_section_numbers_in_repeated_includes() {
     for heading in [">1. A<", ">1.1. B<", ">2. A<", ">2.1. B<"] {
         assert!(html.contains(heading), "{heading}: {html}");
     }
+}
+
+/// A title with an ID in it is shown again without the ID, which can only be in one place
+/// (Asciidoctor repeats it), and as plain text if the mark was only there for the ID
+#[test]
+fn test_ids_in_titles_are_not_repeated() {
+    let html = render_asciidoctor_embedded_from_str("== A [#x]#b# [.r#y]*c*\n\n<<_a_b_c>>\n");
+    assert_eq!(html.matches(r#"id="x""#).count(), 1, "{html}");
+    assert_eq!(html.matches(r#"id="y""#).count(), 1, "{html}");
+    assert!(
+        html.contains(r##"<a href="#_a_b_c">A b <strong class="r">c</strong></a>"##),
+        "{html}"
+    );
 }
 
 /// A role on text in a heading doesn't end the heading

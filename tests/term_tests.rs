@@ -286,3 +286,9 @@ fn test_section_numbers() {
     );
     assert!(rendered.contains("== 1. One\n\n=== 1.1. Sub"), "{rendered}");
 }
+
+/// Marked text with an ID isn't highlighted: the mark is only there for the ID
+#[test]
+fn test_inline_ids() {
+    assert_eq!(plain("a [#x]#b# c\n").trim(), "a b c");
+}

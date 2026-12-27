@@ -79,6 +79,10 @@ impl Renderer<'_> {
             .as_ref()
             .map(|metadata| metadata.roles.as_slice())
             .unwrap_or_default();
+        let has_id = span
+            .metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.attributes.contains_key("id"));
         let styled = |top: Style| Context {
             style: style::over(context.style, top),
             ..context
@@ -110,8 +114,9 @@ impl Renderer<'_> {
                 runs.extend(self.runs(&span.inlines, styled(style::EMPHASIS)))
             }
             InlineSpanVariant::Code => runs.extend(self.runs(&span.inlines, styled(style::CODE))),
-            // a mark with a role is for a stylesheet to make something of
-            InlineSpanVariant::Mark if !roles.is_empty() => {
+            // a mark with a role is for a stylesheet to make something of, and one with an ID is
+            // for cross references
+            InlineSpanVariant::Mark if !roles.is_empty() || has_id => {
                 runs.extend(self.runs(&span.inlines, context))
             }
             InlineSpanVariant::Mark if self.options.color => {

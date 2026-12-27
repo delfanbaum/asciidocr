@@ -187,3 +187,26 @@ fn footnotes_have_separators() {
     assert!(xml.contains(r#"w:type="separator""#), "{xml}");
     assert!(xml.contains(r#"w:type="continuationSeparator""#), "{xml}");
 }
+
+/// Cross references jump to inline text with an ID, which is bookmarked where it is, also when a
+/// title with the ID in it is shown again
+#[test]
+fn test_inline_ids_are_bookmarks() {
+    let xml = rendered_docx_part(
+        "= T\n:toc:\n\n== A [#x]*b*\n\nc https://example.com[[#y]_d_] <<x,e>> <<y,f>> <<_a_b>>\n",
+        "word/document.xml",
+    );
+    let doc = roxmltree::Document::parse(&xml).unwrap();
+    let values = |name: &str, attribute: &str| -> Vec<String> {
+        doc.descendants()
+            .filter(|n| n.tag_name().name() == name)
+            .filter_map(|n| n.attributes().find(|a| a.name() == attribute))
+            .map(|a| a.value().to_string())
+            .collect()
+    };
+    let bookmarks = values("bookmarkStart", "name");
+    assert_eq!(bookmarks.len(), 3, "the section, x and y: {bookmarks:?}");
+    let anchors = values("hyperlink", "anchor");
+    assert_eq!(anchors.len(), 4, "the contents, x, y and the section");
+    assert!(anchors.iter().all(|anchor| bookmarks.contains(anchor)));
+}

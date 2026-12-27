@@ -135,6 +135,7 @@ impl DocxWriter {
                     runs.extend(pieces.into_iter().flat_map(|piece| {
                         match piece {
                             Piece::Run(run) => vec![*run],
+                            Piece::Bookmark(..) => vec![],
                             // the entry is the link; one in the title is only its text
                             Piece::Link(_, runs) => runs
                                 .into_iter()

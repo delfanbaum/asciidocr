@@ -293,6 +293,15 @@ impl Inline {
         }
     }
 
+    /// The ID given to this inline (`[#id]*text*`), if any
+    pub fn id(&self) -> Option<&str> {
+        let metadata = match self {
+            Inline::InlineSpan(span) => span.metadata.as_ref(),
+            _ => None,
+        }?;
+        metadata.attributes.get("id").map(String::as_str)
+    }
+
     /// The inlines directly inside this one, to change them
     pub(crate) fn children_mut(&mut self) -> &mut [Inline] {
         match self {
@@ -315,7 +324,7 @@ impl Inline {
             if let Some(ref_text) = id_hash.get(&iref.target) {
                 // an xref's own text (`<<id,text>>`) is kept; the title is for those without one
                 if iref.inlines.is_empty() {
-                    iref.inlines = ref_text.clone()
+                    iref.inlines = without_ids(ref_text)
                 }
             } else {
                 warn!("Unable to find xref: {}", iref.target)
@@ -1024,6 +1033,32 @@ pub(crate) fn without_footnotes(inlines: &[Inline]) -> Vec<Inline> {
             inline
         })
         .collect()
+}
+
+/// Inlines without the IDs in them, for text that is shown a second time (a title in a cross
+/// reference, or in the table of contents), as an ID can only be in one place
+pub(crate) fn without_ids(inlines: &[Inline]) -> Vec<Inline> {
+    let mut without = vec![];
+    for mut inline in inlines.iter().cloned() {
+        match &mut inline {
+            Inline::InlineSpan(span) => {
+                span.inlines = without_ids(&span.inlines);
+                if let Some(metadata) = &mut span.metadata
+                    && metadata.attributes.remove("id").is_some()
+                    && metadata.roles.is_empty()
+                    && span.variant == InlineSpanVariant::Mark
+                {
+                    // the mark was only there for the ID, so without it this is plain text
+                    without.append(&mut span.inlines);
+                    continue;
+                }
+            }
+            Inline::InlineRef(iref) => iref.inlines = without_ids(&iref.inlines),
+            _ => {}
+        }
+        without.push(inline);
+    }
+    without
 }
 
 fn is_footnote(inline: &Inline) -> bool {

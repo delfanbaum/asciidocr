@@ -390,7 +390,7 @@ impl<'a> Scanner<'a> {
                         'W' => self.add_token(TokenType::WarningPara, true, 0),
                         _ => self.add_token(TokenType::ElementAttributes, true, 0),
                     }
-                } else if self.peek() == '.' {
+                } else if self.peek() == '.' || self.starts_inline_id() {
                     self.add_inline_style()
                 } else {
                     self.add_text_until_next_markup()
@@ -911,6 +911,33 @@ impl<'a> Scanner<'a> {
         // (the trailing characters are ASCII, so their count is their length in bytes)
         self.current -= trailing.min(self.current - self.start - 1);
         self.add_token(TokenType::Hyperlink, true, 0)
+    }
+
+    /// Whether an ID on inline text starts at the token's `[` (`[#id]*text*`): what follows the
+    /// `]` has to be a mark with text after it, and another one to close it in the paragraph
+    fn starts_inline_id(&self) -> bool {
+        let rest = &self.source[self.start..];
+        let Some((id, text)) = rest
+            .strip_prefix("[#")
+            .and_then(|inside| inside.split_once(']'))
+        else {
+            return false;
+        };
+        let Some(mark) = text
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '*' | '_' | '`' | '#' | '+' | '^' | '~'))
+        else {
+            return false;
+        };
+        let paragraph = text.split("\n\n").next().unwrap_or_default();
+        // (the mark may be doubled)
+        let marked = &paragraph[1..];
+        let marked = marked.strip_prefix(mark).unwrap_or(marked);
+        !id.is_empty()
+            && !id.contains(|c: char| c.is_whitespace() || c == '[')
+            && !marked.starts_with(char::is_whitespace)
+            && marked.contains(mark)
     }
 
     fn add_inline_style(&mut self) -> Result<Token, ScannerError> {

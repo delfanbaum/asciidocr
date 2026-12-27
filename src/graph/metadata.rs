@@ -114,14 +114,21 @@ impl ElementMetadata {
             line: token.line,
         };
 
-        let class_list = token.lexeme[1..token.lexeme.len() - 1].to_string();
-        new_block_metadata.roles = class_list
-            .split('.')
-            .collect::<Vec<&str>>()
-            .iter_mut()
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
-            .collect();
+        // roles, and an ID (`.role#id`)
+        for part in token.lexeme[1..token.lexeme.len() - 1].split('.') {
+            let mut names = part.split('#');
+            new_block_metadata.roles.extend(
+                names
+                    .next()
+                    .filter(|role| !role.is_empty())
+                    .map(str::to_string),
+            );
+            if let Some(id) = names.rfind(|id| !id.is_empty()) {
+                new_block_metadata
+                    .attributes
+                    .insert("id".to_string(), id.to_string());
+            }
+        }
 
         new_block_metadata
     }

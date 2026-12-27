@@ -82,6 +82,7 @@ pub fn render_docx_to_bytes(
     writer.set_base_directory(graph.base_directory.clone());
     writer.set_skip_images(options.skip_images);
     writer.set_cross_reference_targets(&graph.blocks);
+    writer.add_inline_targets(&graph.inline_ids);
     writer.set_layout(graph);
     let contents = Toc::of(graph);
     let contents_at = contents

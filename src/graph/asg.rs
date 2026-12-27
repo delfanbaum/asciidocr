@@ -62,6 +62,9 @@ pub struct Asg {
     /// Has of all IDs in the document, and the references they point to
     document_id_hash: HashMap<String, Vec<Inline>>,
     #[serde(skip)]
+    /// The IDs given to inline text
+    pub(crate) inline_ids: HashSet<String>,
+    #[serde(skip)]
     /// The directory the document is in, from which backends that read its targets (images)
     /// find them; empty, for the current directory, if the document isn't a file
     pub(crate) base_directory: PathBuf,
@@ -98,6 +101,7 @@ impl Asg {
             header: None,
             document_id: "".to_string(),
             document_id_hash: HashMap::new(),
+            inline_ids: HashSet::new(),
             base_directory: PathBuf::new(),
             blocks: vec![],
             location: vec![Location::default()],
@@ -162,6 +166,25 @@ impl Asg {
         // (unique, so these don't replace the explicit IDs)
         for (id, title) in titles {
             self.document_id_hash.entry(id).or_insert(title);
+        }
+    }
+
+    /// Notes the IDs given to inline text, for cross references to them
+    pub(crate) fn collect_inline_ids(&mut self) {
+        fn collect(inline: &mut Inline, ids: &mut HashSet<String>) {
+            ids.extend(inline.id().map(str::to_string));
+            for child in inline.children_mut() {
+                collect(child, ids);
+            }
+        }
+        for block in self.blocks.iter_mut() {
+            for inline in block.inlines_mut() {
+                collect(inline, &mut self.inline_ids);
+            }
+        }
+        for id in &self.inline_ids {
+            // (a block with the same ID keeps it)
+            self.document_id_hash.entry(id.clone()).or_default();
         }
     }
 

@@ -278,6 +278,7 @@ impl Parser {
         // the IDs of sections that weren't given one, before cross references are resolved
         asg.generate_section_ids(&self.document_attributes);
         asg.classify_sections(&self.document_attributes);
+        asg.collect_inline_ids();
         self.add_reference_texts(&mut asg)?;
         asg.consolidate();
         Ok(asg)

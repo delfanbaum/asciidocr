@@ -34,6 +34,7 @@ fn split_into_lines(pieces: Vec<Piece>) -> Vec<Vec<Piece>> {
                 }
                 line.push(Piece::Run(run));
             }
+            Piece::Bookmark(..) => line.push(piece),
             Piece::Link(target, runs) => {
                 let mut part = vec![];
                 for mut run in runs {
