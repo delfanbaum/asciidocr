@@ -871,6 +871,10 @@ Theme: close the gaps between what a typical document uses and what we parse.
 The Asciidoctor-style backend's list of known gaps gets short, and TCK
 conformance becomes a number we track.
 
+ALSO: we need to update the README. It is horrifically out of date. Also,
+apparently we're one of the few rust-based ones that handle multiple doctypes
+(we should confirm this via research).
+
 === Tables of contents (M)
 
 * [ ] `:toc:` and `toc::[]` make a table of contents from the section titles
