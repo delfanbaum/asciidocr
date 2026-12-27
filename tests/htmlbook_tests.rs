@@ -791,3 +791,64 @@ fn test_empty_positional_alt_is_kept() {
     let html = render_htmlbook_embedded_from_str("image::a.png[\"\",100]\n");
     assert!(html.contains("alt=\"\""), "{html}");
 }
+
+const TOC_BOOK: &str = "\
+= T
+:doctype: book
+:toc:
+
+Text.
+
+= Part
+
+== One & _two_ footnote:[A note.]
+
+=== Deep
+
+==== Too deep
+
+[appendix]
+= Extra https://example.com[link]
+";
+
+/// The contents come after a book's title page, and before all else
+#[test]
+fn test_toc() {
+    let html = render_htmlbook_from_str(TOC_BOOK);
+    assert_html_eq(
+        &select(&html, "[data-type=titlepage] + nav"),
+        r##"<nav data-type="toc"><h1>Table of Contents</h1><ol>
+        <li><a href="#_part">Part</a><ol><li><a href="#_one_two">One &amp; <em>two</em></a><ol>
+        <li><a href="#_deep">Deep</a></li></ol></li></ol></li>
+        <li><a href="#_extra_link">Extra link</a></li></ol></nav>"##,
+    );
+}
+
+#[rstest]
+#[case::article(":toc:", "header + nav + p")]
+#[case::preamble(":toc: preamble", "p + nav + section")]
+#[case::book_preamble(
+    ":doctype: book\n:toc: preamble",
+    "[data-type=titlepage] + nav + section"
+)]
+#[case::macro_ahead_of_chapters(
+    ":doctype: book\n:toc: macro\n\ntoc::[]",
+    "[data-type=titlepage] + nav + section"
+)]
+fn test_toc_placement(#[case] header: &str, #[case] selector: &str) {
+    let html = render_htmlbook_from_str(&format!("= T\n{header}\n\nText.\n\n== One\n"));
+    assert!(!select(&html, selector).is_empty(), "{html}");
+    assert_eq!(html.matches("<nav").count(), 1, "{html}");
+}
+
+#[test]
+fn test_toc_macro() {
+    let html = render_htmlbook_embedded_from_str(
+        "= T\n:toc: macro\n\n.Here\n[#x.y]\ntoc::[levels=1]\n\n== One\n\n=== Two\n",
+    );
+    assert_html_eq(
+        &select(&html, "nav"),
+        r##"<nav data-type="toc" id="x" class="y"><h1>Here</h1><ol>
+        <li><a href="#_one">One</a></li></ol></nav>"##,
+    );
+}

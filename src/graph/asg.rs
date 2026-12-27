@@ -13,6 +13,7 @@ use super::blocks::Block;
 use super::ids::IdSettings;
 use super::inlines::Inline;
 use super::sections;
+use super::toc::TocAttributes;
 use super::{NodeTypes, header::Header, location::Location, word_count};
 
 /// The kind of document, as the header's `:doctype:` entry says
@@ -47,6 +48,9 @@ pub struct Asg {
     /// The `lang` attribute, which a document without a header has no `attributes` to say
     #[serde(skip)]
     pub(crate) language: Option<String>,
+    /// What the header says about a table of contents (see [`toc`](super::toc))
+    #[serde(skip)]
+    pub(crate) toc: TocAttributes,
     /// The document header, if it has a title
     #[serde(skip_serializing_if = "Option::is_none")]
     pub header: Option<Header>,
@@ -90,6 +94,7 @@ impl Asg {
             attributes: None,
             doctype: Doctype::default(),
             language: None,
+            toc: TocAttributes::default(),
             header: None,
             document_id: "".to_string(),
             document_id_hash: HashMap::new(),

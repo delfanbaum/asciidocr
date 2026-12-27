@@ -1,0 +1,21 @@
+= Title
+:toc: macro
+
+Text with a line that is no macro:
+toc::[]
+
+toc::[]
+
+== One
+
+.What's _here_
+[#here.short]
+toc::[levels=1]
+
+=== Listed
+
+* An item
++
+toc::[title=In a list]
+
+== Two

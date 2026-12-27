@@ -1,0 +1,26 @@
+= A Guide
+Ada Lovelace
+:toc: left
+:toc-title: In this guide & more
+:toclevels: 3
+
+Before the first section.
+
+== One & *Two*
+
+Text.
+
+=== Some `code` and a https://example.com[link]
+
+==== Third level
+
+===== Fourth level
+
+[appendix]
+== Extras
+
+[discrete]
+== Not a section
+
+[#own-id]
+== Last

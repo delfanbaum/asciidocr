@@ -1,3 +1,7 @@
-{%- from "block.html" import render_document_blocks, render_footnotes -%}
+{%- from "block.html" import render_document_blocks, render_footnotes, render_toc -%}
+{%- set contents = toc() -%}
+{%- if contents and contents.placement == "header" -%}
+{{ render_toc(contents) }}
+{%- endif -%}
 {{- render_document_blocks(graph) }}
 {{- render_footnotes() }}

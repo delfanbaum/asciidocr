@@ -1,0 +1,40 @@
+{
+  "name": "document",
+  "type": "block",
+  "blocks": [
+    {
+      "name": "toc",
+      "type": "block",
+      "form": "macro",
+      "target": "",
+      "metadata": {
+        "attributes": {
+          "levels": "1"
+        },
+        "options": [],
+        "roles": [],
+        "location": []
+      },
+      "location": [
+        {
+          "line": 1,
+          "col": 1
+        },
+        {
+          "line": 1,
+          "col": 15
+        }
+      ]
+    }
+  ],
+  "location": [
+    {
+      "line": 1,
+      "col": 1
+    },
+    {
+      "line": 1,
+      "col": 15
+    }
+  ]
+}

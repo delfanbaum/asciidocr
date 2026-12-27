@@ -449,13 +449,14 @@ pub(crate) fn key_values_from_named_attribute(
     }
 }
 
-/// Given a `foo:target.foo[attributes]` token, return the target and metadata. Only image and
-/// include macro tokens have these; any other token is an error
+/// Given a `foo:target.foo[attributes]` token, return the target and metadata. Only image,
+/// include and table of contents macro tokens have these; any other token is an error
 pub(crate) fn target_and_attrs_from_token(
     token: &Token,
 ) -> Result<(String, Option<ElementMetadata>), ParserError> {
     let prefix = match token.token_type() {
         TokenType::BlockImageMacro => "image::",
+        TokenType::TocMacro => "toc::",
         TokenType::InlineImageMacro => "image:",
         TokenType::Include => "include::",
         other => {
@@ -466,7 +467,8 @@ pub(crate) fn target_and_attrs_from_token(
         }
     };
     let text = token.text();
-    let target_and_attrs = text.get(prefix.len()..).unwrap_or_default();
+    // (a table of contents macro can have spaces after it)
+    let target_and_attrs = text.trim_end().get(prefix.len()..).unwrap_or_default();
 
     let target: String = target_and_attrs.chars().take_while(|c| c != &'[').collect();
     // get rid of the "[]" chars (there are none if the target runs to the end)

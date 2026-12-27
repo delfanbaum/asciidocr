@@ -1,5 +1,5 @@
 {%- from "inline.html" import render_inline -%}
-{%- from "block.html" import render_top_block -%}
+{%- from "block.html" import render_top_block, render_top_blocks -%}
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" lang="{{ language() | escape_attr }}">
 
@@ -41,12 +41,15 @@
     {%- for author in graph.header.authors or [] %}
     <p data-type="author">{{ author.fullname | escape_text }}</p>
     {%- endfor %}
-    {%- for block in graph.blocks[:front] if not is_cover(block) %}
+    {%- for block in graph.blocks[:front] if not is_cover(block) and block.name != "toc" %}
     {{ render_top_block(block) }}
     {%- endfor %}
     </{{ tag }}>
-{%- endif %}{% for block in graph.blocks[front:] %}
-    {{ render_top_block(block)}}
-{%- endfor -%}
+    {#- (a table of contents is a page of its own) #}
+    {%- for block in graph.blocks[:front] if block.name == "toc" %}
+    {{ render_top_block(block) }}
+    {%- endfor %}
+{%- endif %}
+{{- render_top_blocks(graph.blocks, front) -}}
 </body>
 </html>

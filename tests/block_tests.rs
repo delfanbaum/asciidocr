@@ -1461,3 +1461,19 @@ fn test_section_heading_on_the_last_line() {
     assert_eq!(common::block_tree("== A\n\n== B"), "section section");
     assert!(common::parsed_text("== A").contains('A'));
 }
+
+#[test]
+fn test_toc_macro() {
+    assert_parsed_doc_matches_expected_asg("blocks/toc-macro.adoc", "blocks/toc-macro.json");
+}
+
+/// `toc::[]` is a macro only on a line of its own, and with no target
+#[rstest]
+#[case::with_a_target("toc::x[]", "paragraph \"toc::x[]\"")]
+#[case::text_after_it("toc::[] x", "paragraph \"toc::[] x\"")]
+#[case::unclosed("toc::[", "paragraph \"toc::[\"")]
+#[case::in_a_paragraph("a\ntoc::[]\nb", "paragraph \"a\ntoc::[]\nb\"")]
+#[case::spaces_after_it("toc::[]  ", "toc")]
+fn test_toc_macro_lines(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}

@@ -424,7 +424,9 @@ impl<'a> Scanner<'a> {
                 }
             }
             't' => {
-                if self.peeks_ahead(4) == "ag::" {
+                if self.starts_new_line() && self.peeks_ahead(5) == "oc::[" {
+                    self.add_toc()
+                } else if self.peeks_ahead(4) == "ag::" {
                     self.add_tag()
                 } else {
                     self.add_text_until_next_markup()
@@ -714,6 +716,19 @@ impl<'a> Scanner<'a> {
         }
         self.current += 1; // consume the ']' char
         self.add_token(TokenType::BlockImageMacro, true, 0)
+    }
+
+    /// Adds a table of contents macro, which has its line to itself (trailing spaces aside)
+    fn add_toc(&mut self) -> Result<Token, ScannerError> {
+        let line = self.source[self.current..]
+            .split('\n')
+            .next()
+            .unwrap_or_default();
+        if !line.trim_end().ends_with(']') {
+            return self.add_text_until_next_markup();
+        }
+        self.current += line.len();
+        self.add_token(TokenType::TocMacro, true, 0)
     }
 
     /// Adds the block image, consuming the target as well as any attributes

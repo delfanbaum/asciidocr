@@ -1,5 +1,10 @@
 = A Book Without Parts
 :doctype: book
+:toc: macro
+
+.What's _in_ it
+[#contents.short]
+toc::[]
 
 == One
 

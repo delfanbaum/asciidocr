@@ -511,6 +511,7 @@ impl Parser {
 
             // block macros
             TokenType::BlockImageMacro => self.parse_block_image(token, asg),
+            TokenType::TocMacro => self.parse_toc_macro(token, asg),
 
             // lists
             TokenType::UnorderedListItem

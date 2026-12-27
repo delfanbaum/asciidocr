@@ -43,6 +43,9 @@ loading code simple.
 {%- elif block.name == "image" -%}
     {{ render_image(block) }}
 
+{%- elif block.name == "toc" -%}
+    {{ render_toc_macro(block) }}
+
 {#- leaf blocks -#}
 {%- elif block.name in ["paragraph", "listing", "verse", "pass", "literal"] %}
     {{ render_leafblock(block) }}
@@ -71,6 +74,66 @@ loading code simple.
         {{ render_cover(block) }}
     {%- else -%}
         {{ render_block(block) }}
+    {%- endif -%}
+{%- endmacro -%}
+
+{#- The blocks at the top of the document from the one numbered `start`, with the table of contents
+    before them, or after the text ahead of the first section, if the header asks for either -#}
+{%- macro render_top_blocks(blocks, start) -%}
+    {%- set contents = toc() -%}
+    {%- set toc_at = none -%}
+    {%- if contents and contents.placement == "header" -%}
+        {%- set toc_at = start -%}
+    {%- elif contents and contents.placement == "preamble" and leading_blocks() > 0 -%}
+        {%- set toc_at = leading_blocks() -%}
+    {%- endif -%}
+    {%- for block in blocks[start:] %}
+    {%- if loop.index0 + start == toc_at %}
+    {{ render_toc(contents.title | escape_text, contents.entries, contents.levels) }}
+    {%- endif %}
+    {{ render_top_block(block)}}
+    {%- endfor -%}
+{%- endmacro -%}
+
+{#- The sections to list, and theirs down to the level asked for. The top level is always listed.
+    Appendix labels are the stylesheet's, as they are in the headings -#}
+{%- macro render_outline(entries, levels) -%}
+    <ol>
+    {%- for entry in entries -%}
+    <li><a href="#{{ (entry.id or "") | escape_attr }}">
+    {%- set title -%}
+    {%- for inline in entry.title -%}{{- render_inline(inline) -}}{%- endfor -%}
+    {%- endset -%}
+    {{- title | trim | drop_anchors -}}
+    </a>
+    {%- if entry.entries and entry.level < levels -%}
+    {{- render_outline(entry.entries, levels) -}}
+    {%- endif -%}
+    </li>
+    {%- endfor -%}
+    </ol>
+{%- endmacro -%}
+
+{%- macro render_toc(title, entries, levels, attrs="") -%}
+    <nav data-type="toc"{{ attrs }}>
+    {%- if title %}<h1>{{ title }}</h1>{% endif -%}
+    {{- render_outline(entries, levels) -}}
+    </nav>
+{%- endmacro -%}
+
+{#- A `toc::[]` macro is nothing unless `:toc: macro` is set -#}
+{%- macro render_toc_macro(block) -%}
+    {%- set contents = toc() -%}
+    {%- if contents and contents.placement == "macro" -%}
+        {%- set attrs = block.metadata.attributes if block.metadata and block.metadata.attributes else {} -%}
+        {%- set title -%}
+        {%- if block.caption -%}
+        {%- for inline in block.caption -%}{{- render_inline(inline) -}}{%- endfor -%}
+        {%- else -%}
+        {{- (attrs.title or contents.title) | escape_text -}}
+        {%- endif -%}
+        {%- endset -%}
+        {{- render_toc(title, contents.entries, toc_levels(attrs.levels) if attrs.levels else contents.levels, id_attr(block) ~ class_attr(block)) -}}
     {%- endif -%}
 {%- endmacro -%}
 

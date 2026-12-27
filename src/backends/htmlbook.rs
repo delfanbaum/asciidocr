@@ -6,7 +6,6 @@ use regex::{Captures, Regex};
 
 use crate::errors::ConversionError;
 use crate::graph::asg::Asg;
-use crate::graph::blocks::Block;
 use crate::graph::inlines::{Inline, InlineLiteralName};
 
 use super::html::{self, default_image_alt};
@@ -108,13 +107,6 @@ fn add_helpers(env: &mut minijinja::Environment<'static>, graph: &Asg) {
     env.add_function("language", move || language.clone());
     env.add_function("image_alt", |target: String| default_image_alt(&target));
     env.add_function("is_cover", |block: Value| is_cover(&block));
-    // how many blocks come before the first section
-    let leading = graph
-        .blocks
-        .iter()
-        .position(|block| matches!(block, Block::Section(_)))
-        .unwrap_or(graph.blocks.len());
-    env.add_function("leading_blocks", move || leading);
 }
 
 /// Whether a block, as the templates see it, has one of the `COVER_ROLES`

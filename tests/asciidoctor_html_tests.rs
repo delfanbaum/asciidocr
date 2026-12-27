@@ -16,6 +16,8 @@ use rstest::rstest;
 #[case::open("asciidoctor-html/blocks-open")]
 #[case::header_details("asciidoctor-html/header-details")]
 #[case::book("asciidoctor-html/book")]
+#[case::toc_left("asciidoctor-html/toc-left")]
+#[case::toc_book("asciidoctor-html/toc-book")]
 fn test_full_documents(#[case] fn_pattern: &str) {
     let adoc_fn = format!("{}.adoc", fn_pattern);
     let html_fn = format!("{}.html", fn_pattern);
@@ -58,6 +60,9 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::unclosed_blocks("asciidoctor-html/embedded/unclosed-blocks")]
 #[case::admonition_attributes("asciidoctor-html/embedded/admonition-attributes")]
 #[case::reference_text("asciidoctor-html/embedded/reference-text")]
+#[case::toc("asciidoctor-html/embedded/toc")]
+#[case::toc_preamble("asciidoctor-html/embedded/toc-preamble")]
+#[case::toc_macro("asciidoctor-html/embedded/toc-macro")]
 #[case::hyphenated_marks("asciidoctor-html/embedded/hyphenated-marks")]
 #[case::attribute_shorthand("asciidoctor-html/embedded/attribute-shorthand")]
 #[case::book_structure("asciidoctor-html/embedded/book-structure")]
@@ -181,4 +186,26 @@ fn test_footnote_in_the_document_title() {
 fn test_source_blocks(#[case] adoc: &str, #[case] expected: &str) {
     let html = render_asciidoctor_embedded_from_str(adoc);
     assert!(html.contains(expected), "{html}");
+}
+
+/// Footnotes stay with their headings: they aren't repeated (or counted twice) in the contents
+#[test]
+fn test_toc_leaves_out_footnotes() {
+    let html = render_asciidoctor_embedded_from_str("= T\n:toc:\n\n== One footnote:[A note.]\n");
+    assert_eq!(html.matches("View footnote.").count(), 1);
+    assert!(
+        html.contains("<li><a href=\"#_one\">One</a></li>"),
+        "{html}"
+    );
+}
+
+/// Nothing asks for a table of contents, or there is nothing to put in one
+#[rstest]
+#[case::macro_without_attribute("= T\n\ntoc::[]\n\n== One\n")]
+#[case::macro_with_automatic_toc_off("= T\n:toc: macro\n:toc!:\n\ntoc::[]\n\n== One\n")]
+#[case::attribute_in_the_body("= T\n\nText.\n\n:toc:\n\ntoc::[]\n\n== One\n")]
+#[case::no_sections("= T\n:toc:\n\nText.\n")]
+fn test_no_toc(#[case] adoc: &str) {
+    let html = render_asciidoctor_from_str(adoc);
+    assert!(!html.contains("toctitle"), "{html}");
 }

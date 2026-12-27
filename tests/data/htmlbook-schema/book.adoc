@@ -2,6 +2,8 @@
 Ada Lovelace <ada@example.com>; Bo Peep
 :doctype: book
 :lang: en-GB
+:toc:
+:toclevels: 3
 
 [.front-cover]
 image::cover.png[The cover]

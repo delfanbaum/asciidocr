@@ -1,11 +1,12 @@
 //! Blocks: the header, sections, paragraphs and the blocks that hold other blocks
 
 use anstyle::Style;
+use log::warn;
 
 use crate::graph::asg::Asg;
 use crate::graph::blocks::{
-    Block, BlockMacro, Break, BreakVariant, LeafBlock, LeafBlockName, ParentBlock, ParentBlockName,
-    ParentBlockVariant, Section,
+    Block, BlockMacro, BlockMacroName, Break, BreakVariant, LeafBlock, LeafBlockName, ParentBlock,
+    ParentBlockName, ParentBlockVariant, Section,
 };
 use crate::graph::header::Header;
 use crate::graph::inlines::Inline;
@@ -154,6 +155,13 @@ impl<'a> Renderer<'a> {
                 self.blocks(block.child_blocks(), width, base)
             }
             Block::Break(breaking) => vec![self.break_line(breaking, width)],
+            Block::BlockMacro(toc) if toc.name == BlockMacroName::Toc => {
+                let line = block.locations().first().map_or(0, |start| start.line);
+                warn!(
+                    "Line {line}: Tables of contents aren't shown in the terminal; leaving it out"
+                );
+                vec![]
+            }
             Block::BlockMacro(image) => self.image(image, block, width),
             Block::LeafBlock(leaf) => self.leaf(leaf, block, width, base),
             Block::ParentBlock(parent) => self.parent(parent, block, width, base),

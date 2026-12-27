@@ -13,8 +13,8 @@ use crate::{
     graph::{
         asg::Asg,
         blocks::{
-            Block, BlockMacro, Break, Heading, LeafBlock, LeafBlockName, ParentBlock, Section,
-            TableCell,
+            Block, BlockMacro, BlockMacroName, Break, Heading, LeafBlock, LeafBlockName,
+            ParentBlock, Section, TableCell,
         },
         header::Header,
         location::Location,
@@ -312,17 +312,34 @@ impl Parser {
         if let Err(e) = self.check_target(token.line, &target) {
             warn!("{e}");
         }
-        let mut image_block = BlockMacro::new_image_block(target, metadata, token.locations());
-        if let Some(metadata) = &self.metadata {
-            // TODO see if there is a cleaner way to manage the borrowing here.
-            image_block = image_block.add_metadata(metadata);
-            self.metadata = None;
+        let image_block = BlockMacro::new_image_block(target, metadata, token.locations());
+        self.add_block_macro(image_block, asg)
+    }
+
+    pub(super) fn parse_toc_macro(
+        &mut self,
+        mut token: Token,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
+        // as in Asciidoctor, a line of a paragraph is no macro
+        if !self.inline_stack.is_empty() {
+            token.make_text();
+            return self.parse_text(token);
         }
-        if let Some(caption) = &self.block_title {
-            image_block.caption = caption.clone();
-            self.block_title = None
+        let (target, metadata) = target_and_attrs_from_token(&token)?;
+        let toc = BlockMacro::new(BlockMacroName::Toc, target, metadata, token.locations());
+        self.add_block_macro(toc, asg)
+    }
+
+    /// Adds a block macro, with the attributes and the title above it
+    fn add_block_macro(&mut self, mut block: BlockMacro, asg: &mut Asg) -> Result<(), ParserError> {
+        if let Some(metadata) = self.metadata.take() {
+            block = block.add_metadata(&metadata);
         }
-        self.add_to_block_stack_or_graph(asg, Block::BlockMacro(image_block))
+        if let Some(caption) = self.block_title.take() {
+            block.caption = caption;
+        }
+        self.add_to_block_stack_or_graph(asg, Block::BlockMacro(block))
     }
 
     pub(super) fn parse_delimited_leaf_block(

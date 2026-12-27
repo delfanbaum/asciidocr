@@ -37,6 +37,8 @@ HTMLBook's.
     {{ render_table(block) }}
 {%- elif block.name == "image" -%}
     {{ render_image(block) }}
+{%- elif block.name == "toc" -%}
+    {{ render_toc_macro(block) }}
 {%- elif block.name in ["sidebar", "open"] -%}
     {{ render_parent_block(block) }}
 {%- endif -%}
@@ -414,9 +416,48 @@ HTMLBook's.
 {%- endif -%}
 {%- endmacro -%}
 
+{#- The sections to list, and theirs down to the level asked for. The top level is always listed.
+    A section is a link, so the links in its title are only their text -#}
+{%- macro render_outline(entries, levels) -%}
+<ul class="sectlevel{{ entries[0].level }}">
+{%- for entry in entries %}
+<li><a href="#{{ (entry.id or "") | escape_attr }}">{{ entry.caption | escape_text if entry.caption else "" }}{{ render_inlines(entry.title) | trim | drop_anchors }}</a>
+{%- if entry.entries and entry.level < levels %}
+{{ render_outline(entry.entries, levels) }}
+{%- endif -%}
+</li>
+{%- endfor %}
+</ul>
+{%- endmacro -%}
+
+{%- macro render_toc(contents) -%}
+<div id="toc" class="{{ (contents.class or ("toc2" if contents.position else "toc")) | escape_attr }}">
+<div id="toctitle">{{ contents.title | escape_text }}</div>
+{{ render_outline(contents.entries, contents.levels) }}
+</div>
+{%- endmacro -%}
+
+{#- A `toc::[]` macro is nothing unless `:toc: macro` is set -#}
+{%- macro render_toc_macro(block) -%}
+{%- set contents = toc() -%}
+{%- if contents and contents.placement == "macro" -%}
+{%- set attrs = block.metadata.attributes if block.metadata and block.metadata.attributes else {} -%}
+{%- set id = attrs.id or "toc" -%}
+{%- set roles = block.metadata.roles | join(" ") if block.metadata else "" -%}
+<div id="{{ id | escape_attr }}" class="{{ (roles or contents.class or "toc") | escape_attr }}">
+<div id="{{ id | escape_attr }}title" class="title">
+{%- if block.caption -%}{{ render_inlines(block.caption) }}{%- else -%}{{ (attrs.title or contents.title) | escape_text }}{%- endif -%}
+</div>
+{{ render_outline(contents.entries, toc_levels(attrs.levels) if attrs.levels else contents.levels) }}
+</div>
+{%- endif -%}
+{%- endmacro -%}
+
 {#- The document's top-level blocks. When a document with a title has content ahead of its first
     section, Asciidoctor wraps that content in a "preamble". -#}
 {%- macro render_document_blocks(graph) -%}
+{%- set contents = toc() -%}
+{%- set after_preamble = contents and contents.placement == "preamble" -%}
 {%- set has_sections = graph.blocks | selectattr("name", "equalto", "section") | list | length > 0 -%}
 {#- (a book has one with or without a title or sections) -#}
 {%- set leading = graph.blocks and graph.blocks[0].name != "section" -%}
@@ -429,6 +470,9 @@ HTMLBook's.
 {%- for block in graph.blocks -%}
     {%- if state.open and block.name == "section" %}
 </div>
+{%- if after_preamble %}
+{{ render_toc(contents) }}
+{%- endif %}
 </div>
         {%- set state.open = false -%}
     {%- endif %}

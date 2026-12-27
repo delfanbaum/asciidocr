@@ -45,6 +45,10 @@ impl Parser {
         if key == "lang" && self.in_header(asg) {
             asg.language = Some(value.to_string());
         }
+        // nor whether it has a table of contents
+        if self.in_header(asg) {
+            asg.toc.note(key, value);
+        }
         match key {
             "leveloffset" => self.parse_level_offset(value),
             // unsetting it

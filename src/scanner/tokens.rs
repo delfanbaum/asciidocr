@@ -421,6 +421,7 @@ pub enum TokenType {
 
     // inline macros
     BlockImageMacro,
+    TocMacro, // toc::[]
     InlineImageMacro,
     LinkMacro,
     FootnoteMacro, // requires a second pass? OR: do some kind of `self.last_token` check on the
@@ -527,6 +528,7 @@ impl TokenType {
                 | TokenType::SourceBlock
                 | TokenType::CommentBlock
                 | TokenType::BlockImageMacro
+                | TokenType::TocMacro
                 | TokenType::PageBreak
                 | TokenType::ThematicBreak
                 | TokenType::NotePara

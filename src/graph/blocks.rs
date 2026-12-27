@@ -1065,7 +1065,7 @@ pub enum BlockMacroName {
     Video,
     /// An image
     Image,
-    /// A table of contents (not parsed yet)
+    /// A table of contents
     Toc,
 }
 

@@ -12,6 +12,7 @@ use std::sync::Mutex;
 use crate::errors::ConversionError;
 use crate::graph::asg::{Asg, Doctype};
 use crate::graph::blocks::Block;
+use crate::graph::toc::{Toc, parse_levels};
 
 /// Escapes the characters that would otherwise be read as markup when placed in HTML text.
 /// Quotation marks are left alone, as in Asciidoctor's output. Like Asciidoctor, an ampersand that
@@ -113,6 +114,12 @@ fn strip_tags(html: &str) -> String {
     TAG.replace_all(html, "").trim().to_string()
 }
 
+/// What is left of some HTML without its links and anchors, for text that is in a link itself
+fn drop_anchors(html: &str) -> String {
+    static ANCHOR: Lazy<Regex> = Lazy::new(|| Regex::new(r"<(?:a\b[^>]*|/a)>").unwrap());
+    ANCHOR.replace_all(html, "").into_owned()
+}
+
 /// Asciidoctor's fallback alt text for an image: the file name without folders or (only the
 /// last) extension, with spaces in place of hyphens and underscores (e.g., `img/my-pic_1.png`
 /// becomes "my pic 1", and `my.pic.v2.png` becomes "my.pic.v2").
@@ -164,6 +171,19 @@ pub(super) fn render(
     env.add_filter("escape_text", |text: String| escape_text(&text));
     env.add_filter("escape_attr", |text: String| escape_attr(&text));
     env.add_filter("strip_tags", |html: String| strip_tags(&html));
+    env.add_filter("drop_anchors", |html: String| drop_anchors(&html));
+    // the document's table of contents, or none
+    let toc = Toc::of(graph);
+    env.add_function("toc", move || Serde(toc.clone()));
+    // how deep a `toc::[levels=...]` macro goes
+    env.add_function("toc_levels", |levels: String| parse_levels(&levels));
+    // how many blocks come before the first section
+    let leading = graph
+        .blocks
+        .iter()
+        .position(|block| matches!(block, Block::Section(_)))
+        .unwrap_or(graph.blocks.len());
+    env.add_function("leading_blocks", move || leading);
     // what the backend's own templates need
     add_helpers(&mut env);
     for &(name, template) in templates {

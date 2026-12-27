@@ -18,6 +18,7 @@ pub mod location;
 pub mod metadata;
 pub mod sections;
 pub(crate) mod substitutions;
+pub(crate) mod toc;
 mod word_count;
 
 /// The `type` of a node in the ASG

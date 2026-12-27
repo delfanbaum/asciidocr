@@ -1,5 +1,5 @@
 {%- from "inline.html" import render_inlines -%}
-{%- from "block.html" import render_document_blocks, render_footnotes -%}
+{%- from "block.html" import render_document_blocks, render_footnotes, render_toc -%}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -23,7 +23,10 @@ Untitled
 {%- endif -%}
 </title>
 </head>
-<body class="{{ doctype() }}">
+{%- set contents = toc() %}
+{%- set in_header = contents and contents.placement == "header" %}
+{%- set toc_class = contents.class or ("toc2" if contents.position else "") if in_header else "" %}
+<body class="{{ doctype() }}{% if toc_class %} {{ toc_class | escape_attr }} toc-{{ contents.position or "header" }}{% endif %}">
 <div id="header">
 {%- if graph.header and graph.header.title %}
 <h1>{{ render_inlines(graph.header.title) }}</h1>
@@ -49,6 +52,9 @@ Untitled
 <br><span id="revremark">{{ revision.remark | escape_text }}</span>
 {%- endif %}
 </div>
+{%- endif %}
+{%- if in_header %}
+{{ render_toc(contents) }}
 {%- endif %}
 </div>
 <div id="content">

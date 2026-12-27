@@ -21,6 +21,11 @@ impl DocxWriter {
         docx: &mut Docx,
         block: &BlockMacro,
     ) -> Result<(), DocxRenderError> {
+        if matches!(block.name, BlockMacroName::Toc) {
+            let line = block.line();
+            warn!("Line {line}: DOCX files don't have a table of contents yet; leaving it out");
+            return Ok(());
+        }
         if !matches!(block.name, BlockMacroName::Image) {
             return Err(DocxRenderError::UnsupportedBlock(format!(
                 "{:?}",
@@ -123,7 +128,7 @@ mod tests {
 
     #[test]
     fn unsupported_block_macros_are_an_error() {
-        let block = BlockMacro::new(BlockMacroName::Toc, String::new(), None, vec![]);
+        let block = BlockMacro::new(BlockMacroName::Video, String::new(), None, vec![]);
         let result = DocxWriter::new().add_block_macro(&mut Docx::new(), &block);
         assert!(matches!(result, Err(DocxRenderError::UnsupportedBlock(_))));
     }
