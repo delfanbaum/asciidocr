@@ -64,6 +64,7 @@ impl Parser {
         token: Token,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
+        self.ignore_attributes_above_break();
         self.add_to_block_stack_or_graph(
             asg,
             Block::Break(Break::new(
@@ -78,6 +79,7 @@ impl Parser {
         token: Token,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
+        self.ignore_attributes_above_break();
         self.add_to_block_stack_or_graph(
             asg,
             Block::Break(Break::new(
@@ -85,6 +87,14 @@ impl Parser {
                 token.locations(),
             )),
         )
+    }
+
+    /// Like Asciidoctor, attributes and a title above a break do nothing (nor do they pass to the
+    /// next block)
+    fn ignore_attributes_above_break(&mut self) {
+        self.metadata = None;
+        self.block_title = None;
+        self.pending_admonition = None;
     }
 
     // Comments

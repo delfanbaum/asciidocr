@@ -104,7 +104,6 @@ stylesheet. Known gaps:
   are ignored, with a warning
 * Text with markup on a line after the header's attribute or revision lines, with
   no blank line between, is added to the document title
-* An ID or other attributes above a page break (`<<<`) fail the document
 * A block title given as an attribute (`[title="..."]`) is not shown; use a
   `.Title` line
 * A block image's width and height (`image::x.png[alt,100]`, `width=100`) are
