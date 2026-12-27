@@ -460,8 +460,9 @@ fn test_open_block_delimiter_is_not_an_em_dash() {
     );
 }
 
-/// In code, apostrophes and `(C)`, `(R)` and `(TM)` stay as written
+/// In code, apostrophes, `=>` and `(C)`, `(R)` and `(TM)` stay as written
 #[rstest]
+#[case::arrow("`x => y`\n", "x => y")]
 #[case::start("`(C) x`\n", "(C) x")]
 #[case::middle("`f(C) g(R) h(TM)`\n", "f(C) g(R) h(TM)")]
 #[case::unconstrained("a``f(C)``b\n", "af(C)b")]
@@ -551,7 +552,7 @@ fn test_inline_anchor_in_the_graph() {
 #[case::in_a_listing("----\nlink:a[b^]\n----", "\nlink:a[b^]\n")]
 #[case::in_a_passthrough("pass:[link:a[b^]]", "link:a[b^]")]
 #[case::over_a_block("link:a[b\n----\nc^]\n----", "link:a[b")]
-#[case::arrow("link:a[b => c]", "b => c")]
+#[case::arrow("link:a[b => c]", "b &#8658; c")]
 #[case::looks_like_a_block("link:a[----^]", "----")]
 #[case::looks_like_a_comment("link:a[// b^]", "// b")]
 #[case::looks_like_an_include("link:a[include::b.adoc[\\]^]", "include::b.adoc[]")]

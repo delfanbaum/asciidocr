@@ -266,7 +266,9 @@ impl<'a> Scanner<'a> {
                 } else if self.starts_repeated_char_line(c, 3) {
                     self.current += 2;
                     self.add_token(TokenType::PageBreak, false, 0)
-                } else if ['-', '='].contains(&self.peek()) {
+                } else if self.peek() == '-'
+                    || (self.peek() == '=' && !self.starts_right_arrow(self.current))
+                {
                     self.current += 1;
                     self.add_token(TokenType::CharRef, false, 0)
                 } else if self.peek() == '<' {
@@ -1130,6 +1132,7 @@ impl<'a> Scanner<'a> {
             && !self.starts_link_macro(self.current)
             && !self.starts_ellipsis(self.current)
             && !self.starts_parens_symbol(self.current)
+            && !self.starts_right_arrow(self.current)
             && !self.source.as_bytes()[self.current..].starts_with(b"\\]")
             && !self.starts_anchor_or_escape(self.current)
             && (!self.in_table() || !self.at_cell_separator())
@@ -1153,6 +1156,13 @@ impl<'a> Scanner<'a> {
     fn starts_ellipsis(&self, at: usize) -> bool {
         let bytes = self.source.as_bytes();
         bytes.get(at..at + 3) == Some(b"...") && (at == 0 || bytes[at - 1] != b'\\')
+    }
+
+    /// Whether `=>` starts here, with no backslash before it. (The other arrows' first characters
+    /// always end a run of text; `=` is too common for that.)
+    fn starts_right_arrow(&self, at: usize) -> bool {
+        let bytes = self.source.as_bytes();
+        bytes[at..].starts_with(b"=>") && (at == 0 || bytes[at - 1] != b'\\')
     }
 
     /// Whether `(C)`, `(R)` or `(TM)` starts here, with no backslash before it
