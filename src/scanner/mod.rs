@@ -40,6 +40,9 @@ pub struct Scanner<'a> {
     /// the delimited verbatim or comment block being scanned, if any, and the length of its
     /// delimiter: its `|===` lines are only text
     verbatim: Option<(TokenType, usize)>,
+    /// where the closing marks are of the curly quotes (``"`text`"`` and ``'`text`'``) that are open
+    double_quote_end: Option<usize>,
+    single_quote_end: Option<usize>,
 }
 
 impl Iterator for Scanner<'_> {
@@ -88,6 +91,8 @@ impl<'a> Scanner<'a> {
             expecting_tag_end: false,
             table_delimiter: None,
             verbatim: None,
+            double_quote_end: None,
+            single_quote_end: None,
             file_stack: vec![],
         }
     }
@@ -103,6 +108,8 @@ impl<'a> Scanner<'a> {
             expecting_tag_end: false,
             table_delimiter: None,
             verbatim: None,
+            double_quote_end: None,
+            single_quote_end: None,
             file_stack,
         }
     }
@@ -175,7 +182,8 @@ impl<'a> Scanner<'a> {
                 } else if self.starts_repeated_char_line(c, 3) {
                     self.current += 2;
                     self.add_token(TokenType::ThematicBreak, false, 0)
-                } else if ['\0', ' ', '\n'].contains(&self.peek_back()) && self.peek() == '`' {
+                } else if let Some(end) = self.curly_quote_end(c, self.single_quote_end) {
+                    self.single_quote_end = Some(end);
                     self.current += 1;
                     self.add_token(TokenType::OpenSingleQuote, true, 0)
                 } else if ["s ", "s\n"].contains(&self.peeks_ahead(2))
@@ -329,16 +337,17 @@ impl<'a> Scanner<'a> {
             }
 
             '`' => {
-                if ["' ", "'\n"].contains(&self.peeks_ahead(2))
-                    || (self.peeks_ahead(2) == "\0" && self.peek() == '\'')
-                {
+                if self.single_quote_end == Some(self.start) {
                     self.current += 1;
                     self.add_token(TokenType::CloseSingleQuote, true, 0)
-                } else if ["\" ", "\"\n"].contains(&self.peeks_ahead(2))
-                    || (self.peeks_ahead(2) == "\0" && self.peek() == '\"')
-                {
+                } else if self.double_quote_end == Some(self.start) {
                     self.current += 1;
                     self.add_token(TokenType::CloseDoubleQuote, true, 0)
+                } else if [self.double_quote_end, self.single_quote_end]
+                    .contains(&Some(self.start + 1))
+                {
+                    // the next backtick is the quote's, so this one isn't half of a pair
+                    self.add_token(TokenType::Monospace, false, 0)
                 } else {
                     self.handle_inline_formatting(
                         c,
@@ -548,7 +557,8 @@ impl<'a> Scanner<'a> {
                 }
             }
             '\"' => {
-                if ['\0', ' ', '\n'].contains(&self.peek_back()) && self.peek() == '`' {
+                if let Some(end) = self.curly_quote_end(c, self.double_quote_end) {
+                    self.double_quote_end = Some(end);
                     self.current += 1;
                     self.add_token(TokenType::OpenDoubleQuote, true, 0)
                 } else {
@@ -1126,6 +1136,41 @@ impl<'a> Scanner<'a> {
         let check = self.source.as_bytes().get(self.current) == Some(&b';');
         self.current = current_placeholder;
         check
+    }
+
+    /// Where the closing marks are of the curly quote that starts here, if one does. Like
+    /// Asciidoctor, it isn't inside a word, there are no spaces just inside its marks, and it
+    /// closes in the same paragraph. `open_until` is where a quote of the same kind closes, if
+    /// there has been one
+    fn curly_quote_end(&self, quote: char, open_until: Option<usize>) -> Option<usize> {
+        let before = self.peek_back();
+        if self.peek() != '`'
+            || open_until.is_some_and(|end| end >= self.start)
+            || is_in_word(before)
+            || matches!(before, ';' | ':' | '}')
+            || (quote == '\'' && before == '`')
+        {
+            return None;
+        }
+        let start = self.current + 1;
+        let mut paragraph_end = start;
+        for line in self.source[start..].split_inclusive('\n') {
+            if line.trim().is_empty() {
+                break;
+            }
+            paragraph_end += line.len();
+        }
+        let text = &self.source[start..paragraph_end];
+        if text.starts_with(char::is_whitespace) {
+            return None;
+        }
+        text.match_indices(&format!("`{quote}"))
+            .find(|(at, marks)| {
+                let last = text[..*at].chars().next_back();
+                let after = text[at + marks.len()..].chars().next();
+                last.is_some_and(|c| !c.is_whitespace()) && !after.is_some_and(is_in_word)
+            })
+            .map(|(at, _)| start + at)
     }
 
     /// Handles inline formatting, constrained or not

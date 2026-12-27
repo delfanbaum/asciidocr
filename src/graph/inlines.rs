@@ -736,7 +736,10 @@ impl InlineRef {
     }
 
     fn text_from_token(&mut self, token: Token, pass: bool) {
-        let inline_literal = Inline::InlineLiteral(InlineLiteral::new_text_from_token_pass(&token));
+        let inline_literal = Inline::InlineLiteral(match pass {
+            true => InlineLiteral::new_text_from_token_pass(&token),
+            false => InlineLiteral::new_text_from_token(&token),
+        });
         if let Some(last_inline) = self.inlines.last_mut() {
             match last_inline {
                 Inline::InlineSpan(span) => span.add_inline(inline_literal),

@@ -99,6 +99,8 @@ stylesheet. Known gaps:
   cells), an anchor (`[[id]]`) included
 * A listing or other verbatim block that is never closed runs to the end of the
   document (with a warning), even inside another delimited block
+* Text between single plus signs is set as code, and marks inside it still format
+  it; use `pass:[]`
 * Table cell specifiers (`2+|`, `^|`, `h|`) are ignored
 * Formatting can't run from one paragraph of a table cell to the next: its marks
   are text

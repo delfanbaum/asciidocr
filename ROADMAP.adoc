@@ -965,8 +965,9 @@ conformance becomes a number we track.
 
 === Inlines (S each)
 
-* [ ] Curly quotes after an opening parenthesis (``("`y`")``), and at the start or
-  end of a footnote, stay as written, some of them as code
+* [x] Curly quotes after an opening parenthesis (``("`y`")``), before punctuation,
+  and at the start or end of a footnote stayed as written, some of them as code.
+  As in Asciidoctor, a quote is curly when it closes in the same paragraph
 * [x] An escaped `\]` in a footnote (or a link's text, or `pass:[]`) ended it
 * [x] A mark after an accented letter (`café_x_ y`) opened a span: the scanner
   didn't see non-ASCII characters beside a mark (as with the typographic quotes
@@ -978,6 +979,8 @@ conformance becomes a number we track.
 * [ ] Built-in attributes: `+{nbsp}+`, `+{zwsp}+`, `+{amp}+` and the like
 * [ ] `+pass:q[]+` (a passthrough with substitutions) keeps its markup, and `+=>+`
   isn't replaced by an arrow
+* [ ] Text between single plus signs is formatted, and set as
+  code; it should be output as written, in the ordinary font
 * [ ] `+++text+++` inline passthroughs, and `[pass]` as a paragraph style
 * [ ] Email autolinks and `mailto:`
 * [ ] Apostrophes in bare URLs and link targets stay straight
