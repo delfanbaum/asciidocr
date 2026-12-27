@@ -968,8 +968,8 @@ conformance becomes a number we track.
 * [ ] Curly quotes after an opening parenthesis (``("`y`")``), and at the start or
   end of a footnote, stay as written, some of them as code
 * [ ] An escaped `\]` in a footnote ends it
-* [ ] A mark after an accented letter (`café_x_ y`) opens a span: the scanner
-  doesn't see non-ASCII characters beside a mark (as with the typographic quotes
+* [x] A mark after an accented letter (`café_x_ y`) opened a span: the scanner
+  didn't see non-ASCII characters beside a mark (as with the typographic quotes
   below)
 * [ ] Inline anchors (`text [[id]]more`, `+anchor:id[]+`), an anchor in a section
   title (which should set its ID), and IDs on inline text (`+[#id]#text#+`)
@@ -1005,9 +1005,9 @@ conformance becomes a number we track.
   (`[quote, "Doe, Jane"]`, `image::a.png["Alt, text"]`)
 * [ ] Backslash escapes (`\*x*`, `\{attr}`, `\...`, `\(C)`) leave the backslash in
   the output
-* [ ] Formatting next to typographic quotes (`“*quoted*”`, `«*y*»`) isn't
-  applied: the scanner doesn't see non-ASCII characters beside a mark. A mark
-  left beside a quote can also open a span that runs on to a much later mark
+* [x] Formatting next to typographic quotes (`“*quoted*”`, `«*y*»`) wasn't
+  applied: the scanner didn't see non-ASCII characters beside a mark. A mark
+  left beside a quote could also open a span that ran on to a much later mark
 * [ ] A value continued with a trailing `\` (`:name: first \`, then `second`)
   loses the following lines: the value ends with the `\`, and in the body they
   become a paragraph

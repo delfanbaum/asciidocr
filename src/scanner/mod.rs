@@ -68,6 +68,12 @@ static RE_CELL_SPECIFIER: Lazy<Regex> = Lazy::new(|| {
     .unwrap()
 });
 
+/// Whether a character is part of a word: a letter (or an accent that combines with one), a digit
+/// or `_`
+fn is_in_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || matches!(c, '\u{300}'..='\u{36f}')
+}
+
 impl<'a> Scanner<'a> {
     /// A scanner over a document's source. Pass it to
     /// [`Parser::parse`](crate::parser::Parser::parse)
@@ -1123,10 +1129,9 @@ impl<'a> Scanner<'a> {
     ) -> Result<Token, ScannerError> {
         let inline_markup_chars = ['*', '_', '`', '+', '^', '~', '#'];
         let mut end_of_inline_markers = vec![
-            ' ', '\0', '.', ',', ';', ':', '\n', ')', '"', '!', '?', '\'', ']', '…', '“', '”', '‘',
-            '’',
+            ' ', '\0', '.', ',', ';', ':', '\n', ')', '"', '!', '?', '\'', ']',
         ];
-        let mut beginning_of_inline_markers = vec![' ', '\n', '\0', ']', '(', '"', '[', '-'];
+        let mut beginning_of_inline_markers = vec![' ', '\n', '\0', ']', '(', '"', '\'', '[', '-'];
         end_of_inline_markers.extend_from_slice(&inline_markup_chars);
         beginning_of_inline_markers.extend_from_slice(&inline_markup_chars);
         // guard clause against dangling markup
@@ -1140,8 +1145,12 @@ impl<'a> Scanner<'a> {
         } else {
             // we're at the end of a span, or at the beginning, or butted up against another
             // inline marker
+            // (any character outside ASCII that isn't part of a word is punctuation or a space)
+            let is_other_punctuation = |c: char| !c.is_ascii() && !is_in_word(c);
             let at_edge = end_of_inline_markers.contains(&self.peek())
-                || beginning_of_inline_markers.contains(&self.peek_back()) && self.peek() != c;
+                || is_other_punctuation(self.peek())
+                || beginning_of_inline_markers.contains(&self.peek_back())
+                || is_other_punctuation(self.peek_back());
             // or a hyphen follows what may close a span (`_semi_-formal`)
             if !at_edge && self.peek() != '-' {
                 return self.add_text_until_next_markup();
@@ -1151,7 +1160,7 @@ impl<'a> Scanner<'a> {
             let mut token = self.add_token(constrained, false, 0)?;
             token.can_close = can_close;
             // without a span to close, it's text (`C#-based and F#-based`)
-            token.close_only = !at_edge;
+            token.close_only = !at_edge || !self.mark_can_open(c);
             Ok(token)
         }
     }
@@ -1161,8 +1170,15 @@ impl<'a> Scanner<'a> {
     fn mark_can_close(&self) -> bool {
         let before = self.source[..self.start].chars().next_back();
         let after = self.source[self.current..].chars().next();
-        !before.is_some_and(char::is_whitespace)
-            && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+        !before.is_some_and(char::is_whitespace) && !after.is_some_and(is_in_word)
+    }
+
+    /// Like Asciidoctor, whether the constrained mark just read can open a span: there is no
+    /// letter or digit before it (unless it marks text inside words), and no space after it
+    fn mark_can_open(&self, mark: char) -> bool {
+        let inside_words = matches!(mark, '^' | '~');
+        (inside_words || !is_in_word(self.peek_back()) || self.peek_back() == '_')
+            && !self.peek().is_whitespace()
     }
 
     fn handle_text_symbol_replacement_parens(&mut self) -> Result<Token, ScannerError> {
@@ -1233,14 +1249,17 @@ impl<'a> Scanner<'a> {
         if self.is_at_end() || !self.source.is_char_boundary(self.current) {
             return '\0';
         }
-        self.source.as_bytes()[self.current] as char
+        self.source[self.current..].chars().next().unwrap_or('\0')
     }
 
     fn peek_back(&self) -> char {
-        if self.start == 0 || !self.source.is_char_boundary(self.start - 1) {
+        if !self.source.is_char_boundary(self.start) {
             return '\0';
         }
-        self.source.as_bytes()[self.start - 1] as char
+        self.source[..self.start]
+            .chars()
+            .next_back()
+            .unwrap_or('\0')
     }
 
     fn peeks_ahead(&self, count: usize) -> &str {
@@ -1279,11 +1298,34 @@ mod tests {
             .filter_map(|result| result.as_ref().ok().cloned())
             .collect();
         let _ = scanned_tokens.pop();
-        // whether marks can close spans has a test of its own
+        // whether marks can open and close spans has tests of its own
         for token in scanned_tokens.iter_mut() {
             token.can_close = true;
+            token.close_only = false;
         }
         assert_eq!(scanned_tokens, expected_tokens);
+    }
+
+    #[rstest]
+    #[case::opening("*a", true)]
+    #[case::after_punctuation("(*a", true)]
+    #[case::after_apostrophe("'*a", true)]
+    #[case::after_letter("a*.", false)]
+    #[case::after_non_ascii_letter("é*.", false)]
+    #[case::after_non_ascii_punctuation("“*a", true)]
+    #[case::before_space("(* a", false)]
+    #[case::superscript("a^b", true)]
+    fn marks_that_can_open(#[case] markup: &str, #[case] expected: bool) {
+        let mark = Scanner::new(markup)
+            .filter_map(Result::ok)
+            .find(|token| {
+                matches!(
+                    token.token_type(),
+                    TokenType::Strong | TokenType::Superscript
+                )
+            })
+            .unwrap();
+        assert_eq!(!mark.close_only, expected);
     }
 
     #[rstest]
