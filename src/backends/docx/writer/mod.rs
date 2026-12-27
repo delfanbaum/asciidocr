@@ -2,6 +2,7 @@
 
 mod bookmarks;
 mod boxes;
+mod contents;
 mod images;
 mod indent;
 mod inlines;
@@ -19,6 +20,7 @@ use crate::errors::DocxRenderError;
 use crate::graph::{
     blocks::{Block, BreakVariant, ParentBlock, ParentBlockName},
     inlines::Inline,
+    toc::Toc,
 };
 
 use super::page::{NARROWEST, TEXT_WIDTH};
@@ -26,6 +28,7 @@ use super::styles::DocumentStyles;
 
 use self::indent::indented;
 
+pub(super) use self::contents::CONTENTS_CONTROL;
 pub(super) use self::inlines::FOOTNOTE_NUMBER;
 
 /// The block's ID: the one it was given, or the one generated for a section
@@ -84,6 +87,8 @@ pub struct DocxWriter {
     page_break_before: bool,
     /// what the document's shape means for its sections
     layout: sections::Layout,
+    /// the document's table of contents, if it has one
+    contents: Option<Toc>,
     /// how much the document held before its first block was written
     blocks_start: Option<usize>,
     /// the IDs that cross references can jump to
@@ -133,6 +138,7 @@ impl DocxWriter {
             text: TextState::default(),
             page_break_before: false,
             layout: sections::Layout::default(),
+            contents: None,
             blocks_start: None,
             targets: HashSet::new(),
             bookmarks: HashMap::new(),

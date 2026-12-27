@@ -969,7 +969,7 @@ impl Parser {
         let text = para_block.block_text();
         let line = text.lines().next().unwrap_or_default().trim_end();
         let first_text = first.extract_values_to_string();
-        for name in ["toc", "audio", "video"] {
+        for name in ["audio", "video"] {
             let prefix = format!("{name}::");
             // a URL target is a link of its own, which takes the brackets
             let url_target =

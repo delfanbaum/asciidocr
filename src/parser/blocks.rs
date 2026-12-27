@@ -326,6 +326,12 @@ impl Parser {
             token.make_text();
             return self.parse_text(token);
         }
+        if !asg.toc.wants_macro() {
+            warn!(
+                "Line {}: The toc:: block macro does nothing without \":toc: macro\" in the document header",
+                token.line
+            );
+        }
         let (target, metadata) = target_and_attrs_from_token(&token)?;
         let toc = BlockMacro::new(BlockMacroName::Toc, target, metadata, token.locations());
         self.add_block_macro(toc, asg)

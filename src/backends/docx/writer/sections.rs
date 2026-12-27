@@ -32,6 +32,10 @@ impl Layout {
         Layout { book, parts }
     }
 
+    pub(super) fn is_book(&self) -> bool {
+        self.book
+    }
+
     /// Whether a section starts a page: in a book, a part, a chapter or a special section at
     /// either of their levels
     fn starts_page(&self, section: &Section) -> bool {
@@ -39,7 +43,7 @@ impl Layout {
     }
 
     /// The level of a section's heading style, counting from 1
-    fn heading_level(&self, level: usize) -> usize {
+    pub(super) fn heading_level(&self, level: usize) -> usize {
         if self.parts {
             level + 1
         } else {

@@ -49,8 +49,17 @@ schema, with these departures:
   that named character references outside scripts, styles, CDATA and comments
   become their characters
 +
-The parser has no index terms (an `[index]` section is empty), equations, video,
-audio or table of contents, so the output has none of them.
+The parser has no index terms (an `[index]` section is empty), equations, video
+or audio, so the output has none of them. A `toc::[]` macro inside a chapter puts
+its `<nav>` there, where the schema doesn't allow one.
+
+Tables of contents:: `:toc:` (`left`, `right`, `top`, `bottom`, `preamble` and
+`macro` included), `toc::[]`, `:toclevels:`, `:toc-title:` and `:toc-class:` work as
+in Asciidoctor, except that footnotes in section titles are left out of the
+entries. Which side of the page `:toc: left` and the like ask for only matters to
+the Asciidoctor-style backend. `:toc: preamble` shows nothing in a document with
+no text before its first section, as in Asciidoctor. The terminal backend has no
+table of contents.
 
 Titles on lists:: A block title above a list (`.Title` then `* item`) is
 parsed and kept in the ASG, and is rendered by the Asciidoctor-style HTML
@@ -130,7 +139,6 @@ stylesheet. Known gaps:
 * `Footnote:id` syntax (this may not happen)
 * Icons
 * Syntax highlighting for source blocks
-* Automatic Tables of Contents
 
 == Language Features Not Currently Planned for Inclusion
 
@@ -195,6 +203,8 @@ moment, we're targeting document creation.
 
 == Limitations of the Terminal Backend
 
+* There is no table of contents: `:toc:` is ignored, and `toc::[]` is left out with
+  a warning
 * Table titles aren't numbered, and column widths, spans and cell alignment are
   ignored
 * A table with no header row that is too wide to draw is shown one cell per
@@ -209,6 +219,11 @@ moment, we're targeting document creation.
 
 == Limitations of the DOCX Backend
 
+* A table of contents has no page numbers until it is updated, as only a word
+  processor knows them. Word is asked to update it when it opens the file; in
+  LibreOffice, right-click it and choose "Update Index"
+* Updating the table of contents adds any `[discrete]` headings to it, as they have
+  the same styles as sections' headings
 * A table's header row is not repeated when the table runs onto another page
 * A table or sidebar inside an admonition is not indented with it
 * Footnotes are numbered continuously through the document, books included. A

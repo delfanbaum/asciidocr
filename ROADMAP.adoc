@@ -879,10 +879,14 @@ conformance becomes a number we track.
 
 === Tables of contents (M)
 
-* [ ] `:toc:` and `toc::[]` make a table of contents from the section titles
+* [x] `:toc:` and `toc::[]` make a table of contents from the section titles
   and IDs, with `:toclevels:` and `:toc-title:`: in the Asciidoctor-style backend
   as Asciidoctor does it, and in HTMLBook as a `<nav data-type="toc">`
-* [ ] *Decide* what the DOCX and `term` backends do with it
+* [x] DOCX: Word's own automatic table of contents, so that it can be updated
+  (*decided* 2026-12-27). Its entries are written without page numbers, and the
+  field is marked for Word to fill in
+* [ ] *Decide* what the `term` backend does with it. For now, it leaves `toc::[]`
+  out with a warning
 
 === Blocks (S–M each)
 

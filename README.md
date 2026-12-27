@@ -27,7 +27,8 @@ Choose one with `-b`:
 
 Documents can be articles (the default) or books: with `:doctype: book`, the HTML
 and `docx` backends handle parts, chapters, and special sections such as
-prefaces and appendices.
+prefaces and appendices. `:toc:` and `toc::[]` make a table of contents, which in
+a `docx` file is one that Word can update.
 
 ## Installation
 
@@ -126,7 +127,6 @@ Text parsed from a string reads no files unless you pass `base_dir`. See
 
 Some things `asciidocr` does _not_ do (yet):
 
-* Tables of contents
 * Checklists
 * Table column widths, spans and cell alignment
 * The `subs` attribute on blocks

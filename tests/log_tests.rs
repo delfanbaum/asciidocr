@@ -124,7 +124,10 @@ fn test_title_problems_warn(#[case] adoc: &str, #[case] expected: &str) {
     "x\n\n:leveloffset: -1\n\n== A\n",
     "Line 5: Level 0 headings are only allowed at the top of a document"
 )]
-#[case::toc("x\n\ntoc::[]\n", "Line 3: The toc:: block macro is not supported")]
+#[case::toc(
+    "x\n\ntoc::[]\n",
+    "Line 3: The toc:: block macro does nothing without \":toc: macro\" in the document header"
+)]
 #[case::audio("audio::a.mp3[]\n", "Line 1: The audio:: block macro is not supported")]
 #[case::video(
     "video::https://example.com/v[width=1]\n",
@@ -375,5 +378,26 @@ fn test_empty_part_warns() {
             "Line 4: A part must have at least one section",
             "Line 12: A part must have at least one section"
         ]
+    );
+}
+
+#[cfg(feature = "term")]
+#[test]
+fn test_term_toc_macro_warns() {
+    use asciidocr::backends::term::{TermOptions, render_term};
+    let mut logger = logger();
+    let graph = Parser::default()
+        .parse(Scanner::new("= T\n:toc: macro\n\ntoc::[]\n\n== One\n"))
+        .expect("Failed to parse");
+    let output = render_term(&graph, &TermOptions::default()).expect("Failed to render");
+    assert!(!output.contains("image"), "{output}");
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert!(
+        warnings.iter().any(
+            |w| w == "Line 4: Tables of contents aren't shown in the terminal; leaving it out"
+        ),
+        "{warnings:?}"
     );
 }

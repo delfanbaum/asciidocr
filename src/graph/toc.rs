@@ -44,6 +44,32 @@ impl TocAttributes {
     fn get(&self, name: &str) -> Option<&str> {
         self.0.get(name).map(String::as_str)
     }
+
+    /// Whether the table of contents goes where a `toc::[]` macro is
+    pub(crate) fn wants_macro(&self) -> bool {
+        matches!(self.place(), Some((TocPlacement::Macro, _)))
+    }
+
+    /// Where the table of contents goes, and the side of the page asked for, if there is one
+    fn place(&self) -> Option<(TocPlacement, Option<&'static str>)> {
+        let toc = self.get("toc")?;
+        // the older attributes for the place win over the value of `toc` itself
+        let place = self
+            .get("toc-placement")
+            .filter(|placement| !matches!(*placement, "" | "auto"))
+            .or_else(|| self.get("toc-position"))
+            .filter(|place| !place.is_empty())
+            .unwrap_or(toc);
+        Some(match place {
+            "left" => (TocPlacement::Header, Some("left")),
+            "right" => (TocPlacement::Header, Some("right")),
+            "top" => (TocPlacement::Header, Some("top")),
+            "bottom" => (TocPlacement::Header, Some("bottom")),
+            "preamble" => (TocPlacement::Preamble, None),
+            "macro" => (TocPlacement::Macro, None),
+            _ => (TocPlacement::Header, None),
+        })
+    }
 }
 
 /// Where the table of contents goes
@@ -61,55 +87,39 @@ pub(crate) enum TocPlacement {
 /// A document's table of contents, as the templates see it
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct Toc {
-    placement: TocPlacement,
+    pub(crate) placement: TocPlacement,
     /// the side of the page it was asked to be on (`left`, `right`, `top` or `bottom`)
     position: Option<&'static str>,
     /// `toc-class`
     class: Option<String>,
-    title: String,
+    pub(crate) title: String,
     /// the deepest section level to list
-    levels: usize,
+    pub(crate) levels: usize,
     /// every section, whatever `levels` says: a macro can have its own
-    entries: Vec<TocEntry>,
+    pub(crate) entries: Vec<TocEntry>,
 }
 
 /// A section in the table of contents
 #[derive(Debug, Clone, Serialize)]
-struct TocEntry {
-    id: Option<String>,
+pub(crate) struct TocEntry {
+    pub(crate) id: Option<String>,
     /// an appendix's label
-    caption: Option<String>,
+    pub(crate) caption: Option<String>,
     /// (without its footnotes, which belong to the heading)
-    title: Vec<Inline>,
-    level: usize,
-    entries: Vec<TocEntry>,
+    pub(crate) title: Vec<Inline>,
+    pub(crate) level: usize,
+    pub(crate) entries: Vec<TocEntry>,
 }
 
 impl Toc {
     /// The document's table of contents, if it asked for one and has sections to list
     pub(crate) fn of(graph: &Asg) -> Option<Self> {
         let attributes = &graph.toc;
-        let toc = attributes.get("toc")?;
         let entries = entries(&graph.blocks);
         if entries.is_empty() {
             return None;
         }
-        // the older attributes for the place win over the value of `toc` itself
-        let place = attributes
-            .get("toc-placement")
-            .filter(|placement| !matches!(*placement, "" | "auto"))
-            .or_else(|| attributes.get("toc-position"))
-            .filter(|place| !place.is_empty())
-            .unwrap_or(toc);
-        let (placement, position) = match place {
-            "left" => (TocPlacement::Header, Some("left")),
-            "right" => (TocPlacement::Header, Some("right")),
-            "top" => (TocPlacement::Header, Some("top")),
-            "bottom" => (TocPlacement::Header, Some("bottom")),
-            "preamble" => (TocPlacement::Preamble, None),
-            "macro" => (TocPlacement::Macro, None),
-            _ => (TocPlacement::Header, None),
-        };
+        let (placement, position) = attributes.place()?;
         Some(Toc {
             placement,
             position,

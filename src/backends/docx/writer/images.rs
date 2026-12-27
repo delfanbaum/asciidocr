@@ -22,8 +22,7 @@ impl DocxWriter {
         block: &BlockMacro,
     ) -> Result<(), DocxRenderError> {
         if matches!(block.name, BlockMacroName::Toc) {
-            let line = block.line();
-            warn!("Line {line}: DOCX files don't have a table of contents yet; leaving it out");
+            self.add_contents_macro(docx, block);
             return Ok(());
         }
         if !matches!(block.name, BlockMacroName::Image) {

@@ -1,6 +1,7 @@
-use super::page::ADMONITION_INDENT;
+use super::page::{ADMONITION_INDENT, TEXT_WIDTH};
 use docx_rs::{
-    AlignmentType, LineSpacing, RunFonts, SpecialIndentType, Style, StyleType, VertAlignType,
+    AlignmentType, LineSpacing, RunFonts, SpecialIndentType, Style, StyleType, Tab, TabLeaderType,
+    TabValueType, VertAlignType,
 };
 
 /// A font for all the text but East Asian scripts, which keep the word processor's choice
@@ -32,6 +33,9 @@ pub enum DocumentStyles {
     TableHeader,
     Figure,
     Caption,
+    ContentsTitle,
+    /// an entry in the table of contents, at a level counting from 1
+    Contents(usize),
 }
 
 impl DocumentStyles {
@@ -59,6 +63,8 @@ impl DocumentStyles {
             DocumentStyles::TableHeader => "Table Header".into(),
             DocumentStyles::Figure => "Figure".into(),
             DocumentStyles::Caption => "Caption".into(),
+            DocumentStyles::ContentsTitle => "TOCHeading".into(),
+            DocumentStyles::Contents(level) => format!("TOC{level}"),
         }
     }
 
@@ -200,6 +206,34 @@ impl DocumentStyles {
                 .italic()
                 .line_spacing(LineSpacing::new().line(240).after(240))
                 .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+            // (Word knows the styles of a table of contents by these names. The title looks like
+            // a heading, but isn't one, or the table would list itself)
+            DocumentStyles::ContentsTitle => Style::new(self.style_id(), StyleType::Paragraph)
+                .name("TOC Heading")
+                .based_on("Normal")
+                .next("Normal")
+                .bold()
+                .indent(None, Some(SpecialIndentType::FirstLine(0)), None, None),
+            DocumentStyles::Contents(level) => {
+                let mut style = Style::new(self.style_id(), StyleType::Paragraph)
+                    .name(format!("toc {level}"))
+                    .based_on("Normal")
+                    .next("Normal")
+                    .indent(
+                        Some(360 * (*level as i32 - 1)),
+                        Some(SpecialIndentType::FirstLine(0)),
+                        None,
+                        None,
+                    );
+                // where Word puts the page numbers
+                style.paragraph_property = style.paragraph_property.add_tab(
+                    Tab::new()
+                        .val(TabValueType::Right)
+                        .leader(TabLeaderType::Dot)
+                        .pos(TEXT_WIDTH),
+                );
+                style
+            }
         }
     }
 

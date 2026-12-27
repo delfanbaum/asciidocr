@@ -1103,6 +1103,12 @@ impl BlockMacro {
         self
     }
 
+    /// The macro's attributes, its own and those above it
+    #[cfg(feature = "docx")]
+    pub(crate) fn metadata(&self) -> Option<&ElementMetadata> {
+        self.metadata.as_ref()
+    }
+
     /// The line the macro is on, for messages about it
     #[cfg(feature = "docx")]
     pub(crate) fn line(&self) -> usize {
