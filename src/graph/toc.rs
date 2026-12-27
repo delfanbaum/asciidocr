@@ -134,6 +134,22 @@ impl Toc {
     }
 }
 
+impl Toc {
+    /// The number of the document's block that the table of contents goes ahead of, unless it
+    /// goes where a macro is (or nowhere, with no text before the first section to follow)
+    #[cfg(any(feature = "docx", feature = "term"))]
+    pub(crate) fn goes_before(&self, blocks: &[Block]) -> Option<usize> {
+        match self.placement {
+            TocPlacement::Header => Some(0),
+            TocPlacement::Preamble => blocks
+                .iter()
+                .position(|block| matches!(block, Block::Section(_)))
+                .filter(|leading| *leading > 0),
+            TocPlacement::Macro => None,
+        }
+    }
+}
+
 /// A number of levels as Asciidoctor reads it: the digits it starts with, or else 0 (which still
 /// lists the top level)
 pub(crate) fn parse_levels(text: &str) -> usize {

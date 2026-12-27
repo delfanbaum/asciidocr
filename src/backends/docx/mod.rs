@@ -12,7 +12,7 @@ use docx_rs::{Docx, PageNumType, Paragraph};
 use log::warn;
 
 use crate::errors::ConversionError;
-use crate::graph::{asg::Asg, blocks::Block, header::Header, toc::Toc};
+use crate::graph::{asg::Asg, header::Header, toc::Toc};
 
 pub use crate::errors::DocxRenderError;
 
@@ -83,7 +83,11 @@ pub fn render_docx_to_bytes(
     writer.set_skip_images(options.skip_images);
     writer.set_cross_reference_targets(&graph.blocks);
     writer.set_layout(graph);
-    writer.set_contents(Toc::of(graph));
+    let contents = Toc::of(graph);
+    let contents_at = contents
+        .as_ref()
+        .and_then(|contents| contents.goes_before(&graph.blocks));
+    writer.set_contents(contents);
     let author = graph.header.as_ref().and_then(running_header_name);
     let mut docx = page::asciidocr_default_docx(author);
 
@@ -111,13 +115,10 @@ pub fn render_docx_to_bytes(
     }
 
     // Add document contents
-    let leading_blocks = graph
-        .blocks
-        .iter()
-        .take_while(|block| !matches!(block, Block::Section(_)))
-        .count();
     for (i, block) in graph.blocks.iter().enumerate() {
-        writer.write_contents_before(&mut docx, i, leading_blocks);
+        if contents_at == Some(i) {
+            writer.write_contents(&mut docx);
+        }
         writer.write_block(&mut docx, block)?
     }
     writer.finish(&mut docx);

@@ -30,20 +30,11 @@ impl DocxWriter {
         self.contents = contents;
     }
 
-    /// Writes the table of contents if it goes ahead of the block with this number, rather than
-    /// where a macro is
-    pub fn write_contents_before(&mut self, docx: &mut Docx, block: usize, leading_blocks: usize) {
+    /// Writes the table of contents, where the document's header asked for it
+    pub fn write_contents(&mut self, docx: &mut Docx) {
         let Some(contents) = &self.contents else {
             return;
         };
-        let place = match contents.placement {
-            TocPlacement::Header => Some(0),
-            TocPlacement::Preamble if leading_blocks > 0 => Some(leading_blocks),
-            _ => None,
-        };
-        if place != Some(block) {
-            return;
-        }
         let title = Run::new().add_text(decode_references(&contents.title));
         let levels = contents.levels;
         // (a chapter after it starts a page, as it does after any block)

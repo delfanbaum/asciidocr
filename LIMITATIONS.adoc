@@ -58,8 +58,8 @@ Tables of contents:: `:toc:` (`left`, `right`, `top`, `bottom`, `preamble` and
 in Asciidoctor, except that footnotes in section titles are left out of the
 entries. Which side of the page `:toc: left` and the like ask for only matters to
 the Asciidoctor-style backend. `:toc: preamble` shows nothing in a document with
-no text before its first section, as in Asciidoctor. The terminal backend has no
-table of contents.
+no text before its first section, as in Asciidoctor. In the terminal, a table of
+contents is a plain list of the headings.
 
 Titles on lists:: A block title above a list (`.Title` then `* item`) is
 parsed and kept in the ASG, and is rendered by the Asciidoctor-style HTML
@@ -138,6 +138,8 @@ stylesheet. Known gaps:
 * `mailto:`
 * `Footnote:id` syntax (this may not happen)
 * Icons
+* https://docs.asciidoctor.org/asciidoc/latest/directives/conditionals/[Conditionals]
+  (`ifdef::` and `ifndef::`): the directives and the text between them are output
 * Syntax highlighting for source blocks
 
 == Language Features Not Currently Planned for Inclusion
@@ -185,11 +187,6 @@ https://docs.asciidoctor.org/asciidoc/latest/attributes/counters/[Counters]::
 Given that these are a "poorly defined feature in Asciidoc," and I've never,
 myself, found a use for them, there are no plans for support.
 
-https://docs.asciidoctor.org/asciidoc/latest/directives/conditionals/[Conditionals]::
-This probably wouldn't be too hard to implement, but (selfishly) I've yet to
-find a need for these, so have no current plans for supporting them. If this is
-of interest, open an issue.
-
 https://docs.asciidoctor.org/asciidoc/latest/blocks/collapsible/[Collapsible
 blocks]:: Again, this feels a more web-oriented feature; at least for the
 moment, we're targeting document creation.
@@ -203,8 +200,6 @@ moment, we're targeting document creation.
 
 == Limitations of the Terminal Backend
 
-* There is no table of contents: `:toc:` is ignored, and `toc::[]` is left out with
-  a warning
 * Table titles aren't numbered, and column widths, spans and cell alignment are
   ignored
 * A table with no header row that is too wide to draw is shown one cell per

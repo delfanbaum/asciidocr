@@ -380,24 +380,3 @@ fn test_empty_part_warns() {
         ]
     );
 }
-
-#[cfg(feature = "term")]
-#[test]
-fn test_term_toc_macro_warns() {
-    use asciidocr::backends::term::{TermOptions, render_term};
-    let mut logger = logger();
-    let graph = Parser::default()
-        .parse(Scanner::new("= T\n:toc: macro\n\ntoc::[]\n\n== One\n"))
-        .expect("Failed to parse");
-    let output = render_term(&graph, &TermOptions::default()).expect("Failed to render");
-    assert!(!output.contains("image"), "{output}");
-    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
-        .map(|record| record.args().to_owned())
-        .collect();
-    assert!(
-        warnings.iter().any(
-            |w| w == "Line 4: Tables of contents aren't shown in the terminal; leaving it out"
-        ),
-        "{warnings:?}"
-    );
-}

@@ -85,6 +85,12 @@ pub struct Cli {
     #[arg(long = "no-code-numbers")]
     pub no_code_numbers: bool,
 
+    /// Don't show a table of contents in the term backend's output, even if the document asks for
+    /// one with `:toc:`
+    #[cfg(feature = "term")]
+    #[arg(long = "no-toc")]
+    pub no_toc: bool,
+
     /// Print the term backend's output instead of paging it. The pager is `ASCIIDOCR_PAGER`,
     /// `PAGER` or `less`
     #[cfg(feature = "term")]
@@ -107,6 +113,7 @@ impl Cli {
             ("--links", self.links.is_some()),
             ("--with-line-numbers", self.with_line_numbers),
             ("--no-code-numbers", self.no_code_numbers),
+            ("--no-toc", self.no_toc),
             ("--no-pager", self.no_pager),
             ("--warnings", self.warnings.is_some()),
         ]

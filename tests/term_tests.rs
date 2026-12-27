@@ -211,3 +211,67 @@ fn test_source_blocks_are_numbered(#[case] adoc: &str, #[case] numbered: bool) {
     let text = plain(adoc);
     assert_eq!(text.contains("1 │ x"), numbered, "{text}");
 }
+
+const CONTENTS: &str = "\
+= T
+:toc:
+
+Before.
+
+== One _more_ footnote:[A note.]
+
+=== A heading that is much too long for its line
+
+==== Too deep
+
+[appendix]
+== Extra
+";
+
+/// The headings, indented by level, with wrapped lines hanging under them
+#[test]
+fn test_contents() {
+    let rendered = render(CONTENTS, |options| {
+        options.color = false;
+        options.width = 30;
+    });
+    let (_, rest) = rendered.split_once("─\n\n").unwrap();
+    let (contents, _) = rest.split_once("\n\nBefore.").unwrap();
+    assert_eq!(
+        contents,
+        "Table of Contents\nOne more\n  A heading that is much too\n    long for its line\nAppendix A: Extra"
+    );
+    // a footnote in a heading isn't counted twice
+    assert!(!rendered.contains("[2]"), "{rendered}");
+}
+
+#[test]
+fn test_contents_can_be_left_out() {
+    let hidden = |adoc: &str| {
+        render(adoc, |options| {
+            options.color = false;
+            options.toc = false;
+        })
+    };
+    assert_eq!(hidden(CONTENTS), plain(&CONTENTS.replace(":toc:\n", "")));
+    let with_macro = "= T\n:toc: macro\n\ntoc::[]\n\n== One\n";
+    assert!(!hidden(with_macro).contains("Contents"));
+}
+
+#[test]
+fn test_contents_macro() {
+    let rendered = plain("= T\n:toc: macro\n\n== One\n\n.Here\ntoc::[levels=1]\n\n=== Two\n");
+    assert!(
+        rendered.contains("== One\n\nHere\nOne\n\n=== Two"),
+        "{rendered}"
+    );
+}
+
+#[test]
+fn test_contents_after_the_preamble() {
+    let rendered = plain("= T\n:toc: preamble\n\nBefore.\n\n== One\n");
+    assert!(
+        rendered.contains("Before.\n\nTable of Contents\nOne\n\n== One"),
+        "{rendered}"
+    );
+}

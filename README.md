@@ -74,6 +74,7 @@ styled text, wrapped to 80 columns or to a narrower terminal, in your pager:
   text, which is what `auto` does unless it knows the terminal makes links
 * `--with-line-numbers` shows the source line each line starts on
 * `--no-code-numbers` leaves the line numbers off source blocks
+* `--no-toc` leaves out the table of contents that `:toc:` asks for
 * `--warnings=off` hides the document's warnings, which are otherwise shown
   above it in the pager, or on standard error
 
@@ -131,7 +132,7 @@ Some things `asciidocr` does _not_ do (yet):
 * Table column widths, spans and cell alignment
 * The `subs` attribute on blocks
 * `+++inline passthroughs+++` (use `pass:[]`)
-* Conditionals (`ifdef::[]`, etc.), which aren't currently planned
+* Conditionals (`ifdef::[]`, etc.)
 
 `docx` files leave out inline images, and have only been checked in LibreOffice:
 if one looks wrong in Word, please open an issue.

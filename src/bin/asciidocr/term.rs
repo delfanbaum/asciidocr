@@ -84,6 +84,7 @@ impl Destination {
         };
         options.line_numbers = args.with_line_numbers;
         options.code_numbers = !args.no_code_numbers;
+        options.toc = !args.no_toc;
         options
     }
 

@@ -1,7 +1,6 @@
 //! Blocks: the header, sections, paragraphs and the blocks that hold other blocks
 
 use anstyle::Style;
-use log::warn;
 
 use crate::graph::asg::Asg;
 use crate::graph::blocks::{
@@ -10,6 +9,7 @@ use crate::graph::blocks::{
 };
 use crate::graph::header::Header;
 use crate::graph::inlines::Inline;
+use crate::graph::toc::Toc;
 
 use super::TermOptions;
 use super::inline::{Context, decode};
@@ -27,6 +27,8 @@ pub(super) struct Renderer<'a> {
     pub(super) bullet_depth: usize,
     examples: usize,
     figures: usize,
+    /// the table of contents, if the document has one and it's to be shown
+    pub(super) contents: Option<Toc>,
 }
 
 /// A block's attribute, as text
@@ -69,6 +71,7 @@ impl<'a> Renderer<'a> {
             bullet_depth: 0,
             examples: 0,
             figures: 0,
+            contents: None,
         }
     }
 
@@ -77,8 +80,19 @@ impl<'a> Renderer<'a> {
         if let Some(header) = &graph.header {
             lines = self.header(header, width);
         }
-        let body = self.blocks(&graph.blocks, width, style::PLAIN);
-        append(&mut lines, body);
+        self.contents = Toc::of(graph).filter(|_| self.options.toc);
+        let contents_at = self
+            .contents
+            .as_ref()
+            .and_then(|contents| contents.goes_before(&graph.blocks));
+        for (i, block) in graph.blocks.iter().enumerate() {
+            if contents_at == Some(i) {
+                let contents = self.contents(width);
+                append(&mut lines, contents);
+            }
+            let rendered = self.block(block, width, style::PLAIN);
+            append(&mut lines, rendered);
+        }
         let footnotes = self.footnote_lines(width);
         append(&mut lines, footnotes);
         lines
@@ -156,11 +170,7 @@ impl<'a> Renderer<'a> {
             }
             Block::Break(breaking) => vec![self.break_line(breaking, width)],
             Block::BlockMacro(toc) if toc.name == BlockMacroName::Toc => {
-                let line = block.locations().first().map_or(0, |start| start.line);
-                warn!(
-                    "Line {line}: Tables of contents aren't shown in the terminal; leaving it out"
-                );
-                vec![]
+                self.contents_macro(toc, block, width)
             }
             Block::BlockMacro(image) => self.image(image, block, width),
             Block::LeafBlock(leaf) => self.leaf(leaf, block, width, base),
