@@ -27,7 +27,7 @@ mod list_context;
 mod lists;
 mod quotes;
 
-use header::HeaderLine;
+use header::{HeaderLine, PresetAttribute};
 use includes::IncludedText;
 use list_context::ListContext;
 use quotes::{take_quoted_paragraph_attribution, undelimited_quote};
@@ -66,6 +66,8 @@ pub struct Parser {
     header_line_text: String,
     /// document-level attributes, used for replacements, etc.
     document_attributes: HashMap<String, String>,
+    /// The attributes every document starts with (see [`set_attribute`](Self::set_attribute))
+    preset_attributes: Vec<PresetAttribute>,
     /// How many conditionals the current text is in
     conditional_depth: usize,
     /// holding ground for graph blocks until it's time to push to the main graph
@@ -164,6 +166,7 @@ impl Parser {
             header_line: HeaderLine::Title,
             header_line_text: String::new(),
             document_attributes: HashMap::new(),
+            preset_attributes: vec![],
             conditional_depth: 0,
             block_stack: vec![],
             lists: ListContext::default(),
@@ -225,6 +228,7 @@ impl Parser {
         self.reset();
         let mut asg = Asg::new();
         asg.base_directory = self.origin_directory.clone();
+        self.apply_preset_attributes(&mut asg);
         for result in tokens {
             match result {
                 Ok(token) => {
@@ -287,6 +291,7 @@ impl Parser {
         fresh.resolve_targets = self.resolve_targets;
         fresh.skip_unresolved_includes = self.skip_unresolved_includes;
         fresh.read_includes = self.read_includes;
+        fresh.preset_attributes = std::mem::take(&mut self.preset_attributes);
         *self = fresh;
     }
 

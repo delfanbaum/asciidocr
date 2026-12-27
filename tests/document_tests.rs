@@ -466,3 +466,18 @@ fn many_appendixes() {
     assert!(outline.contains("_a25 \"Appendix Z: \""), "{outline}");
     assert!(outline.ends_with("_a27 \"Appendix AB: \""), "{outline}");
 }
+
+/// A parser's own attributes are for every document it parses, and the document's are not
+#[test]
+fn test_set_attributes_are_kept_between_documents() {
+    let mut parser = asciidocr::parser::Parser::default();
+    parser.set_attribute("x", Some("1"), true);
+    let mut text = |adoc| {
+        let graph = parser
+            .parse(asciidocr::scanner::Scanner::new(adoc))
+            .expect("Failed to parse document");
+        graph.blocks[0].block_text().trim().to_string()
+    };
+    assert_eq!(text(":x: 2\n:y: 3\n\n{x} {y}\n"), "2 3");
+    assert_eq!(text("{x} {y}\n"), "1 {y}");
+}

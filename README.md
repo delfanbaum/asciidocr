@@ -56,7 +56,11 @@ $ asciidocr book.adoc -o out.html      # names the output file
 $ asciidocr -e -b asciidoctor a.adoc -o -  # only the <body> contents, to stdout
 $ cat a.adoc | asciidocr - -o -        # reads from stdin
 $ asciidocr -c story.adoc              # counts the words instead
+$ asciidocr -a draft book.adoc         # sets an attribute, as for ifdef::draft[]
 ```
+
+`-a name=value` takes the place of a `:name:` in the document. `-a name!` unsets
+it, and `-a name=value@` is only for documents that don't set it themselves.
 
 A missing include stops the conversion, unless you pass `-x`. `asciidocr --help`
 lists all of the options.

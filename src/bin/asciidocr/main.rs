@@ -103,6 +103,14 @@ fn run(args: Cli) -> Result<()> {
         parser.skip_unresolved_includes = true;
     }
 
+    for attribute in &args.attributes {
+        parser.set_attribute(
+            &attribute.name,
+            attribute.value.as_deref(),
+            attribute.is_default,
+        );
+    }
+
     let input = read_input(&args);
     #[cfg(feature = "term")]
     let destination = (matches!(args.backend, Backends::Term) && !args.count)

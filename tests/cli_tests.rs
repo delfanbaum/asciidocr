@@ -499,3 +499,51 @@ mod term {
         assert!(output.status.success(), "{output:?}");
     }
 }
+
+/// `-a` sets attributes as Asciidoctor's does: they take the place of the document's own, unless
+/// they end in `@`
+#[rstest]
+#[case::set(&["-a", "x"], "", "[] set")]
+#[case::with_value(&["-a", "x=1 y=2"], "", "[1 y=2] set")]
+#[case::over_document(&["-a", "x=1"], ":x: 2\n\n", "[1] set")]
+#[case::over_document_unset(&["-a", "x=1"], ":x!:\n\n", "[1] set")]
+#[case::default(&["-a", "x=1@"], "", "[1] set")]
+#[case::default_over_document(&["-a", "x=1@"], ":x: 2\n\n", "[2] set")]
+#[case::default_by_name(&["-a", "x@"], ":x: 2\n\n", "[2] set")]
+#[case::unset(&["-a", "x!"], ":x: 2\n\n", "[{x}]")]
+#[case::unset_default(&["-a", "x!@"], ":x: 2\n\n", "[2] set")]
+#[case::last_one_wins(&["-a", "x=1", "--attribute", "x=2"], "", "[2] set")]
+#[case::any_case(&["-a", "X=1"], ":x: 2\n\n", "[1] set")]
+fn attributes_from_the_command_line(
+    #[case] options: &[&str],
+    #[case] header: &str,
+    #[case] expected: &str,
+) {
+    let args = [options, &["-e", "-"]].concat();
+    let output = run_asciidocr(&args, &format!("{header}x is [{{x}}]\nifdef::x[set]\n"));
+    let html = String::from_utf8_lossy(&output.stdout).replace('\n', " ");
+    assert!(html.contains(&format!("<p>x is {expected}")), "{html}");
+}
+
+/// Attributes that only count in the header count on the command line, too
+#[test]
+fn header_attributes_from_the_command_line() {
+    let adoc = "= T\nJo Doe\n:toc!:\n:doctype: article\n\n== One\n\ntext\n";
+    let args = ["-b", "asciidoctor", "-a", "toc", "-a", "doctype=book"];
+    let output = run_asciidocr(&[&args[..], &["-a", "author=Sam", "-"]].concat(), adoc);
+    let html = String::from_utf8_lossy(&output.stdout);
+    assert!(html.contains(r#"<div id="toc""#), "{html}");
+    assert!(html.contains(r#"<body class="book">"#), "{html}");
+    assert!(html.contains("Sam") && !html.contains("Jo Doe"), "{html}");
+}
+
+#[rstest]
+#[case::empty("")]
+#[case::no_name("=1")]
+#[case::space("a b=1")]
+fn attributes_need_a_name(#[case] attribute: &str) {
+    let output = run_asciidocr(&["-a", attribute, "-"], "text\n");
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("an attribute's name is letters"), "{error}");
+}

@@ -22,7 +22,63 @@ pub(super) enum HeaderLine {
     Rest,
 }
 
+/// The attribute that a `name!` or `!name` key unsets
+fn unset_name(key: &str) -> Option<&str> {
+    key.strip_suffix('!').or_else(|| key.strip_prefix('!'))
+}
+
+/// An attribute set (or unset) before the document is read
+#[derive(Debug, Clone)]
+pub(super) struct PresetAttribute {
+    name: String,
+    /// `None` if it's unset
+    value: Option<String>,
+    /// Whether the document can change it
+    is_default: bool,
+}
+
 impl Parser {
+    /// Sets a document attribute for the documents parsed from here on, or unsets it if `value`
+    /// is `None`. It takes the place of any `:name:` entries in the document, unless `is_default`,
+    /// in which case the document can change it. As in Asciidoctor, the name's case doesn't
+    /// matter.
+    ///
+    /// ```
+    /// use asciidocr::{parser::Parser, scanner::Scanner};
+    ///
+    /// let mut parser = Parser::default();
+    /// parser.set_attribute("draft", Some(""), false);
+    /// let graph = parser.parse(Scanner::new("ifdef::draft[Not finished yet.]\n"))?;
+    /// assert_eq!(graph.blocks[0].block_text().trim(), "Not finished yet.");
+    /// # Ok::<(), asciidocr::errors::ParserError>(())
+    /// ```
+    pub fn set_attribute(&mut self, name: &str, value: Option<&str>, is_default: bool) {
+        let name = name.to_lowercase();
+        self.preset_attributes.retain(|preset| preset.name != name);
+        self.preset_attributes.push(PresetAttribute {
+            name,
+            value: value.map(str::to_string),
+            is_default,
+        });
+    }
+
+    /// Starts a document with the attributes from [`set_attribute`](Self::set_attribute)
+    pub(super) fn apply_preset_attributes(&mut self, asg: &mut Asg) {
+        for preset in self.preset_attributes.clone() {
+            match &preset.value {
+                Some(value) => self.enter_attribute(&preset.name, value, asg),
+                None => self.enter_attribute(&format!("{}!", preset.name), "", asg),
+            }
+        }
+    }
+
+    /// Whether the document can't change this attribute
+    fn is_locked(&self, name: &str) -> bool {
+        self.preset_attributes
+            .iter()
+            .any(|preset| !preset.is_default && preset.name.eq_ignore_ascii_case(name))
+    }
+
     pub(super) fn parse_attribute(
         &mut self,
         token: Token,
@@ -36,7 +92,14 @@ impl Parser {
             warn!("Empty attributes list at line: {}", token.line);
             return Ok(());
         }
-        let value = value.trim();
+        if !self.is_locked(unset_name(key).unwrap_or(key)) {
+            self.enter_attribute(key, value.trim(), asg);
+        }
+        Ok(())
+    }
+
+    /// Sets an attribute, or unsets it (a key that starts or ends with `!`)
+    fn enter_attribute(&mut self, key: &str, value: &str, asg: &mut Asg) {
         // as in Asciidoctor, only the header can say what kind of document this is
         if matches!(key, "doctype" | "doctype!" | "!doctype") && self.in_header(asg) {
             asg.doctype = self.parse_doctype(if key == "doctype" { value } else { "" });
@@ -55,14 +118,13 @@ impl Parser {
             "leveloffset!" | "!leveloffset" => self.level_offset = 0,
             _ => {
                 // `:name!:` (or `:!name:`) unsets it
-                if let Some(name) = key.strip_suffix('!').or_else(|| key.strip_prefix('!')) {
+                if let Some(name) = unset_name(key) {
                     self.document_attributes.remove(name);
                 }
                 self.document_attributes
                     .insert(key.to_string(), value.to_string());
             }
         }
-        Ok(())
     }
 
     /// Whether the document header is still being read: nothing but attribute entries and
@@ -117,11 +179,13 @@ impl Parser {
         self.end_header_line()?;
         self.add_inlines_to_block_stack()?;
         let mut implied_attributes = vec![];
+        let author_is_locked = self.is_locked("author");
         if let Some(header) = &mut self.document_header
             && !header.is_empty()
         {
-            // without an author line, `:author:` (and `:email:`) entries name the author
-            if header.authors.is_none()
+            // without an author line, `:author:` (and `:email:`) entries name the author (one set
+            // before the document was read does even if there is one)
+            if (header.authors.is_none() || author_is_locked)
                 && let Some(author) = self.document_attributes.get("author")
             {
                 let line = match self.document_attributes.get("email") {
@@ -137,6 +201,7 @@ impl Parser {
         // the attributes the author and revision lines imply (`author`, `revnumber`, ...) work in
         // references, but they aren't the document's own, so the graph doesn't list them (as the
         // AsciiDoc TCK expects)
+        implied_attributes.retain(|(name, _)| !self.is_locked(name));
         self.document_attributes.extend(implied_attributes);
 
         self.document_header = None;

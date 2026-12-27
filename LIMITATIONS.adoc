@@ -101,7 +101,7 @@ stylesheet. Known gaps:
   document (with a warning), even inside another delimited block
 * Text between single plus signs is set as code, and marks inside it still format
   it; use `pass:[]`
-* `ifdef::` and `ifndef::` only know the attributes that the document sets, and not
+* `ifdef::` and `ifndef::` only know the attributes that the document (or `-a`) sets, and not
   the ones Asciidoctor defines itself (`backend-html5`, `doctype-book`, ...)
 * Table cell specifiers (`2+|`, `^|`, `h|`) are ignored
 * Formatting can't run from one paragraph of a table cell to the next: its marks

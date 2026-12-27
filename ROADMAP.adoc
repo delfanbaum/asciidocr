@@ -897,6 +897,9 @@ conformance becomes a number we track.
 * [x] `ifdef::`, `ifndef::` and `endif::` (*decided* 2026-12-27). Without them, text
   meant only for drafts was in the finished document. `ifeval::` can wait: its
   text is kept, with a warning
+* [x] `-a name=value` on the command line (and `Parser::set_attribute`), as in
+  Asciidoctor
+* [ ] `:lang:` in the Asciidoctor-style output, which always says `lang="en"`
 * [ ] `:sectnums:`, in headings and tables of contents
 * [ ] Ordered lists: `[start=4]`, `[%reversed]` and the numbering styles
   (`[loweralpha]`)
