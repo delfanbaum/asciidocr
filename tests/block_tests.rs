@@ -1500,3 +1500,87 @@ fn test_one_line_blocks_stay_in_delimited_blocks(#[case] adoc: &str, #[case] ins
 fn test_unclosed_blocks_end_with_their_parent(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_tree(adoc), expected);
 }
+
+/// Conditionals in included files, and around includes
+#[rstest]
+#[case::attribute_from_include(
+    &[("main.adoc", "include::a.adoc[]\n\nifdef::x[]\nb\nendif::[]\n"), ("a.adoc", ":x:\n")],
+    "b"
+)]
+#[case::hidden_include(
+    &[("main.adoc", "a\n\nifdef::x[]\ninclude::missing.adoc[]\nendif::[]\n")],
+    "a"
+)]
+#[case::shown_include(
+    &[("main.adoc", "ifndef::x[]\ninclude::a.adoc[]\nendif::[]\n\nb\n"), ("a.adoc", "a\n")],
+    "a|b"
+)]
+#[case::in_include(
+    &[
+        ("main.adoc", ":x:\n\ninclude::a.adoc[]\n"),
+        ("a.adoc", "a\n\nifdef::x[]\nb\nendif::[]\nifndef::x[]\nc\nendif::[]\n"),
+    ],
+    "a|b"
+)]
+// (choosing the lines comes first, as in Asciidoctor)
+#[case::directive_not_in_lines(
+    &[
+        ("main.adoc", "include::a.adoc[lines=2..2]\n"),
+        ("a.adoc", "ifdef::x[]\nb\nendif::[]\nc\n"),
+    ],
+    "b"
+)]
+#[case::directive_in_lines(
+    &[
+        ("main.adoc", "include::a.adoc[lines=1..4]\n"),
+        ("a.adoc", "ifdef::x[]\nb\nendif::[]\nc\nd\n"),
+    ],
+    "c"
+)]
+#[case::tag_in_conditional(
+    &[
+        ("main.adoc", "include::a.adoc[tag=t]\n"),
+        ("a.adoc", "ifdef::x[]\na\n\n// tag::t[]\nb\n// end::t[]\nendif::[]\nc\n"),
+    ],
+    "b"
+)]
+fn test_conditionals_and_includes(#[case] files: &[(&str, &str)], #[case] expected: &str) {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    for (name, contents) in files {
+        fs::write(dir.path().join(name), contents).expect("Unable to write a file");
+    }
+    let graph = asciidocr::parser::Parser::new(dir.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new(files[0].1))
+        .expect("Failed to parse document");
+    let texts: Vec<String> = graph
+        .blocks
+        .iter()
+        .map(|block| block.block_text())
+        .collect();
+    assert_eq!(
+        texts
+            .iter()
+            .map(|text| text.trim())
+            .collect::<Vec<_>>()
+            .join("|"),
+        expected
+    );
+}
+
+/// Text after a conditional, and in it, is where it is in the document
+#[test]
+fn test_conditionals_keep_line_numbers() {
+    let asg = common::parsed_asg("ifdef::x[]\na\nendif::[]\nifndef::x[]\n\nb\n\nendif::[]\nc\n");
+    assert_eq!(asg["blocks"][0]["location"][0]["line"], 6, "{asg}");
+    assert_eq!(asg["blocks"][1]["location"][0]["line"], 9, "{asg}");
+}
+
+/// However many conditionals are open, the document parses
+#[test]
+fn test_deeply_nested_conditionals_stop() {
+    let nested = format!("a\n\n{}b\n", "ifndef::x[]\n".repeat(2000));
+    assert_eq!(
+        common::block_outline_with_timeout(&nested),
+        "paragraph \"a\""
+    );
+}

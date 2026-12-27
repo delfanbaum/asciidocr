@@ -239,7 +239,7 @@ impl Parser {
         )));
         // (the text's tokens start at column 1, so this is one less than the text's column)
         let offset = col + token.lexeme.len() - text.len() - 3;
-        for result in Scanner::new(&text) {
+        for result in Scanner::new_fragment(&text) {
             match result {
                 Ok(mut text_token) => {
                     if text_token.token_type() == TokenType::Eof {
@@ -268,7 +268,7 @@ impl Parser {
             parser.document_attributes = self.document_attributes.clone();
             // (the parser adds blocks to a graph, but this text is only inlines)
             let mut unused = Asg::new();
-            for result in Scanner::new(&text) {
+            for result in Scanner::new_fragment(&text) {
                 let mut token = result.map_err(ParserError::Scanner)?;
                 if token.token_type() == TokenType::Eof {
                     continue;

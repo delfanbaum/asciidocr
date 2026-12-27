@@ -63,6 +63,7 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::toc("asciidoctor-html/embedded/toc")]
 #[case::toc_preamble("asciidoctor-html/embedded/toc-preamble")]
 #[case::toc_macro("asciidoctor-html/embedded/toc-macro")]
+#[case::conditionals("asciidoctor-html/embedded/conditionals")]
 #[case::unset_attributes("asciidoctor-html/embedded/unset-attributes")]
 #[case::curly_quotes("asciidoctor-html/embedded/curly-quotes")]
 #[case::escaped_bracket("asciidoctor-html/embedded/escaped-bracket")]

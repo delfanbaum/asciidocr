@@ -1,5 +1,6 @@
 //! The Scanner scans the asciidoc string into Tokens, which is then consumed by the Parser.
 
+pub(crate) mod conditionals;
 mod tokens;
 
 use core::str;
@@ -9,6 +10,8 @@ use regex::Regex;
 use std::borrow::Cow;
 pub use tokens::Token;
 pub(crate) use tokens::TokenType;
+
+use conditionals::{Conditional, is_escaped_directive};
 
 use crate::errors::ScannerError;
 
@@ -43,6 +46,8 @@ pub struct Scanner<'a> {
     /// where the closing marks are of the curly quotes (``"`text`"`` and ``'`text`'``) that are open
     double_quote_end: Option<usize>,
     single_quote_end: Option<usize>,
+    /// whether conditional directives are only text
+    ignores_conditionals: bool,
 }
 
 impl Iterator for Scanner<'_> {
@@ -93,6 +98,7 @@ impl<'a> Scanner<'a> {
             verbatim: None,
             double_quote_end: None,
             single_quote_end: None,
+            ignores_conditionals: false,
             file_stack: vec![],
         }
     }
@@ -110,8 +116,31 @@ impl<'a> Scanner<'a> {
             verbatim: None,
             double_quote_end: None,
             single_quote_end: None,
+            ignores_conditionals: false,
             file_stack,
         }
+    }
+
+    /// A scanner over text from inside a line (a table cell's, say)
+    pub(crate) fn new_fragment(source: &'a str) -> Self {
+        let mut scanner = Self::new(source);
+        scanner.ignore_conditionals();
+        scanner
+    }
+
+    /// Takes conditional directives for text
+    pub(crate) fn ignore_conditionals(&mut self) {
+        self.ignores_conditionals = true;
+    }
+
+    /// Numbers the lines from this one, for text from further down a file
+    pub(crate) fn start_at_line(&mut self, line: usize) {
+        self.line = line;
+    }
+
+    /// Starts scanning as inside a verbatim block with this kind of delimiter, of this length
+    pub(crate) fn set_verbatim(&mut self, delimiter: Option<(TokenType, usize)>) {
+        self.verbatim = delimiter;
     }
 
     /// Starts scanning as inside a table with a delimiter of this length, or outside one (an
@@ -161,7 +190,39 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    /// A conditional directive, with the lines it holds, or an escaped one, which is text. (In a
+    /// comment block, neither is anything.)
+    fn conditional(&mut self) -> Option<Result<Token, ScannerError>> {
+        if self.ignores_conditionals
+            || !self.starts_new_line()
+            || !matches!(self.source.as_bytes()[self.start], b'i' | b'e' | b'\\')
+            || matches!(self.verbatim, Some((TokenType::CommentBlock, _)))
+        {
+            return None;
+        }
+        let rest = &self.source[self.start..];
+        if let Some(conditional) = Conditional::at_start(rest) {
+            let length = conditional.length;
+            let newlines = rest[..length].matches('\n').count();
+            self.current += length;
+            return Some(self.add_token(TokenType::Conditional, false, newlines));
+        }
+        let line = rest.split('\n').next()?;
+        if !is_escaped_directive(line) {
+            return None;
+        }
+        let length = line.len();
+        // without the backslash
+        self.start += 1;
+        self.startcol += 1;
+        self.current += length;
+        Some(self.add_token(TokenType::Text, true, 0))
+    }
+
     fn scan_token(&mut self) -> Result<Token, ScannerError> {
+        if let Some(conditional) = self.conditional() {
+            return conditional;
+        }
         self.skip_cell_specifier();
         let c = self.source.as_bytes()[self.current] as char;
         self.current += 1; // this instead of the "advance" function in "Crafting Interpreters"

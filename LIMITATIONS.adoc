@@ -101,6 +101,8 @@ stylesheet. Known gaps:
   document (with a warning), even inside another delimited block
 * Text between single plus signs is set as code, and marks inside it still format
   it; use `pass:[]`
+* `ifdef::` and `ifndef::` only know the attributes that the document sets, and not
+  the ones Asciidoctor defines itself (`backend-html5`, `doctype-book`, ...)
 * Table cell specifiers (`2+|`, `^|`, `h|`) are ignored
 * Formatting can't run from one paragraph of a table cell to the next: its marks
   are text
@@ -141,8 +143,8 @@ stylesheet. Known gaps:
 * `mailto:`
 * `Footnote:id` syntax (this may not happen)
 * Icons
-* https://docs.asciidoctor.org/asciidoc/latest/directives/conditionals/[Conditionals]
-  (`ifdef::` and `ifndef::`): the directives and the text between them are output
+* https://docs.asciidoctor.org/asciidoc/latest/directives/ifeval/[`ifeval::`]: the
+  text it holds is always kept, with a warning (`ifdef::` and `ifndef::` work)
 * Syntax highlighting for source blocks
 
 == Language Features Not Currently Planned for Inclusion

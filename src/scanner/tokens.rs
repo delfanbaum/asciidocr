@@ -354,6 +354,9 @@ pub enum TokenType {
 
     Comment,
 
+    /// `ifdef::name[]` or another conditional directive, and all the lines it holds
+    Conditional,
+
     // four char delimiters at new block
     PassthroughBlock, // i.e., "++++"
     SidebarBlock,     // i.e., "****"

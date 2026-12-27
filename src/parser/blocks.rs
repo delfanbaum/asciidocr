@@ -620,7 +620,7 @@ impl Parser {
 
         // create new inlines from the stack, clearing any dangling newlines
         self.dangling_newline = None;
-        for result in Scanner::new(&cell_contents) {
+        for result in Scanner::new_fragment(&cell_contents) {
             match result {
                 Ok(mut inline_token) => {
                     // update the line numbering for the token to match the table cell mathematically, in

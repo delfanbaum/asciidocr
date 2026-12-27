@@ -19,6 +19,7 @@ use crate::graph::{
 use crate::scanner::{Token, TokenType};
 
 mod blocks;
+mod conditionals;
 mod header;
 mod includes;
 mod inlines;
@@ -27,6 +28,7 @@ mod lists;
 mod quotes;
 
 use header::HeaderLine;
+use includes::IncludedText;
 use list_context::ListContext;
 use quotes::{take_quoted_paragraph_attribution, undelimited_quote};
 
@@ -64,6 +66,8 @@ pub struct Parser {
     header_line_text: String,
     /// document-level attributes, used for replacements, etc.
     document_attributes: HashMap<String, String>,
+    /// How many conditionals the current text is in
+    conditional_depth: usize,
     /// holding ground for graph blocks until it's time to push to the main graph
     block_stack: Vec<Block>,
     /// the open lists, kept off the block stack until they are complete
@@ -160,6 +164,7 @@ impl Parser {
             header_line: HeaderLine::Title,
             header_line_text: String::new(),
             document_attributes: HashMap::new(),
+            conditional_depth: 0,
             block_stack: vec![],
             lists: ListContext::default(),
             inline_stack: VecDeque::new(),
@@ -288,6 +293,9 @@ impl Parser {
     /// Parses one token, from the document itself or from an included file, and remembers its
     /// type for the next one
     fn token_into(&mut self, mut token: Token, asg: &mut Asg) -> Result<(), ParserError> {
+        if token.token_type() == TokenType::Conditional {
+            return self.parse_conditional(&token, true, &mut IncludedText::everything(), asg);
+        }
         if self.document_header.is_some() && self.read_header_line(&token) {
             self.last_token_type = token.token_type();
             return Ok(());
@@ -473,6 +481,8 @@ impl Parser {
             TokenType::AttributeReference => self.parse_attribute_reference(token),
             TokenType::CrossReference => self.parse_cross_reference(token, asg),
             TokenType::Include => self.parse_include(token, asg),
+            // (`token_into` has parsed what it holds)
+            TokenType::Conditional => Ok(()),
             // we just check for the existence of these; we don't actually process them
             TokenType::StartTag | TokenType::EndTag => Ok(()),
 

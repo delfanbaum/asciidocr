@@ -894,9 +894,9 @@ conformance becomes a number we track.
   they are ignored, as in Asciidoctor
 * [x] Delimiters longer than four characters (`=====`, `*****`, `-----`), which close
   only with a line of the same length, so that blocks of a kind can nest
-* [ ] `ifdef::`, `ifndef::` and `endif::` (*decided* 2026-12-27). Without them, text
-  meant only for drafts is in the finished document. `ifeval::` can wait, with a
-  warning
+* [x] `ifdef::`, `ifndef::` and `endif::` (*decided* 2026-12-27). Without them, text
+  meant only for drafts was in the finished document. `ifeval::` can wait: its
+  text is kept, with a warning
 * [ ] `:sectnums:`, in headings and tables of contents
 * [ ] Ordered lists: `[start=4]`, `[%reversed]` and the numbering styles
   (`[loweralpha]`)

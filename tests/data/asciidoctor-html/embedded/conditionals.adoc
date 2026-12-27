@@ -1,0 +1,93 @@
+= Title
+:set:
+ifdef::set[]
+:from-header: yes
+endif::[]
+ifndef::set[:from-header: no]
+
+Header: {from-header}.
+
+ifdef::set[]
+Shown.
+endif::[]
+
+ifdef::unset[]
+Hidden, with a stray delimiter.
+
+----
+|===
+endif::unset[]
+
+One paragraph
+ifdef::unset[]
+without this
+endif::[]
+ifdef::set[with *this*]
+ifndef::set[and not this]
+in it.
+
+ifdef::set,unset[Either.]
+
+ifdef::set+unset[Not both.]
+
+ifndef::set,unset[Neither is set.]
+
+ifndef::set+unset[Not both are set.]
+
+ifdef::SET[]
+ifdef::unset[]
+Hidden.
+ifdef::set[]
+Hidden too.
+endif::[]
+endif::[]
+ifndef::unset[]
+Nested.
+endif::unset[]
+endif::[]
+
+* One
+ifdef::unset[]
+* Hidden
+endif::[]
+ifdef::set[]
+* Two
+endif::[]
+* Three
+
+|===
+|a
+ifdef::set[]
+|b
+endif::[]
+ifdef::unset[]
+|===
+endif::[]
+|c
+|===
+
+[source,ruby]
+----
+one
+ifdef::set[]
+two
+endif::[]
+ifdef::unset[]
+----
+endif::[]
+three
+----
+
+////
+ifdef::set[]
+////
+
+\ifdef::set[]
+
+Not at the start: ifdef::set[]
+
+:set!:
+
+ifdef::set[Unset now.]
+
+Done.

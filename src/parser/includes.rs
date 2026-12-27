@@ -13,7 +13,10 @@ use regex::Regex;
 
 use crate::paths;
 use crate::scanner::{Token, TokenType};
-use crate::{errors::ParserError, scanner::Scanner};
+use crate::{
+    errors::{ParserError, ScannerError},
+    scanner::Scanner,
+};
 use crate::{graph::asg::Asg, graph::metadata::target_and_attrs_from_token};
 
 use super::{Parser, UnresolvedInclude};
@@ -23,14 +26,115 @@ const MAX_INCLUDE_DEPTH: usize = 64;
 
 static RE_LINE_RANGES: Lazy<Regex> = Lazy::new(|| Regex::new(r#"([^,;]*)"#).unwrap());
 
+/// Which part of a file an include asks for, and how it is parsed
+pub(super) struct IncludedText {
+    /// The lines asked for, if some were
+    lines: Vec<i32>,
+    /// Whether everything after the last of them is, too
+    to_end: bool,
+    /// The tags asked for, if some were
+    tags: Vec<String>,
+    /// The tag that the current line is in, of those asked for
+    current_tag: Option<String>,
+    /// Whether it's parsed as Asciidoc, rather than being text
+    is_asciidoc: bool,
+}
+
+impl IncludedText {
+    /// A whole Asciidoc file
+    pub(super) fn everything() -> Self {
+        IncludedText {
+            lines: vec![],
+            to_end: false,
+            tags: vec![],
+            current_tag: None,
+            is_asciidoc: true,
+        }
+    }
+
+    /// Whether only some of the lines are included
+    pub(super) fn is_selective(&self) -> bool {
+        !self.lines.is_empty() || !self.tags.is_empty()
+    }
+
+    /// Whether this token, the file's next one, is included
+    fn includes(&mut self, token: &Token) -> bool {
+        if !self.lines.is_empty() {
+            if !self.lines.contains(&(token.line as i32)) {
+                return false;
+            } else if self.to_end && &(token.line as i32) >= self.lines.last().unwrap() {
+                self.lines.clear()
+            }
+        }
+        if !self.tags.is_empty() {
+            if token.token_type() == TokenType::StartTag
+                && let Some(tag) = token.tag()
+                && self.tags.contains(&tag)
+            {
+                self.current_tag = Some(tag);
+                return false;
+            }
+            if token.token_type() == TokenType::EndTag
+                && let Some(tag) = token.tag()
+                && self.current_tag == Some(tag)
+            {
+                self.current_tag = None;
+                return false;
+            }
+            return self.current_tag.is_some();
+        }
+        true
+    }
+
+    /// Goes past text that a conditional hides
+    pub(super) fn pass_over(&mut self, mut scanner: Scanner) -> Result<(), ParserError> {
+        // (the conditionals inside it are hidden too, but not the tags in them)
+        scanner.ignore_conditionals();
+        for result in scanner {
+            self.includes(&result.map_err(ParserError::Scanner)?);
+        }
+        Ok(())
+    }
+}
+
 impl Parser {
+    /// Parses the tokens of an included file that the include asks for, or of what a conditional
+    /// holds
+    pub(super) fn parse_included_text(
+        &mut self,
+        tokens: impl Iterator<Item = Result<Token, ScannerError>>,
+        included: &mut IncludedText,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
+        for result in tokens {
+            let token = result.map_err(ParserError::Scanner)?;
+            if self.active_includes.is_empty() {
+                self.line = token.line;
+            }
+            let is_included = included.includes(&token);
+            if token.token_type() == TokenType::Conditional {
+                self.parse_conditional(&token, is_included, included, asg)?;
+            } else if !is_included {
+                continue;
+            } else if included.is_asciidoc {
+                self.token_into(token, asg)?;
+            } else {
+                // allow EOFs to pass through; otherwise just parse as text
+                if matches!(token.token_type(), TokenType::Eof) {
+                    self.last_token_type = TokenType::Eof;
+                } else {
+                    self.last_token_type = TokenType::Text;
+                }
+                self.parse_text(token)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn parse_include(&mut self, token: Token, asg: &mut Asg) -> Result<(), ParserError> {
         // placeholders
-        let mut included_lines: Vec<i32> = vec![];
-        let mut include_to_end: bool = false;
-        let mut included_tags: Vec<String> = vec![];
-        let mut asciidoc_include: bool = false;
-        let mut current_tag: Option<String> = None;
+        let mut included_text = IncludedText::everything();
+        included_text.is_asciidoc = false;
 
         let (target, meta) = target_and_attrs_from_token(&token)?;
         info!("Parsing included file: {}", target);
@@ -44,19 +148,21 @@ impl Parser {
                 offsets_levels = true;
             }
             if let Some(value) = metadata.attributes.get("lines") {
-                included_lines = extract_page_ranges(value);
-                if let Some(line) = included_lines.last()
+                included_text.lines = extract_page_ranges(value);
+                if let Some(line) = included_text.lines.last()
                     && *line == -1
                 {
-                    include_to_end = true;
-                    included_lines.pop();
+                    included_text.to_end = true;
+                    included_text.lines.pop();
                 }
             }
             if let Some(value) = metadata.attributes.get("tag") {
-                included_tags.push(value.clone());
+                included_text.tags.push(value.clone());
             } // it can either be tag or tags, which is annoying!
             if let Some(value) = metadata.attributes.get("tags") {
-                included_tags.extend(value.split(";").map(|tag| tag.to_string()));
+                included_text
+                    .tags
+                    .extend(value.split(";").map(|tag| tag.to_string()));
             }
         }
 
@@ -113,7 +219,7 @@ impl Parser {
             target.split('.').next_back().unwrap_or(""),
             "adoc" | "asciidoc" | "txt" // note that per the spec we parse txt as asciidoc
         ) {
-            asciidoc_include = true;
+            included_text.is_asciidoc = true;
         }
 
         // now parse the file (or skip it, if it can't be read)
@@ -126,54 +232,7 @@ impl Parser {
         self.active_includes.push(include);
         let mut scanner = Scanner::new_with_stack(&included, self.file_stack.clone());
         scanner.set_table_delimiter(self.open_table_delimiter());
-        for result in scanner {
-            match result {
-                Ok(token) => {
-                    // lines
-                    if !included_lines.is_empty() {
-                        if !included_lines.contains(&(token.line as i32)) {
-                            continue;
-                        } else if include_to_end
-                            && &(token.line as i32) >= included_lines.last().unwrap()
-                        {
-                            included_lines.clear()
-                        }
-                    }
-                    // tags
-                    if !included_tags.is_empty() {
-                        if token.token_type() == TokenType::StartTag
-                            && let Some(tag) = token.tag()
-                            && included_tags.contains(&tag)
-                        {
-                            current_tag = Some(tag);
-                            continue;
-                        }
-                        if token.token_type() == TokenType::EndTag
-                            && let Some(tag) = token.tag()
-                            && current_tag == Some(tag)
-                        {
-                            current_tag = None;
-                            continue;
-                        }
-                        if current_tag.is_none() {
-                            continue;
-                        }
-                    }
-                    if asciidoc_include {
-                        self.token_into(token, asg)?;
-                    } else {
-                        // allow EOFs to pass through; otherwise just parse as text
-                        if matches!(token.token_type(), TokenType::Eof) {
-                            self.last_token_type = TokenType::Eof;
-                        } else {
-                            self.last_token_type = TokenType::Text;
-                        }
-                        self.parse_text(token)?;
-                    }
-                }
-                Err(e) => return Err(ParserError::Scanner(e)),
-            }
-        }
+        self.parse_included_text(scanner, &mut included_text, asg)?;
 
         // clean up inlines
         self.add_inlines_to_block_stack()?;

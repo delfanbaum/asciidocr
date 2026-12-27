@@ -11,7 +11,9 @@ code and testing rules, are there for every contributor; this file has what else
 The pipeline is `Scanner` → `Parser` → `Asg` → backend.
 
 - `src/scanner/`: turns source text into `Token`s (`tokens.rs` holds `Token`/`TokenType`).
-  The scanner is an iterator of `Result<Token, ScannerError>`.
+  The scanner is an iterator of `Result<Token, ScannerError>`. A whole conditional (`ifdef::` to
+  its `endif::`) is one token, whose lines the parser scans if they're shown (`conditionals.rs`, in
+  both).
 - `src/parser/`: consumes tokens and builds the `Asg`. It uses stacks for blocks and inlines,
   and it resolves includes, attributes and targets. Lists (description lists too) stay off the
   block stack while they are open, in `src/parser/list_context.rs`; its module docs explain the

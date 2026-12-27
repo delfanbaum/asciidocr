@@ -384,3 +384,37 @@ fn test_empty_part_warns() {
         ]
     );
 }
+
+/// Conditional directives that don't do what they say are reported
+#[rstest]
+#[case::unclosed(
+    "ifdef::a[]\nx\n",
+    "Line 1: ifdef::a[] is never closed; it runs to the end of the file"
+)]
+#[case::stray(
+    "a\n\nendif::[]\n",
+    "Line 3: endif::[] doesn't end a conditional; ignoring it"
+)]
+#[case::mismatched(
+    "ifndef::a[]\nx\nendif::b[]\nendif::a[]\n",
+    "Line 3: endif::b[] doesn't end a conditional; ignoring it"
+)]
+#[case::no_name(
+    "ifdef::[]\nx\n",
+    "Line 1: ifdef::[] isn't a valid directive; ignoring it"
+)]
+#[case::ifeval(
+    "ifeval::[1 == 2]\nx\nendif::[]\n",
+    "Line 1: ifeval isn't supported; keeping the text it holds"
+)]
+fn test_conditionals_warn(#[case] adoc: &str, #[case] expected: &str) {
+    let mut logger = logger();
+    common::parsed_asg(adoc);
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        if record.level() == log::Level::Warn {
+            warnings.push(record.args().to_owned());
+        }
+    }
+    assert_eq!(warnings, [expected]);
+}
