@@ -135,6 +135,7 @@ impl Token {
                 | TokenType::LinkMacro
                 | TokenType::LinkMacroWithAttributes
                 | TokenType::Hyperlink
+                | TokenType::Email
                 | TokenType::FootnoteMacro
                 | TokenType::InlineImageMacro
                 | TokenType::PassthroughInlineMacro
@@ -283,6 +284,7 @@ impl Token {
             | TokenType::UnconstrainedMark
             | TokenType::CharRef
             | TokenType::InlineStyle
+            | TokenType::Email
             | TokenType::InlineMacroClose)
     }
 
@@ -483,9 +485,7 @@ pub enum TokenType {
 
     // garden-variety text
     Hyperlink, // http://whatever.txt
-    // nothing scans an email address yet; the parser reports one until it can use it
-    #[allow(dead_code)]
-    Email, // cats@dogs.foo
+    Email,     // cats@dogs.foo
     Text,
 
     // character reference, such as "&mdash;"

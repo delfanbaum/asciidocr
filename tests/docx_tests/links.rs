@@ -235,3 +235,17 @@ fn link_attributes_are_not_text() {
     let xml = rendered_docx_part(adoc, "word/document.xml");
     assert_eq!(xml.matches("<w:bookmarkStart").count(), 1);
 }
+
+/// An email address is a link to write to it
+#[test]
+fn email_addresses_are_links() {
+    let [document, links] = rendered_docx_parts(
+        "a me@example.com\n",
+        ["word/document.xml", "word/_rels/document.xml.rels"],
+    );
+    assert_eq!(document.matches("<w:hyperlink ").count(), 1);
+    assert!(
+        links.contains(r#"Target="mailto:me@example.com""#),
+        "{links}"
+    );
+}

@@ -911,3 +911,20 @@ fn test_image_links() {
         r#"<p>c <a href="b.html"><img src="a.png" alt="A"/></a> d</p>"#,
     );
 }
+
+/// A `mailto:` macro can have a subject and a message, which are part of its address. (Asciidoctor
+/// writes their spaces as `+`, which mail programs show.) An address in a link's text isn't a
+/// link of its own
+#[test]
+fn test_email() {
+    let html = render_htmlbook_embedded_from_str(
+        "mailto:me@example.com[Me,\"Hi, S&T\",A message] mailto:me@example.com?cc=a@b.co[Me,Hi]\n\
+         https://a.com[write to me@example.com now]\n",
+    );
+    assert_html_eq(
+        &select(&html, "p"),
+        r#"<p><a href="mailto:me@example.com?subject=Hi%2C%20S%26T&amp;body=A%20message">Me</a>
+        <a href="mailto:me@example.com?cc=a@b.co&amp;subject=Hi">Me</a>
+        <a href="https://a.com">write to me@example.com now</a></p>"#,
+    );
+}

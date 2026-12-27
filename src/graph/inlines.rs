@@ -114,6 +114,17 @@ impl Inline {
             )
     }
 
+    /// Whether this is a link still taking its text, or an open span with one inside
+    pub(crate) fn holds_open_link(&self) -> bool {
+        match self {
+            Inline::InlineRef(iref) => iref.open,
+            Inline::InlineSpan(span) => {
+                span.open && span.inlines.iter().any(Inline::holds_open_link)
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         match self {
             Inline::InlineSpan(span) => span.open,
@@ -749,23 +760,39 @@ impl InlineRef {
         }
     }
 
-    /// A link that has attributes, open for the parser to add its text to
+    /// A link to write to an email address, which it shows
+    pub(crate) fn new_link_from_email_token(token: &Token) -> Self {
+        InlineRef {
+            inlines: vec![Inline::InlineLiteral(InlineLiteral::new_text_from_token(
+                token,
+            ))],
+            ..InlineRef::new(
+                InlineRefVariant::Link,
+                format!("mailto:{}", token.lexeme),
+                token.locations(),
+            )
+        }
+    }
+
+    /// A link that has attributes, open for the parser to add its text to. The `query` goes at the
+    /// end of its target
     pub(crate) fn new_link_with_attributes(
         token: &Token,
+        query: Option<String>,
         metadata: Option<ElementMetadata>,
     ) -> Self {
         let markup = token.lexeme.split_inclusive('[').next().unwrap_or_default();
         let target = markup.trim_end_matches('[');
-        let target = target.strip_prefix("link:").unwrap_or(target);
+        let mut target = target.strip_prefix("link:").unwrap_or(target).to_string();
+        if let Some(query) = query {
+            target.push(if target.contains('?') { '&' } else { '?' });
+            target.push_str(&query);
+        }
         InlineRef {
             open: true,
             metadata,
             markup: markup.to_string(),
-            ..InlineRef::new(
-                InlineRefVariant::Link,
-                target.to_string(),
-                token.locations(),
-            )
+            ..InlineRef::new(InlineRefVariant::Link, target, token.locations())
         }
     }
 

@@ -236,6 +236,11 @@ impl<'a> Scanner<'a> {
             return self.add_list_item(token_type, marker_len);
         }
 
+        if let Some(length) = self.email_length(self.start) {
+            self.current = self.start + length;
+            return self.add_token(TokenType::Email, true, 0);
+        }
+
         match c {
             '\n' => self.add_token(TokenType::NewLineChar, false, 1),
             '\'' => {
@@ -482,8 +487,8 @@ impl<'a> Scanner<'a> {
                 let length = self.inline_anchor_length(self.start).unwrap_or_default();
                 self.add_inline_anchor(length)
             }
-            'l' if self.starts_link_macro(self.start) => {
-                // `link:` and the target, through the `[`
+            'l' | 'm' if self.starts_link_macro(self.start) => {
+                // `link:` (or `mailto:`) and the target, through the `[`
                 self.current = self.source[self.current..]
                     .find('[')
                     .map_or(self.source.len(), |idx| self.current + idx + 1);
@@ -1005,7 +1010,12 @@ impl<'a> Scanner<'a> {
         let fits = inside.split('\n').skip(1).all(is_text)
             // (a cell ends at its separator, whatever is around it)
             && (!self.in_table() || !inside.contains('|'));
-        (fits && link_text::has_attributes(inside)).then_some(length)
+        let has_attributes = if self.source[self.start..].starts_with("mailto:") {
+            link_text::has_mail_attributes(inside)
+        } else {
+            link_text::has_attributes(inside)
+        };
+        (fits && has_attributes).then_some(length)
     }
 
     /// Whether an ID on inline text starts at the token's `[` (`[#id]*text*`): what follows the
@@ -1171,6 +1181,7 @@ impl<'a> Scanner<'a> {
             && !self.starts_ellipsis(self.current)
             && !self.starts_parens_symbol(self.current)
             && !self.starts_right_arrow(self.current)
+            && self.email_length(self.current).is_none()
             && !self.source.as_bytes()[self.current..].starts_with(b"\\]")
             && !self.starts_anchor_or_escape(self.current)
             && (!self.in_table() || !self.at_cell_separator())
@@ -1212,20 +1223,48 @@ impl<'a> Scanner<'a> {
             && (at == 0 || bytes[at - 1] != b'\\')
     }
 
-    /// Whether a `link:` macro starts here: `link:`, a target with no whitespace (which doesn't
-    /// start with a colon), then `[`
+    /// Whether a `link:` or `mailto:` macro starts here: its name, a target with no whitespace
+    /// (which doesn't start with a colon), then `[`
     fn starts_link_macro(&self, at: usize) -> bool {
-        let Some(rest) = self
-            .source
-            .get(at..)
-            .and_then(|rest| rest.strip_prefix("link:"))
-        else {
+        let Some(rest) = self.source.get(at..) else {
             return false;
+        };
+        let (rest, needs_target) = match rest.strip_prefix("link:") {
+            Some(rest) => (rest, false),
+            None => match rest.strip_prefix("mailto:") {
+                Some(rest) => (rest, true),
+                None => return false,
+            },
         };
         !rest.starts_with(':')
             && rest
                 .find(|c: char| c.is_whitespace() || c == '[')
-                .is_some_and(|idx| rest[idx..].starts_with('['))
+                .is_some_and(|idx| rest[idx..].starts_with('[') && !(needs_target && idx == 0))
+    }
+
+    /// The length of the email address that starts here, if one does. Like Asciidoctor's, it
+    /// starts a word, isn't part of a URL or a path, and isn't right after a formatting mark
+    fn email_length(&self, at: usize) -> Option<usize> {
+        // (a `_` after it may close formatting)
+        static DOMAIN: Lazy<Regex> = Lazy::new(|| {
+            Regex::new(r"^[\p{Alphabetic}\d][\w.\-]*\.[a-zA-Z]{2,5}(?:\b|_)").unwrap()
+        });
+        let rest = self.source.get(at..)?;
+        if !rest.starts_with(char::is_alphanumeric) {
+            return None;
+        }
+        let before = self.source[..at].chars().next_back();
+        if before.is_some_and(|c| c.is_alphanumeric() || "\\:/*_`#^~+".contains(c)) {
+            return None;
+        }
+        let name = rest
+            .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-' | '%' | '+')))?;
+        let after = rest[name..].strip_prefix('@')?;
+        let domain = DOMAIN.find(after)?.as_str().trim_end_matches('_');
+        let in_word = after[domain.len()..]
+            .trim_start_matches('_')
+            .starts_with(char::is_alphanumeric);
+        (!in_word).then_some(name + 1 + domain.len())
     }
 
     fn add_tag(&mut self) -> Result<Token, ScannerError> {

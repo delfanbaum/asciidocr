@@ -142,8 +142,6 @@ stylesheet. Known gaps:
 * Paragraph alignment and indented blocks 
 * Substitutions (quote substitutions now working!)
 * Checklists
-* Autolinks for emails (http:: urls now work!)
-* `mailto:`
 * `Footnote:id` syntax (this may not happen)
 * Icons
 * https://docs.asciidoctor.org/asciidoc/latest/directives/ifeval/[`ifeval::`]: the

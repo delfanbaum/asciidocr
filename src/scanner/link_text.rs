@@ -68,6 +68,14 @@ pub(super) fn has_attributes(inside: &str) -> bool {
     })
 }
 
+/// Whether what is between the brackets of a `mailto:` macro is more than its text: a subject and
+/// a message can follow it, without names. (Without text, the parser has to see to what it shows)
+pub(super) fn has_mail_attributes(inside: &str) -> bool {
+    inside.is_empty()
+        || has_attributes(inside)
+        || outside_macros(inside).any(|(_, character)| character == ',')
+}
+
 /// The text without the `^` at its end that opens the link in a new window, if it has one (and
 /// not one that ends a superscript)
 pub(crate) fn without_window_mark(text: &str) -> Option<&str> {

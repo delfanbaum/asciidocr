@@ -307,3 +307,12 @@ fn test_link_attributes() {
         "T (https://a.com) U (https://a.com)"
     );
 }
+
+/// An email address is shown once, although its link has `mailto:` in front
+#[test]
+fn test_email() {
+    assert_eq!(
+        plain("me@example.com mailto:me@example.com[Me]\n").trim(),
+        "me@example.com Me (mailto:me@example.com)"
+    );
+}

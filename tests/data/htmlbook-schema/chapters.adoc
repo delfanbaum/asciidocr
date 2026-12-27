@@ -29,3 +29,9 @@ https://example.com[with attributes,role=big,id=the-link,title="A title",opts=no
 image::image.png[An image,link=https://example.com,window=_blank]
 
 An image:image.png[inline image,link=https://example.com] in a link.
+
+Write to me@example.com, or mailto:me@example.com[with a subject,The subject]. An
++++<em>inline passthrough</em>+++ and a built-in{nbsp}attribute.
+
+[pass]
+<p>A passthrough paragraph</p>

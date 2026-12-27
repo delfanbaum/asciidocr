@@ -285,9 +285,9 @@ impl ElementMetadata {
 
     /// Adds the attributes of a link. One that means nothing on a link was more likely meant as
     /// its text, so that is reported
-    fn add_link_attributes(&mut self, list: &str) {
-        for attribute in extract_attributes(list) {
-            let named = key_values_from_named_attribute(&attribute, self.line);
+    fn add_link_attributes(&mut self, attributes: &[String]) {
+        for attribute in attributes {
+            let named = key_values_from_named_attribute(attribute, self.line);
             match named {
                 Ok((name, values)) => match name.as_str() {
                     "role" => self.roles.extend(
@@ -307,10 +307,10 @@ impl ElementMetadata {
                         self.attributes
                             .insert(name, values.join(" ").replace("\\\"", "\""));
                     }
-                    _ => self.warn_not_a_link_attribute(&attribute),
+                    _ => self.warn_not_a_link_attribute(attribute),
                 },
                 Err(_) if attribute.is_empty() => {}
-                Err(_) => self.warn_not_a_link_attribute(&attribute),
+                Err(_) => self.warn_not_a_link_attribute(attribute),
             }
         }
     }
@@ -502,12 +502,53 @@ pub(crate) fn key_values_from_named_attribute(
     }
 }
 
+/// Takes the subject and the message, which have no names, out of the attributes of a `mailto:`
+/// macro (`mailto:me@example.com[Me,A subject,"A message, too"]`), for the end of its URL
+fn take_mail_query(attributes: &mut Vec<String>) -> Option<String> {
+    let mut parts = ["subject", "body"].into_iter();
+    let mut query: Vec<String> = vec![];
+    attributes.retain(|attribute| {
+        if RE_NAMED.is_match(attribute) {
+            return true;
+        }
+        let Some(part) = parts.next() else {
+            return true;
+        };
+        let value = attribute
+            .strip_prefix('"')
+            .and_then(|rest| rest.strip_suffix('"'))
+            .unwrap_or(attribute);
+        if !value.is_empty() {
+            query.push(format!(
+                "{part}={}",
+                percent_encode(&value.replace("\\\"", "\""))
+            ));
+        }
+        false
+    });
+    (!query.is_empty()).then(|| query.join("&"))
+}
+
+/// Text as part of a URL. (A space is `%20`: mail programs show a `+` as one.)
+fn percent_encode(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(byte).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
 /// What a link has between its brackets
 pub(crate) struct LinkText {
     /// the link's own text, as written, which may be empty
     pub(crate) text: String,
     /// how far into the token the text starts
     pub(crate) start: usize,
+    /// the subject and message of a `mailto:` macro, as the end of its URL
+    pub(crate) query: Option<String>,
     pub(crate) metadata: Option<ElementMetadata>,
 }
 
@@ -529,6 +570,7 @@ impl LinkText {
             return LinkText {
                 text: text.trim_end_matches('\n').to_string(),
                 start,
+                query: None,
                 metadata: Some(metadata),
             };
         }
@@ -538,14 +580,23 @@ impl LinkText {
             // there is no text, only attributes
             (text_start, text, rest) = (0, String::new(), &inside);
         }
-        metadata.add_link_attributes(&rest.replace("\\]", "]"));
+        let mut attributes = extract_attributes(&rest.replace("\\]", "]"));
+        let address = before.strip_prefix("mailto:");
+        let query = address.and_then(|_| take_mail_query(&mut attributes));
+        metadata.add_link_attributes(&attributes);
         if let Some(marked) = link_text::without_window_mark(&text) {
             text = marked.to_string();
             metadata.open_in_new_window();
         }
+        if text.is_empty()
+            && let Some(address) = address
+        {
+            text = address.split('?').next().unwrap_or_default().to_string();
+        }
         LinkText {
             text,
             start: start + text_start,
+            query,
             metadata: Some(metadata).filter(|metadata| !metadata.is_empty()),
         }
     }

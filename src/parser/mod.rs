@@ -509,6 +509,7 @@ impl Parser {
             TokenType::InlineAnchor => self.parse_inline_anchor(token),
             TokenType::InlinePassthrough => self.parse_inline_passthrough(token),
             TokenType::Hyperlink => self.parse_hyperlink(token),
+            TokenType::Email => self.parse_email(token),
             TokenType::InlineImageMacro => self.parse_inline_image_macro(token),
             TokenType::PassthroughInlineMacro => self.parse_passthrough_inline_macro(token),
             TokenType::InlineMacroClose => self.parse_inline_macro_close(token),
@@ -598,11 +599,6 @@ impl Parser {
                 }
                 Ok(())
             }
-            // the scanner does not produce these (yet), so report them rather than guess
-            TokenType::Email => Err(ParserError::UnexpectedToken(
-                token.line,
-                "email address".to_string(),
-            )),
         }
     }
 
@@ -1139,39 +1135,5 @@ impl Parser {
             }
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The scanner does not produce email tokens, but if one ever arrives, the parser reports it
-    /// instead of panicking
-    #[test]
-    fn test_unexpected_token_is_an_error() {
-        let tokens = vec![
-            Ok(Token::new_default(
-                TokenType::Email,
-                "cats@dogs.foo".to_string(),
-                None,
-                1,
-                1,
-                13,
-            )),
-            Ok(Token::new_default(
-                TokenType::Eof,
-                String::new(),
-                None,
-                1,
-                14,
-                14,
-            )),
-        ];
-        let result = Parser::new_no_target_resolution(PathBuf::new()).parse(tokens.into_iter());
-        assert_eq!(
-            result.err(),
-            Some(ParserError::UnexpectedToken(1, "email address".to_string()))
-        );
     }
 }

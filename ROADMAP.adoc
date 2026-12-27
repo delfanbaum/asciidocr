@@ -995,7 +995,7 @@ conformance becomes a number we track.
 * [ ] Text between single plus signs is formatted, and set as
   code; it should be output as written, in the ordinary font
 * [x] `+++text+++` inline passthroughs, and `[pass]` as a paragraph style
-* [ ] Email autolinks and `mailto:`
+* [x] Email autolinks and `mailto:`
 * [ ] Apostrophes in bare URLs and link targets stay straight
   (`http://x.com/it's`); Asciidoctor curls them there too, in the `href` as well
 * [ ] `::` in a code span (`` `http::` ``) makes a link, and `+* Term:: text+`

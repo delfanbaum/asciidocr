@@ -63,6 +63,7 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::toc("asciidoctor-html/embedded/toc")]
 #[case::toc_preamble("asciidoctor-html/embedded/toc-preamble")]
 #[case::toc_macro("asciidoctor-html/embedded/toc-macro")]
+#[case::email("asciidoctor-html/embedded/email")]
 #[case::pass_paragraph("asciidoctor-html/embedded/pass-paragraph")]
 #[case::inline_passthroughs("asciidoctor-html/embedded/inline-passthroughs")]
 #[case::built_in_attributes("asciidoctor-html/embedded/built-in-attributes")]

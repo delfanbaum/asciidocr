@@ -195,7 +195,9 @@ impl Renderer<'_> {
                 }
                 let shown: String = text.iter().map(|run| run.text.as_str()).collect();
                 runs.extend(text);
-                if !clickable && shown != target {
+                // (an email address says what it is)
+                let address = target.strip_prefix("mailto:").unwrap_or(&target);
+                if !clickable && shown != target && shown != address {
                     let dim = styled(style::DIM).style;
                     runs.push(Run::new(" ", dim));
                     runs.push(Run::new(format!("({target})"), dim));

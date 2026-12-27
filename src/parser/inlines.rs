@@ -96,6 +96,17 @@ impl Parser {
         Ok(())
     }
 
+    /// An email address is a link to write to it, unless it is in the text of a link already
+    pub(super) fn parse_email(&mut self, token: Token) -> Result<(), ParserError> {
+        if self.inline_stack.iter().any(Inline::holds_open_link) {
+            return self.parse_text(token);
+        }
+        self.push_link(Inline::InlineRef(InlineRef::new_link_from_email_token(
+            &token,
+        )));
+        Ok(())
+    }
+
     pub(super) fn parse_hyperlink(&mut self, token: Token) -> Result<(), ParserError> {
         let link = Inline::InlineRef(InlineRef::new_link_from_token(token));
         self.push_link(link);
@@ -319,10 +330,11 @@ impl Parser {
         let LinkText {
             text,
             start,
+            query,
             metadata,
         } = LinkText::from_token(&token);
         self.push_link(Inline::InlineRef(InlineRef::new_link_with_attributes(
-            &token, metadata,
+            &token, query, metadata,
         )));
         self.parse_reference_text(&text, token.line, token.startcol - 1 + start, asg)?;
         self.parse_inline_macro_close(token.closing_bracket())
