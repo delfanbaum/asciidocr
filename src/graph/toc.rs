@@ -103,8 +103,10 @@ pub(crate) struct Toc {
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct TocEntry {
     pub(crate) id: Option<String>,
-    /// an appendix's label
+    /// an appendix's label, or a number
     pub(crate) caption: Option<String>,
+    /// whether that label is only a number
+    pub(crate) caption_is_number: bool,
     /// (without its footnotes, which belong to the heading)
     pub(crate) title: Vec<Inline>,
     pub(crate) level: usize,
@@ -174,6 +176,7 @@ fn entry(block: &Block, section: &Section) -> TocEntry {
     TocEntry {
         id: block.section_id(),
         caption: section.caption().map(str::to_string),
+        caption_is_number: section.caption_is_number,
         title: without_footnotes(&section.title()),
         level: section.level,
         entries: entries(&section.blocks),

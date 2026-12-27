@@ -19,6 +19,7 @@ use crate::{
         header::Header,
         location::Location,
         metadata::ElementMetadata,
+        sections::Numbering,
     },
 };
 
@@ -179,11 +180,9 @@ impl Parser {
         //    }
         //}
         // add the new section to the stack
-        self.push_block_to_stack(Block::Section(Section::new(
-            "".to_string(),
-            level,
-            token.first_location(),
-        )))?;
+        let mut section = Section::new("".to_string(), level, token.first_location());
+        section.numbering = Numbering::from_attributes(&self.document_attributes);
+        self.push_block_to_stack(Block::Section(section))?;
         // let us know we're in a block line
         self.in_block_line = true;
         self.section_title_open = true;

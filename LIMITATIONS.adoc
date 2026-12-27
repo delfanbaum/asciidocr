@@ -116,6 +116,10 @@ stylesheet. Known gaps:
   not applied
 * The attribute shorthand works above blocks, but not before inline text:
   `[#id]#text#` comes out as written, and `[.role#id]#text#` has no ID
+* `:sectnums:` doesn't number sections in HTMLBook, whose stylesheets number them
+  (as they do appendixes), or in the terminal's table of contents
+* `:xrefstyle:` is ignored: a cross reference shows a section's title, without its
+  number
 * An appendix inside another appendix is lettered after it, where Asciidoctor
   letters the inner one first
 

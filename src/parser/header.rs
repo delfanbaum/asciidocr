@@ -22,6 +22,14 @@ pub(super) enum HeaderLine {
     Rest,
 }
 
+/// The attribute's name, if it was given by an older one
+fn current_name(name: &str) -> &str {
+    match name {
+        "numbered" => "sectnums",
+        _ => name,
+    }
+}
+
 /// The attribute that a `name!` or `!name` key unsets
 fn unset_name(key: &str) -> Option<&str> {
     key.strip_suffix('!').or_else(|| key.strip_prefix('!'))
@@ -53,7 +61,7 @@ impl Parser {
     /// # Ok::<(), asciidocr::errors::ParserError>(())
     /// ```
     pub fn set_attribute(&mut self, name: &str, value: Option<&str>, is_default: bool) {
-        let name = name.to_lowercase();
+        let name = current_name(&name.to_lowercase()).to_string();
         self.preset_attributes.retain(|preset| preset.name != name);
         self.preset_attributes.push(PresetAttribute {
             name,
@@ -92,6 +100,10 @@ impl Parser {
             warn!("Empty attributes list at line: {}", token.line);
             return Ok(());
         }
+        let key = match key {
+            "numbered!" | "!numbered" => "sectnums!",
+            _ => current_name(key),
+        };
         if !self.is_locked(unset_name(key).unwrap_or(key)) {
             self.enter_attribute(key, value.trim(), asg);
         }

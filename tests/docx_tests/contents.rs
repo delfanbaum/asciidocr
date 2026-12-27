@@ -182,3 +182,24 @@ fn test_contents_in_a_sidebar() {
         .unwrap();
     assert!(control.ancestors().any(|n| n.tag_name().name() == "tc"));
 }
+
+/// The numbers that `:sectnums:` asks for are part of the headings, and so of the table of contents
+#[test]
+fn test_section_numbers() {
+    let adoc = "= T\n:sectnums:\n:toc:\n\n== One\n\n=== Sub\n";
+    assert_eq!(
+        contents(adoc),
+        owned(&[
+            ("TOCHeading", "Table of Contents"),
+            ("TOC1", "1. One"),
+            ("TOC2", "1.1. Sub"),
+            ("No Spacing", ""),
+        ])
+    );
+    let texts: Vec<String> = rendered_docx_runs(adoc)
+        .iter()
+        .map(|runs| runs.iter().map(|run| run.text.as_str()).collect())
+        .collect();
+    // in the table of contents, and as the heading
+    assert_eq!(texts.iter().filter(|text| *text == "1.1. Sub").count(), 2);
+}

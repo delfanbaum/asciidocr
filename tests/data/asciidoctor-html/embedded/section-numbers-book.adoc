@@ -1,0 +1,27 @@
+= Title
+:doctype: book
+:sectnums:
+:partnums:
+:part-signifier: Part
+:chapter-signifier: Chapter
+:toc:
+
+[preface]
+== Before
+
+= One
+
+== First
+
+=== Sub
+
+= Two
+
+== Second
+
+=== Sub
+
+[appendix]
+== Extra
+
+=== More

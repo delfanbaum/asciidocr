@@ -899,7 +899,10 @@ conformance becomes a number we track.
 * [x] `-a name=value` on the command line (and `Parser::set_attribute`, and
   `attributes=` in Python), as in Asciidoctor
 * [ ] `:lang:` in the Asciidoctor-style output, which always says `lang="en"`
-* [ ] `:sectnums:`, in headings and tables of contents
+* [x] `:sectnums:`, in headings and tables of contents, with `:sectnumlevels:`,
+  `:partnums:` and the words for parts and chapters (`:part-signifier:`). HTMLBook
+  leaves numbers to its stylesheets, as it does appendix labels, and the terminal's
+  table of contents has none
 * [ ] Ordered lists: `[start=4]`, `[%reversed]` and the numbering styles
   (`[loweralpha]`)
 * [ ] `[literal]`, `[listing]` and `[abstract]` on a paragraph

@@ -5,6 +5,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::graph::blocks::Block;
 use crate::graph::lists::{DList, List, ListVariant, NumeralStyle};
+use crate::graph::sections::roman;
 
 use super::block::{Renderer, append, indent, spaces};
 use super::inline::{Context, circled};
@@ -150,36 +151,6 @@ fn letters(mut number: u32) -> String {
         number /= 26;
     }
     letters.iter().rev().collect()
-}
-
-fn roman(mut number: u32) -> String {
-    // Roman numerals stop at 3999
-    if number == 0 || number > 3999 {
-        return number.to_string();
-    }
-    const VALUES: [(u32, &str); 13] = [
-        (1000, "m"),
-        (900, "cm"),
-        (500, "d"),
-        (400, "cd"),
-        (100, "c"),
-        (90, "xc"),
-        (50, "l"),
-        (40, "xl"),
-        (10, "x"),
-        (9, "ix"),
-        (5, "v"),
-        (4, "iv"),
-        (1, "i"),
-    ];
-    let mut numeral = String::new();
-    for (value, digits) in VALUES {
-        while number >= value {
-            numeral.push_str(digits);
-            number -= value;
-        }
-    }
-    numeral
 }
 
 #[cfg(test)]

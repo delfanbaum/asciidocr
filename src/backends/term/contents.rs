@@ -58,7 +58,12 @@ impl Renderer<'_> {
         lines: &mut Vec<Line>,
     ) {
         for entry in entries {
-            let caption = entry.caption.as_deref().map(decode).unwrap_or_default();
+            // (the headings have the numbers; the list doesn't)
+            let caption = entry
+                .caption
+                .as_deref()
+                .filter(|_| !entry.caption_is_number);
+            let caption = caption.map(decode).unwrap_or_default();
             let mut runs = vec![Run::new(caption, style::PLAIN)];
             runs.extend(self.runs(&entry.title, Context::new(style::PLAIN)));
             // (a wrapped line hangs under its heading)

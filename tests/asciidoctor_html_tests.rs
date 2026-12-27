@@ -64,6 +64,8 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::toc_preamble("asciidoctor-html/embedded/toc-preamble")]
 #[case::toc_macro("asciidoctor-html/embedded/toc-macro")]
 #[case::reset_attributes("asciidoctor-html/embedded/reset-attributes")]
+#[case::section_numbers_book("asciidoctor-html/embedded/section-numbers-book")]
+#[case::section_numbers("asciidoctor-html/embedded/section-numbers")]
 #[case::conditionals("asciidoctor-html/embedded/conditionals")]
 #[case::unset_attributes("asciidoctor-html/embedded/unset-attributes")]
 #[case::curly_quotes("asciidoctor-html/embedded/curly-quotes")]
@@ -216,4 +218,21 @@ fn test_toc_leaves_out_footnotes() {
 fn test_no_toc(#[case] adoc: &str) {
     let html = render_asciidoctor_from_str(adoc);
     assert!(!html.contains("toctitle"), "{html}");
+}
+
+/// A file that is included twice has its sections numbered twice
+#[test]
+fn test_section_numbers_in_repeated_includes() {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    std::fs::write(dir.path().join("a.adoc"), "== A\n\n=== B\n").expect("Unable to write a file");
+    let graph = asciidocr::parser::Parser::new(dir.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new(
+            ":sectnums:\n\ninclude::a.adoc[]\n\ninclude::a.adoc[]\n",
+        ))
+        .expect("Failed to parse document");
+    let html = asciidocr::backends::asciidoctor::render_asciidoctor_html_embedded(&graph)
+        .expect("Unable to render");
+    for heading in [">1. A<", ">1.1. B<", ">2. A<", ">2.1. B<"] {
+        assert!(html.contains(heading), "{heading}: {html}");
+    }
 }

@@ -16,7 +16,7 @@ use crate::graph::{
     lists::{DList, DListItem, List, ListItem},
     location::Location,
     metadata::ElementMetadata,
-    sections::SectionKind,
+    sections::{Numbering, SectionKind},
 };
 use crate::scanner::{Token, TokenType};
 
@@ -883,6 +883,12 @@ pub struct Section {
     /// the label that goes before the title (see [`Section::caption`])
     #[serde(skip)]
     pub(crate) caption: Option<String>,
+    /// whether that label is only a number
+    #[serde(skip)]
+    pub(crate) caption_is_number: bool,
+    /// how sections were being numbered where this one starts
+    #[serde(skip)]
+    pub(crate) numbering: Numbering,
     location: Vec<Location>,
     /// the ID generated for a section that wasn't given one (see [`crate::graph::ids`]); not part
     /// of the JSON (TCK) output
@@ -910,13 +916,15 @@ impl Section {
             blocks: vec![],
             kind: SectionKind::default(),
             caption: None,
+            caption_is_number: false,
+            numbering: Numbering::default(),
             location: vec![first_location],
             generated_id: None,
         }
     }
 
-    /// The label that goes before the title, such as an appendix's `Appendix A: `, if the
-    /// section has one
+    /// The label that goes before the title, such as an appendix's `Appendix A: ` or the `1.2. `
+    /// that `:sectnums:` asks for, if the section has one
     pub fn caption(&self) -> Option<&str> {
         self.caption.as_deref()
     }

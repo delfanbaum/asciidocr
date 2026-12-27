@@ -275,3 +275,14 @@ fn test_contents_after_the_preamble() {
         "{rendered}"
     );
 }
+
+/// Headings have the numbers `:sectnums:` asks for; the list of headings doesn't
+#[test]
+fn test_section_numbers() {
+    let rendered = plain("= T\n:sectnums:\n:toc:\n\n== One\n\n=== Sub\n\n[appendix]\n== More\n");
+    assert!(
+        rendered.contains("Table of Contents\nOne\n  Sub\nAppendix A: More\n"),
+        "{rendered}"
+    );
+    assert!(rendered.contains("== 1. One\n\n=== 1.1. Sub"), "{rendered}");
+}

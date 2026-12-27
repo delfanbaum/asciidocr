@@ -852,3 +852,10 @@ fn test_toc_macro() {
         <li><a href="#_one">One</a></li></ol></nav>"##,
     );
 }
+
+/// Section numbers, like appendixes' letters, are left to HTMLBook's stylesheets
+#[test]
+fn test_section_numbers_are_the_stylesheets() {
+    let html = render_htmlbook_embedded_from_str(":sectnums:\n\n== One\n");
+    assert_html_eq(&select(&html, "h1"), "<h1>One</h1>");
+}

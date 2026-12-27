@@ -28,7 +28,8 @@ Choose one with `-b`:
 Documents can be articles (the default) or books: with `:doctype: book`, the HTML
 and `docx` backends handle parts, chapters, and special sections such as
 prefaces and appendices. `:toc:` and `toc::[]` make a table of contents, which in
-a `docx` file is one that Word can update.
+a `docx` file is one that Word can update. `:sectnums:` numbers the sections,
+except in HTMLBook, which leaves that to its stylesheets.
 
 ## Installation
 

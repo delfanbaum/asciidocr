@@ -1,0 +1,48 @@
+= Title
+:sectnums:
+:toc:
+:toclevels: 5
+
+[preface]
+== Before
+
+=== Not Numbered
+
+== One
+
+=== Sub
+
+==== Subsub
+
+===== Too Deep
+
+=== Another *Sub*
+
+== Two
+
+:sectnums!:
+
+=== Off
+
+== Off, Too
+
+:sectnums:
+
+== Three
+
+==== Skips a Level
+
+===== Deeper
+
+[appendix]
+== Extra
+
+=== In the Appendix
+
+[discrete]
+=== Discrete
+
+:sectnums: all
+
+[glossary]
+== Words
