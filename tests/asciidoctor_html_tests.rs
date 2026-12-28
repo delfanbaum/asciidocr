@@ -1,6 +1,6 @@
 pub mod common;
-use common::html::{assert_html_eq, select};
 
+use common::html::{assert_html_eq, select};
 use common::{
     assert_rendered_asciidoctor_embedded_matches_expected,
     assert_rendered_asciidoctor_html_matches_expected, render_asciidoctor_embedded_from_str,
@@ -64,6 +64,9 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::toc("asciidoctor-html/embedded/toc")]
 #[case::toc_preamble("asciidoctor-html/embedded/toc-preamble")]
 #[case::toc_macro("asciidoctor-html/embedded/toc-macro")]
+#[case::reference_text_markup("asciidoctor-html/embedded/reference-text-markup")]
+#[case::verse_inlines("asciidoctor-html/embedded/verse-inlines")]
+#[case::cell_separators_in_macros("asciidoctor-html/embedded/cell-separators-in-macros")]
 #[case::table_implicit_headers("asciidoctor-html/embedded/table-implicit-headers")]
 #[case::text_before_line_breaks("asciidoctor-html/embedded/text-before-line-breaks")]
 #[case::formatting_in_link_text("asciidoctor-html/embedded/formatting-in-link-text")]
@@ -289,6 +292,53 @@ fn test_role_in_a_heading() {
 fn test_anchor_line_in_a_table_cell() {
     let html = render_asciidoctor_embedded_from_str("|===\n|a\n[[x]]\n|b\n|===\n");
     assert!(html.contains("a\n<a id=\"x\"></a></p></td>"), "{html}");
+}
+
+/// The attributes that say where the contents go, other than `:toc:` itself
+#[rstest]
+#[case::left(":toc-position: left", "article toc2 toc-left")]
+#[case::right(":toc-position: right", "article toc2 toc-right")]
+fn test_toc_position(#[case] attribute: &str, #[case] class: &str) {
+    let html = render_asciidoctor_from_str(&format!("= T\n:toc:\n{attribute}\n\n== A\n"));
+    assert!(
+        html.contains(&format!("<body class=\"{class}\">")),
+        "{html}"
+    );
+}
+
+/// `:numbered:` is an older name for `:sectnums:`, also to turn it off
+#[rstest]
+#[case::after(":numbered!:")]
+#[case::before(":!numbered:")]
+fn test_numbered_can_be_turned_off(#[case] entry: &str) {
+    let adoc = format!("= T\n:sectnums:\n\n== A\n\n{entry}\n\n== B\n");
+    let html = render_asciidoctor_embedded_from_str(&adoc);
+    assert!(
+        html.contains(">1. A</h2>") && html.contains(">B</h2>"),
+        "{html}"
+    );
+}
+
+/// A page opened in a new window by name can only be kept from the one it came from on request
+#[rstest]
+#[case::named("window=w", "target=\"w\"")]
+#[case::named_with_option("window=w,opts=noopener", "target=\"w\" rel=\"noopener\"")]
+#[case::blank("window=_blank", "target=\"_blank\" rel=\"noopener\"")]
+fn test_link_windows(#[case] attributes: &str, #[case] expected: &str) {
+    let html =
+        render_asciidoctor_embedded_from_str(&format!("https://example.com[a,{attributes}]\n"));
+    let link = format!("<a href=\"https://example.com\" {expected}>a</a>");
+    assert!(html.contains(&link), "{html}");
+}
+
+/// An email address is a link in a document's title, too, where it doesn't end the title
+#[test]
+fn test_email_in_the_title() {
+    let html = render_asciidoctor_from_str("= T me@example.com x\n\nb\n");
+    assert_html_eq(
+        &select(&html, "h1"),
+        "<h1>T <a href=\"mailto:me@example.com\">me@example.com</a> x</h1>",
+    );
 }
 
 /// `:revnumber:` and the like win over the revision line, or stand in for one

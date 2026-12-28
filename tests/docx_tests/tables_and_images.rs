@@ -321,6 +321,11 @@ fn images_are_found_in_the_images_directory() {
             ":imagesdir: images\n\ninclude::chapters/one.adoc[]\n",
         ))
         .expect("Failed to parse document");
-    let output = NamedTempFile::new().unwrap();
-    render_docx(&graph, output.path()).expect("Failed to render docx");
+    let bytes = render_docx_to_bytes(&graph, &DocxOptions::default()).expect("Failed to render");
+    let archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let pictures = archive.file_names().filter(|name| {
+        name.as_ref()
+            .is_ok_and(|name| name.starts_with("word/media/") && !name.ends_with('/'))
+    });
+    assert_eq!(pictures.count(), 1);
 }

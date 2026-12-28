@@ -521,3 +521,25 @@ fn test_long_attribute_values_are_kept() {
     let text = common::parsed_text(&format!(":long: {value}\n\n{{long}}\n"));
     assert_eq!(text, value);
 }
+
+#[test]
+fn test_conditionals_nested_too_deeply_warn() {
+    let mut logger = logger();
+    let depth = 200;
+    let adoc = format!(
+        ":x:\n\n{}deep\n{}",
+        "ifdef::x[]\n".repeat(depth),
+        "endif::[]\n".repeat(depth)
+    );
+    common::parsed_asg_with_timeout(&adoc);
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .map(|record| record.args().to_owned())
+        .collect();
+    let expected = "ifdef::x[] is nested too deeply; leaving out the text it holds";
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.starts_with("Line ") && w.ends_with(expected)),
+        "{warnings:?}"
+    );
+}

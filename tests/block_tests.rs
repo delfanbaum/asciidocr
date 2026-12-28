@@ -1604,3 +1604,12 @@ fn test_not_an_admonition_label(#[case] adoc: &str, #[case] expected: &str) {
 fn test_admonition_label_with_attributes(#[case] adoc: &str) {
     assert_eq!(top_level_block_names(adoc), ["admonition"]);
 }
+
+/// A break takes the place of the paragraph a label waits for; the next one isn't the admonition's
+#[test]
+fn test_admonition_label_above_a_break() {
+    assert_eq!(
+        top_level_block_names("[NOTE]\n'''\n\nb\n"),
+        ["break", "paragraph"]
+    );
+}

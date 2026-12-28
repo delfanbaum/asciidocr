@@ -1,0 +1,4 @@
+Only formatting works in a reference text: <<i>>.
+
+[#i,reftext="a [[z]]b +++<u>c</u>+++ me@example.com https://example.com[d,role=x] *e*"]
+== T

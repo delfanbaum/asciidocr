@@ -623,13 +623,24 @@ fn test_passthrough_in_the_graph() {
 /// An attribute whose value refers to itself, or to one that isn't set, ends up as text or a link
 /// rather than being filled in for ever
 #[rstest]
-#[case::itself(":u: https://a.com/{u}\n\n{u}[T] b\n")]
-#[case::after_a_bracket(":u: https://a.com<{u}\n\n{u}[T] b\n")]
-#[case::in_brackets(":u: https://a.com[{u}[T]]\n\n{u}[{u}[T]] b\n")]
-#[case::in_turn(":u: link:{v}\n:v: {u}[T]\n:u: {v}\n\n{u}/{v}[{u}] b\n")]
-fn test_attributes_that_refer_to_themselves(#[case] adoc: &str) {
-    let outline = common::block_outline_with_timeout(adoc);
-    assert!(outline.contains('b'), "{outline}");
+#[case::itself(
+    ":u: https://a.com/{u}\n\n{u}[T] b\n",
+    "https://a.com/https://a.com/{u}</a>[T] b"
+)]
+#[case::after_a_bracket(":u: https://a.com<{u}\n\n{u}[T] b\n", "https://a.com</a>&lt;{u}[T] b")]
+#[case::in_brackets(
+    ":u: https://a.com[{u}[T]]\n\n{u}[{u}[T]] b\n",
+    ">{u}[T]</a>[<a href=\"https://a.com\">{u}[T]</a>[T]] b"
+)]
+#[case::in_turn(
+    ":u: link:{v}\n:v: {u}[T]\n:u: {v}\n\n{u}/{v}[{u}] b\n",
+    "<a href=\"link:{v}[T]\">T</a>] b"
+)]
+fn test_attributes_that_refer_to_themselves(#[case] adoc: &str, #[case] expected: &str) {
+    // (first on a thread of its own, in case it doesn't end)
+    common::block_outline_with_timeout(adoc);
+    let html = render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
 }
 
 /// Text that only looks like a link that starts in an attribute
@@ -774,4 +785,22 @@ fn test_unclosed_footnote_is_text() {
 fn test_arrow_in_code_in_link_text() {
     let html = render_asciidoctor_embedded_from_str("https://e.org[`a -> b` c]\n");
     assert!(html.contains("<code>a -&gt; b</code> c</a>"), "{html}");
+}
+
+/// A passthrough ends at its first `]`, also when that looks like the end of a mark's style
+#[test]
+fn test_style_in_a_passthrough() {
+    let html = render_asciidoctor_embedded_from_str("pass:[a [#i]*x* b] c\n");
+    assert!(
+        html.contains("<p>a [#i<strong>x</strong> b] c</p>"),
+        "{html}"
+    );
+}
+
+/// Without a text, a link to an email address shows the address, not what the message is to have
+#[test]
+fn test_mail_link_without_text() {
+    let html = render_asciidoctor_embedded_from_str("mailto:a@example.com?cc=b[] x\n");
+    let link = "<a href=\"mailto:a@example.com?cc=b\">a@example.com</a> x";
+    assert!(html.contains(link), "{html}");
 }

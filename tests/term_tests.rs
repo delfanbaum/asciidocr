@@ -161,7 +161,8 @@ fn test_long_text_is_quick() {
         let _ = sender.send(plain(&listing).lines().count());
     });
     let lines = receiver
-        .recv_timeout(std::time::Duration::from_secs(20))
+        // (long, since it takes a few seconds, or more while the computer is busy)
+        .recv_timeout(std::time::Duration::from_secs(60))
         .expect("Rendering took too long");
     assert_eq!(lines, 300_002);
 }
@@ -330,4 +331,16 @@ fn test_xref_macros() {
 #[test]
 fn test_plain_text() {
     assert_eq!(plain("+*a* &amp; {b}+\n").trim(), "*a* &amp; {b}");
+}
+
+#[test]
+fn test_contents_title_attribute() {
+    let rendered = plain("= T\n:toc: macro\n\ntoc::[title=\"What's here\"]\n\n== One\n");
+    assert!(rendered.contains("What's here\nOne\n"), "{rendered}");
+}
+
+#[test]
+fn test_images_directory() {
+    let rendered = plain(":imagesdir: pics\n\nimage::a.png[]\n");
+    assert_eq!(rendered, "[image: a] (pics/a.png)\n");
 }

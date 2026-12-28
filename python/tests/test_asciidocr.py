@@ -302,3 +302,18 @@ def test_to_term_toc():
     doc = asciidocr.parse("= T\n:toc:\n\n== One\n")
     assert "Table of Contents" in doc.to_term(color=False)
     assert "Table of Contents" not in doc.to_term(color=False, toc=False)
+
+
+def test_images_directory(tmp_path):
+    """`:imagesdir:`, in the text or as an attribute, is a directory in
+    `base_dir`."""
+    (tmp_path / "pics").mkdir()
+    (tmp_path / "pics" / "pixel.png").write_bytes(PIXEL)
+    image = "image::pixel.png[]\n"
+    document = asciidocr.parse(f":imagesdir: pics\n\n{image}", base_dir=tmp_path)
+    assert 'src="pics/pixel.png"' in document.to_html()
+    assert len(media(document.to_docx_bytes())) == 1
+    document = asciidocr.parse(
+        image, base_dir=tmp_path, attributes={"imagesdir": "pics"}
+    )
+    assert len(media(document.to_docx_bytes())) == 1

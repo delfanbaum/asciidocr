@@ -560,3 +560,12 @@ fn revision_from_the_command_line() {
         "{html}"
     );
 }
+
+/// Attributes from the command line win over the parts of the author line
+#[test]
+fn author_parts_from_the_command_line() {
+    let adoc = "= T\nJo Doe\n\n{firstname} {lastname}\n";
+    let output = run_asciidocr(&["-b", "asciidoctor", "-a", "firstname=Sam", "-"], adoc);
+    let html = String::from_utf8_lossy(&output.stdout);
+    assert!(html.contains("<p>Sam Doe</p>"), "{html}");
+}

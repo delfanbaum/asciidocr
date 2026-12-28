@@ -204,6 +204,38 @@ fn test_section_numbers() {
     assert_eq!(texts.iter().filter(|text| *text == "1.1. Sub").count(), 2);
 }
 
+/// The texts of the paragraphs that start a page
+fn page_starts(adoc: &str) -> Vec<String> {
+    let document = rendered_docx_part(adoc, "word/document.xml");
+    let doc = roxmltree::Document::parse(&document).unwrap();
+    doc.descendants()
+        .filter(|n| n.tag_name().name() == "p")
+        .filter(|p| {
+            p.descendants()
+                .any(|n| n.tag_name().name() == "pageBreakBefore")
+        })
+        .map(|p| {
+            p.descendants()
+                .filter(|n| n.tag_name().name() == "t")
+                .filter_map(|n| n.text())
+                .collect()
+        })
+        .collect()
+}
+
+/// In a book, what comes after the contents starts a page, whether it is a chapter or not
+#[rstest]
+#[case::text("Before.\n\n== One\n", &["Before.", "One"])]
+#[case::chapter("== One\n\ntext\n", &["One"])]
+fn test_book_text_starts_a_page_after_the_contents(#[case] body: &str, #[case] expected: &[&str]) {
+    let starts = page_starts(&format!("= T\n:doctype: book\n:toc:\n\n{body}"));
+    let after: Vec<&String> = starts
+        .iter()
+        .filter(|text| *text != "Table of Contents")
+        .collect();
+    assert_eq!(after, expected);
+}
+
 /// A `toc::[]` macro can have a title of its own, and an ID to link to
 #[test]
 fn test_contents_macro_title_and_id() {
@@ -221,4 +253,21 @@ fn test_contents_macro_title_and_id() {
         "{:?}",
         bookmarks(adoc)
     );
+}
+
+/// A link in a heading is only text in the contents, so it doesn't look like a link there
+#[test]
+fn test_contents_have_no_link_style() {
+    let document = rendered_docx_part(ARTICLE, "word/document.xml");
+    let doc = roxmltree::Document::parse(&document).unwrap();
+    let style_of_link = |inside: &str| {
+        doc.descendants()
+            .filter(|n| n.tag_name().name() == "r")
+            .filter(|r| r.descendants().any(|n| n.text() == Some("link")))
+            .find(|r| r.ancestors().any(|n| n.tag_name().name() == "sdt") == (inside == "contents"))
+            .map(|r| val(r, "rStyle"))
+            .expect("no such text")
+    };
+    assert_eq!(style_of_link("contents"), None);
+    assert!(style_of_link("text").is_some());
 }
