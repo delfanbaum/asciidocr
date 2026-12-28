@@ -1,3 +1,5 @@
+//! Tokens, what kinds of markup they are, and what can go where
+
 use crate::errors::TokenError;
 use crate::graph::location::Location;
 
@@ -107,54 +109,9 @@ impl Token {
         self.literal = Some(self.lexeme.clone());
     }
 
-    /// Markup that, in a table, is more of a cell's text: block markup is only parsed in
-    /// AsciiDoc (`a|`) cells, which we don't support. (Includes still work, and comment lines
-    /// are still comments.)
-    pub(crate) fn is_text_in_table(&self) -> bool {
-        // everything that would start a block, and the other markup that belongs to one
-        self.token_type.ends_list_item() && self.token_type != TokenType::Table
-            || matches!(
-                self.token_type,
-                TokenType::Attribute
-                    | TokenType::UnorderedListItem
-                    | TokenType::OrderedListItem
-                    | TokenType::CodeCalloutListItem
-                    | TokenType::DescriptionListMarker
-            )
-    }
-
-    /// Whether the token, markup elsewhere, is only text in reference text (`reftext=`)
-    pub(crate) fn is_text_in_reference_text(&self) -> bool {
-        matches!(
-            self.token_type,
-            TokenType::Include
-                | TokenType::Comment
-                | TokenType::CrossReference
-                | TokenType::InlineAnchor
-                | TokenType::InlinePassthrough
-                | TokenType::LinkMacro
-                | TokenType::AttributeLink
-                | TokenType::LinkMacroWithAttributes
-                | TokenType::Hyperlink
-                | TokenType::Email
-                | TokenType::FootnoteMacro
-                | TokenType::InlineImageMacro
-                | TokenType::PassthroughInlineMacro
-                | TokenType::InlineMacroClose
-                | TokenType::LineContinuation
-        )
-    }
-
     /// Whether the token is an admonition's label (`NOTE:`, or `[NOTE]`)
     pub(crate) fn is_admonition(&self) -> bool {
-        matches!(
-            self.token_type,
-            TokenType::NotePara
-                | TokenType::TipPara
-                | TokenType::ImportantPara
-                | TokenType::CautionPara
-                | TokenType::WarningPara
-        )
+        self.token_type.kind() == TokenKind::Admonition
     }
 
     /// Whether the token is an admonition's attribute line (`[NOTE]`)
@@ -162,19 +119,14 @@ impl Token {
         self.is_admonition() && self.lexeme.starts_with('[')
     }
 
-    /// Whether this token, scanned as one that has a `]` in it, would end a passthrough macro it is
-    /// in: like Asciidoctor, `pass:[]` ends at the first `]`, whatever is before it
+    /// Where this token would end a passthrough macro it is in, if it was scanned as one that has a
+    /// `]` in it: like Asciidoctor, `pass:[]` ends at the first `]`, whatever is before it
     pub(crate) fn closes_passthrough_at(&self) -> Option<usize> {
-        let has_bracket = match self.token_type {
-            TokenType::InlineAnchor
-            | TokenType::AttributeLink
-            | TokenType::LinkMacroWithAttributes
-            | TokenType::InlinePassthrough => true,
-            TokenType::CrossReference => self.lexeme.starts_with("xref:"),
-            TokenType::InlineStyle => self.lexeme.starts_with("[#"),
-            _ => false,
-        };
-        has_bracket.then(|| self.lexeme.find(']')).flatten()
+        match self.token_type {
+            // (a `]` in text was escaped)
+            TokenType::Text | TokenType::InlineMacroClose => None,
+            _ => self.lexeme.find(']'),
+        }
     }
 
     /// The `]` at the end of a macro that was scanned whole
@@ -231,7 +183,7 @@ impl Token {
         ))
     }
 
-    /// Convince function to return the [`TokenType`] for matching
+    /// Convenience function to return the [`TokenType`] for matching
     pub(crate) fn token_type(&self) -> TokenType {
         self.token_type
     }
@@ -270,66 +222,6 @@ impl Token {
         self.line += lines - 1;
         self.startcol += cols;
         self.endcol += cols;
-    }
-
-    pub(crate) fn is_inline(&self) -> bool {
-        matches!(self.token_type(), |TokenType::Comment| TokenType::Text
-            | TokenType::Emphasis
-            | TokenType::Strong
-            | TokenType::Monospace
-            | TokenType::Mark
-            | TokenType::NewLineChar
-            | TokenType::UnconstrainedEmphasis
-            | TokenType::UnconstrainedStrong
-            | TokenType::UnconstrainedMonospace
-            | TokenType::UnconstrainedMark
-            | TokenType::CharRef
-            | TokenType::InlineStyle
-            | TokenType::Email
-            | TokenType::InlineMacroClose)
-    }
-
-    /// Whether the token is markup in a verse, whose other tokens are text. (`pass:[]` isn't
-    /// supported in one: it would end the verse's own text mode)
-    pub(crate) fn is_markup_in_verse(&self) -> bool {
-        self.is_inline()
-            || matches!(
-                self.token_type(),
-                TokenType::Superscript
-                    | TokenType::Subscript
-                    | TokenType::LineContinuation
-                    | TokenType::LinkMacro
-                    | TokenType::LinkMacroWithAttributes
-                    | TokenType::AttributeLink
-                    | TokenType::Hyperlink
-                    | TokenType::CrossReference
-                    | TokenType::InlineAnchor
-                    | TokenType::InlinePassthrough
-                    | TokenType::FootnoteMacro
-                    | TokenType::InlineImageMacro
-                    | TokenType::AttributeReference
-            )
-    }
-
-    /// Whether the token can be part of the document title, which takes any inline markup. (The
-    /// lines below the title take less: markup there starts the body.)
-    pub(crate) fn can_be_in_document_title(&self) -> bool {
-        self.is_markup_in_verse()
-            || matches!(
-                self.token_type(),
-                TokenType::PassthroughInlineMacro
-                    | TokenType::OpenDoubleQuote
-                    | TokenType::CloseDoubleQuote
-                    | TokenType::OpenSingleQuote
-                    | TokenType::CloseSingleQuote
-            )
-    }
-
-    pub(crate) fn can_be_in_document_header(&self) -> bool {
-        matches!(
-            self.token_type(),
-            TokenType::Heading1 | TokenType::Attribute | TokenType::AttributeReference
-        ) || self.is_inline()
     }
 
     /// If the token is a TokenType::StartTag or TokenType::EndTag, return the tag value,
@@ -531,67 +423,261 @@ impl TokenType {
         }
     }
 
-    pub(crate) fn clears_newline_after(&self) -> bool {
-        matches!(
-            self,
-            TokenType::ElementAttributes
-                | TokenType::BlockAnchor
-                // a term that ends its line: the description starts on the next
-                | TokenType::DescriptionListMarker
-                | TokenType::SidebarBlock
-                | TokenType::OpenBlock
-                | TokenType::QuoteVerseBlock
-                | TokenType::ExampleBlock
-                | TokenType::BlockContinuation
-                // an admonition's label line (`[NOTE]`)
-                | TokenType::NotePara
-                | TokenType::TipPara
-                | TokenType::ImportantPara
-                | TokenType::CautionPara
-                | TokenType::WarningPara
-                // (only the closing delimiters of these get here: the newline after an opening
-                // one is part of the block's text)
-                | TokenType::SourceBlock
-                | TokenType::LiteralBlock
-                | TokenType::PassthroughBlock
-        )
+    /// What kind of markup this is. The rules below, for what can go where, go by it, so a new type
+    /// of token only has to be put here (and the compiler asks for it)
+    pub(crate) fn kind(self) -> TokenKind {
+        match self {
+            Self::NewLineChar => TokenKind::NewLine,
+            Self::Text => TokenKind::Text,
+            Self::Comment => TokenKind::Comment,
+            Self::Eof => TokenKind::Eof,
+
+            Self::PassthroughBlock
+            | Self::SidebarBlock
+            | Self::SourceBlock
+            | Self::QuoteVerseBlock
+            | Self::CommentBlock
+            | Self::LiteralBlock
+            | Self::ExampleBlock
+            | Self::OpenBlock
+            | Self::Table => TokenKind::Delimiter,
+            Self::ElementAttributes | Self::BlockAnchor => TokenKind::BlockAttributes,
+            Self::BlockLabel => TokenKind::BlockTitle,
+            Self::Heading1
+            | Self::Heading2
+            | Self::Heading3
+            | Self::Heading4
+            | Self::Heading5
+            | Self::Heading6 => TokenKind::Heading,
+            Self::NotePara
+            | Self::TipPara
+            | Self::ImportantPara
+            | Self::CautionPara
+            | Self::WarningPara => TokenKind::Admonition,
+            Self::BlockImageMacro | Self::TocMacro => TokenKind::BlockMacro,
+            Self::ThematicBreak | Self::PageBreak => TokenKind::Break,
+            Self::OrderedListItem
+            | Self::UnorderedListItem
+            | Self::DescriptionListMarker
+            | Self::CodeCalloutListItem => TokenKind::ListMarker,
+            Self::BlockContinuation => TokenKind::Continuation,
+            Self::TableCell => TokenKind::TableCell,
+            Self::CodeCallout => TokenKind::CodeCallout,
+            Self::Attribute => TokenKind::AttributeEntry,
+            Self::Conditional | Self::Include | Self::StartTag | Self::EndTag => {
+                TokenKind::Directive
+            }
+
+            Self::Strong
+            | Self::Emphasis
+            | Self::Monospace
+            | Self::Mark
+            | Self::UnconstrainedStrong
+            | Self::UnconstrainedEmphasis
+            | Self::UnconstrainedMonospace
+            | Self::UnconstrainedMark
+            | Self::InlineStyle => TokenKind::Formatting,
+            Self::Superscript | Self::Subscript => TokenKind::Script,
+            Self::CharRef => TokenKind::CharRef,
+            Self::OpenDoubleQuote
+            | Self::CloseDoubleQuote
+            | Self::OpenSingleQuote
+            | Self::CloseSingleQuote => TokenKind::CurlyQuote,
+            Self::LineContinuation => TokenKind::LineBreak,
+            Self::AttributeReference => TokenKind::AttributeReference,
+            Self::InlineImageMacro
+            | Self::LinkMacro
+            | Self::AttributeLink
+            | Self::LinkMacroWithAttributes
+            | Self::FootnoteMacro
+            | Self::InlinePassthrough
+            | Self::Hyperlink
+            | Self::Email
+            | Self::InlineAnchor
+            | Self::CrossReference => TokenKind::InlineMacro,
+            Self::PassthroughInlineMacro => TokenKind::OpenPassthrough,
+            Self::InlineMacroClose => TokenKind::MacroClose,
+        }
+    }
+
+    /// Whether the newline after this isn't text: it ends a line that is only markup
+    pub(crate) fn clears_newline_after(self) -> bool {
+        match self {
+            // a term that ends its line: the description starts on the next
+            Self::DescriptionListMarker => true,
+            Self::CommentBlock | Self::Table => false,
+            _ => matches!(
+                self.kind(),
+                TokenKind::BlockAttributes
+                    // (of a verbatim block, only the closing delimiter gets here: the newline
+                    // after an opening one is part of the block's text)
+                    | TokenKind::Delimiter
+                    | TokenKind::Continuation
+                    // an admonition's label line (`[NOTE]`)
+                    | TokenKind::Admonition
+            ),
+        }
     }
 
     /// Tokens that start a block (or a block's attribute or title line) and so end a list item's
     /// text, and the list itself unless a `+` attached the block to the item. Inline tokens,
     /// list and description list markers, `+`, includes, attribute entries and comments don't.
-    pub(crate) fn ends_list_item(&self) -> bool {
+    pub(crate) fn ends_list_item(self) -> bool {
         matches!(
-            self,
-            TokenType::ElementAttributes
-                | TokenType::BlockAnchor
-                | TokenType::BlockLabel
-                | TokenType::Heading1
-                | TokenType::Heading2
-                | TokenType::Heading3
-                | TokenType::Heading4
-                | TokenType::Heading5
-                | TokenType::Heading6
-                | TokenType::SidebarBlock
-                | TokenType::OpenBlock
-                | TokenType::ExampleBlock
-                | TokenType::Table
-                | TokenType::QuoteVerseBlock
-                | TokenType::PassthroughBlock
-                | TokenType::LiteralBlock
-                | TokenType::SourceBlock
-                | TokenType::CommentBlock
-                | TokenType::BlockImageMacro
-                | TokenType::TocMacro
-                | TokenType::PageBreak
-                | TokenType::ThematicBreak
-                | TokenType::NotePara
-                | TokenType::TipPara
-                | TokenType::ImportantPara
-                | TokenType::CautionPara
-                | TokenType::WarningPara
+            self.kind(),
+            TokenKind::BlockAttributes
+                | TokenKind::BlockTitle
+                | TokenKind::Heading
+                | TokenKind::Delimiter
+                | TokenKind::Admonition
+                | TokenKind::BlockMacro
+                | TokenKind::Break
         )
     }
+
+    /// Whether this, on a line of its own, ends the paragraph before it. (So does an admonition's
+    /// label line, but not its label in text, which is the same type)
+    pub(crate) fn ends_paragraph(self) -> bool {
+        matches!(
+            self.kind(),
+            TokenKind::BlockAttributes | TokenKind::Delimiter
+        )
+    }
+
+    /// Whether this starts the text of a paragraph whose style says how to read it (`[verse]`,
+    /// `[pass]`)
+    pub(crate) fn starts_styled_paragraph(self) -> bool {
+        !matches!(
+            self.kind(),
+            TokenKind::NewLine
+                | TokenKind::Eof
+                | TokenKind::Comment
+                | TokenKind::Delimiter
+                | TokenKind::BlockAttributes
+                | TokenKind::BlockTitle
+                | TokenKind::Continuation
+                | TokenKind::AttributeEntry
+                | TokenKind::Directive
+        )
+    }
+
+    /// Markup that, in a table, is more of a cell's text: block markup is only parsed in
+    /// AsciiDoc (`a|`) cells, which we don't support. (Includes still work, and comment lines
+    /// are still comments.)
+    pub(crate) fn is_text_in_table(self) -> bool {
+        // everything that would start a block, and the other markup that belongs to one
+        self != Self::Table
+            && (self.ends_list_item()
+                || matches!(
+                    self.kind(),
+                    TokenKind::AttributeEntry | TokenKind::ListMarker
+                ))
+    }
+
+    /// Whether this, markup elsewhere, is only text in a link's or a cross reference's text, where
+    /// nothing starts a block, and there are no comments or includes, as no line starts there
+    pub(crate) fn is_text_in_link_text(self) -> bool {
+        self.is_text_in_table() || matches!(self, Self::Include | Self::Comment | Self::Table)
+    }
+
+    /// Whether this, markup elsewhere, is only text in reference text (`reftext=`), in which, like
+    /// in Asciidoctor, only formatting and replacements apply
+    pub(crate) fn is_text_in_reference_text(self) -> bool {
+        self.is_text_in_table()
+            || matches!(self, Self::Include | Self::Comment)
+            || matches!(
+                self.kind(),
+                TokenKind::InlineMacro
+                    | TokenKind::OpenPassthrough
+                    | TokenKind::MacroClose
+                    | TokenKind::LineBreak
+            )
+    }
+
+    /// Whether this is markup in a verse, whose other tokens are text. (`pass:[]` isn't
+    /// supported in one: it would end the verse's own text mode)
+    pub(crate) fn is_markup_in_verse(self) -> bool {
+        self.can_be_in_header_line()
+            || matches!(
+                self.kind(),
+                TokenKind::Script
+                    | TokenKind::LineBreak
+                    | TokenKind::InlineMacro
+                    | TokenKind::AttributeReference
+            )
+    }
+
+    /// Whether this can be part of the document title, which takes any inline markup. (The
+    /// lines below the title take less: markup there starts the body.)
+    pub(crate) fn can_be_in_document_title(self) -> bool {
+        self.is_markup_in_verse()
+            || matches!(
+                self.kind(),
+                TokenKind::OpenPassthrough | TokenKind::CurlyQuote
+            )
+    }
+
+    pub(crate) fn can_be_in_document_header(self) -> bool {
+        matches!(
+            self,
+            Self::Heading1 | Self::Attribute | Self::AttributeReference
+        ) || self.can_be_in_header_line()
+    }
+
+    /// Whether this can be in a line of text under the document title (the authors, with their
+    /// email addresses, or the revision)
+    fn can_be_in_header_line(self) -> bool {
+        self == Self::Email
+            || matches!(
+                self.kind(),
+                TokenKind::NewLine
+                    | TokenKind::Text
+                    | TokenKind::Comment
+                    | TokenKind::Formatting
+                    | TokenKind::CharRef
+                    | TokenKind::MacroClose
+            )
+    }
+}
+
+/// The kinds of markup there are, for the rules about what can go where
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TokenKind {
+    NewLine,
+    Text,
+    Comment,
+    Eof,
+    /// Of a block, or of a table
+    Delimiter,
+    /// `[...]` or `[[id]]` above a block
+    BlockAttributes,
+    BlockTitle,
+    Heading,
+    Admonition,
+    BlockMacro,
+    Break,
+    ListMarker,
+    /// The `+` that attaches a block to a list item
+    Continuation,
+    TableCell,
+    CodeCallout,
+    AttributeEntry,
+    /// What says which lines to read: conditionals, includes and their tags
+    Directive,
+    /// A mark, or the style before one
+    Formatting,
+    /// Superscript or subscript
+    Script,
+    CharRef,
+    CurlyQuote,
+    LineBreak,
+    AttributeReference,
+    /// Links, images, footnotes and references, also without a macro's name
+    InlineMacro,
+    /// `pass:[`
+    OpenPassthrough,
+    /// `]`
+    MacroClose,
 }
 
 #[cfg(test)]

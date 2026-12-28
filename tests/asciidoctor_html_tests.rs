@@ -353,3 +353,15 @@ fn test_revision_attributes(#[case] header: &str, #[case] expected: &str) {
     let html = render_asciidoctor_from_str(&format!("= T\n{header}\n\nx\n"));
     assert_html_eq(&select(&html, "#revnumber, #revdate, #revremark"), expected);
 }
+
+/// Attribute references work in every kind of attribute list
+#[rstest]
+#[case::admonition(
+    "[NOTE#{x},role={x}]\ntext\n",
+    "<div id=\"y\" class=\"admonitionblock note y\">"
+)]
+#[case::contents("toc::[title={x}]\n\n== A\n", "class=\"title\">y</div>")]
+fn test_attributes_in_attribute_lists(#[case] body: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_embedded_from_str(&format!("= T\n:toc: macro\n:x: y\n\n{body}"));
+    assert!(html.contains(expected), "{html}");
+}

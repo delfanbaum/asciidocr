@@ -10,7 +10,7 @@ use crate::graph::{
     metadata::{AttributeType, ElementMetadata},
     substitutions::decode_references,
 };
-use crate::scanner::{Token, TokenType};
+use crate::scanner::{Token, TokenKind, TokenType};
 
 use super::Parser;
 
@@ -36,7 +36,7 @@ impl Parser {
                 | TokenType::OrderedListItem
                 | TokenType::BlockContinuation => in_list,
                 TokenType::BlockAnchor | TokenType::ElementAttributes => true,
-                token_type => is_delimiter(token_type),
+                token_type => token_type.kind() == TokenKind::Delimiter,
             };
             if ends {
                 self.close_text_paragraph(asg)?;
@@ -60,21 +60,7 @@ impl Parser {
         };
         let starts = self.open_parse_after_as_text_type.is_none()
             && !self.block_title_open
-            && !is_delimiter(token_type)
-            && !matches!(
-                token_type,
-                TokenType::NewLineChar
-                    | TokenType::Eof
-                    | TokenType::Comment
-                    | TokenType::Attribute
-                    | TokenType::BlockAnchor
-                    | TokenType::ElementAttributes
-                    | TokenType::BlockLabel
-                    | TokenType::BlockContinuation
-                    | TokenType::Include
-                    | TokenType::StartTag
-                    | TokenType::EndTag
-            );
+            && token_type.starts_styled_paragraph();
         starts.then_some(name)
     }
 
@@ -128,22 +114,6 @@ impl Parser {
             None => Err(ParserError::BlockStack(self.line)),
         }
     }
-}
-
-/// Whether the token is the delimiter line of a block
-fn is_delimiter(token_type: TokenType) -> bool {
-    matches!(
-        token_type,
-        TokenType::SidebarBlock
-            | TokenType::OpenBlock
-            | TokenType::ExampleBlock
-            | TokenType::QuoteVerseBlock
-            | TokenType::PassthroughBlock
-            | TokenType::LiteralBlock
-            | TokenType::SourceBlock
-            | TokenType::CommentBlock
-            | TokenType::Table
-    )
 }
 
 /// An empty quote written without delimiters, to hold a paragraph

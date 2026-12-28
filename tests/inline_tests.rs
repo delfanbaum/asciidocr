@@ -804,3 +804,16 @@ fn test_mail_link_without_text() {
     let link = "<a href=\"mailto:a@example.com?cc=b\">a@example.com</a> x";
     assert!(html.contains(link), "{html}");
 }
+
+/// A passthrough ends at its first `]`, whatever that would be the end of elsewhere
+#[rstest]
+#[case::image("pass:[image:a.png[b] c] d\n", "<p>image:a.png[b c] d</p>")]
+#[case::link(
+    "pass:[https://example.com[b] c] d\n",
+    "<p>https://example.com[b c] d</p>"
+)]
+#[case::cross_reference("pass:[<<a,b]c>> d\n", "<p><<a,bc&gt;&gt; d</p>")]
+fn test_brackets_in_a_passthrough(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}

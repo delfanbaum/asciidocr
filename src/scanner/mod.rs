@@ -10,7 +10,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use std::borrow::Cow;
 pub use tokens::Token;
-pub(crate) use tokens::TokenType;
+pub(crate) use tokens::{TokenKind, TokenType};
 
 use conditionals::{Conditional, is_escaped_directive};
 

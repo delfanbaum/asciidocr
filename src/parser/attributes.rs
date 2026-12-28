@@ -51,6 +51,7 @@ impl Parser {
     pub(super) fn fill_in_token(&self, mut token: Token) -> Token {
         let end = match token.token_type() {
             TokenType::BlockImageMacro
+            | TokenType::TocMacro
             | TokenType::InlineImageMacro
             | TokenType::Include
             | TokenType::LinkMacro
@@ -58,6 +59,7 @@ impl Parser {
             | TokenType::BlockAnchor
             | TokenType::ElementAttributes
             | TokenType::InlineStyle => token.lexeme.len(),
+            _ if token.is_admonition_label_line() => token.lexeme.len(),
             TokenType::CrossReference => {
                 let is_macro = token.lexeme.starts_with("xref:");
                 let end = token.lexeme.find(if is_macro { '[' } else { ',' });

@@ -454,12 +454,7 @@ impl Parser {
             }
             // the text is scanned as if it started a line, but nothing in it starts a block, or is
             // a comment or an include, which are only that at the start of a line of the document
-            if token.is_text_in_table()
-                || matches!(
-                    token.token_type(),
-                    TokenType::Include | TokenType::Comment | TokenType::Table
-                )
-            {
+            if token.token_type().is_text_in_link_text() {
                 token.make_text();
             }
             let cols = if token.line == 1 { offset } else { 0 };
@@ -516,7 +511,7 @@ impl Parser {
                 }
                 // like Asciidoctor, only formatting and replacements apply: nothing in it
                 // starts a block, includes a file, or is a macro
-                if token.is_text_in_table() || token.is_text_in_reference_text() {
+                if token.token_type().is_text_in_reference_text() {
                     token.make_text();
                 }
                 token.update_token_loc_offsets_by(line, 0);

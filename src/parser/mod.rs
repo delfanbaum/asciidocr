@@ -309,8 +309,9 @@ impl Parser {
             return Ok(());
         }
         // if we are not starting with a document-heading acceptable token, get out
-        let fits_header = token.can_be_in_document_header()
-            || (self.header_line == HeaderLine::Title && token.can_be_in_document_title());
+        let fits_header = token.token_type().can_be_in_document_header()
+            || (self.header_line == HeaderLine::Title
+                && token.token_type().can_be_in_document_title());
         if self.document_header.is_some() && !fits_header && !self.is_comment(&token) {
             self.check_and_move_header(asg)?;
         }
@@ -318,7 +319,7 @@ impl Parser {
         if token.token_type() == TokenType::BlockContinuation {
             self.make_text_if_not_a_continuation(&mut token, asg)?;
         }
-        if token.is_text_in_table() && self.in_open_table() {
+        if token.token_type().is_text_in_table() && self.in_open_table() {
             let scanned_as_list_item = token.token_type() == TokenType::OrderedListItem;
             token.make_text();
             // (a cell can start with an ellipsis)
@@ -355,7 +356,7 @@ impl Parser {
             match token_type {
                 TokenType::QuoteVerseBlock => {
                     if token.token_type() == TokenType::QuoteVerseBlock
-                        || token.is_markup_in_verse()
+                        || token.token_type().is_markup_in_verse()
                     {
                         self.open_parse_after_as_text_type = Some(token_type);
                     } else {
@@ -413,21 +414,7 @@ impl Parser {
         // like Asciidoctor, an attribute or anchor line, or a delimiter, ends a paragraph (and a
         // list item's text, below); the attributes belong to the block after it. (Not inside a
         // verbatim block, whose text is pending until its closing delimiter)
-        if (token.is_admonition_label_line()
-            || matches!(
-                token.token_type(),
-                TokenType::BlockAnchor
-                    | TokenType::ElementAttributes
-                    | TokenType::SidebarBlock
-                    | TokenType::OpenBlock
-                    | TokenType::ExampleBlock
-                    | TokenType::QuoteVerseBlock
-                    | TokenType::PassthroughBlock
-                    | TokenType::LiteralBlock
-                    | TokenType::SourceBlock
-                    | TokenType::CommentBlock
-                    | TokenType::Table
-            ))
+        if (token.is_admonition_label_line() || token.token_type().ends_paragraph())
             && self.open_parse_after_as_text_type.is_none()
             && self.lists.get(self.block_stack.len()).is_none()
             && self.in_paragraph()
