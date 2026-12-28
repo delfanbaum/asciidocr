@@ -316,3 +316,12 @@ fn test_email() {
         "me@example.com Me (mailto:me@example.com)"
     );
 }
+
+/// Cross references are their text, or what they refer to
+#[test]
+fn test_xref_macros() {
+    assert_eq!(
+        plain("xref:a[*Text*] xref:other.adoc#x[] xref:a[]\n").trim(),
+        "Text other.adoc [a]"
+    );
+}

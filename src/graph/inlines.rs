@@ -1,6 +1,8 @@
 //! Inline elements: text, formatting, links and line breaks
 
+use super::references::{Documents, other_document, xref_target};
 use core::panic;
+use std::path::PathBuf;
 use std::{
     collections::{HashMap, VecDeque},
     fmt::Display,
@@ -349,14 +351,28 @@ impl Inline {
 
     /// Gives a cross reference without text the title of what it refers to, and does the same for
     /// those inside this inline
-    pub(crate) fn attempt_xref_standardization(&mut self, id_hash: &HashMap<String, Vec<Inline>>) {
+    pub(crate) fn attempt_xref_standardization(
+        &mut self,
+        id_hash: &HashMap<String, Vec<Inline>>,
+        documents: &Documents,
+    ) {
         // (before it takes a title, whose own cross references could lead back here)
         for child in self.children_mut() {
-            child.attempt_xref_standardization(id_hash);
+            child.attempt_xref_standardization(id_hash, documents);
         }
         if let Inline::InlineRef(iref) = self
             && matches!(iref.variant, InlineRefVariant::Xref)
         {
+            if let Some((path, id)) = other_document(&iref.target) {
+                if id.is_empty() && id_hash.contains_key(path) {
+                    // `xref:v1.0[]`, an ID that looks like a file's name
+                    iref.target = path.to_string();
+                } else if documents.contains(path, &iref.directory) {
+                    iref.target = id.to_string();
+                } else {
+                    return;
+                }
+            }
             if let Some(ref_text) = id_hash.get(&iref.target) {
                 // an xref's own text (`<<id,text>>`) is kept; the title is for those without one
                 if iref.inlines.is_empty() {
@@ -704,6 +720,10 @@ pub struct InlineRef {
     /// the macro is never closed
     #[serde(skip)]
     markup: String,
+    /// The directory (from the main document's) of the file a cross reference is in, which the
+    /// paths of other documents can be from
+    #[serde(skip)]
+    pub(crate) directory: PathBuf,
 }
 
 impl InlineRef {
@@ -718,21 +738,22 @@ impl InlineRef {
             location,
             open: false,
             markup: String::new(),
+            directory: PathBuf::new(),
         }
     }
 
-    /// An xref (`<<id>>`, or `<<id,text>>`): its target is the ID. One with text of its own is
-    /// open, for the parser to add the text to (see [`xref_text`](Self::xref_text)).
-    pub(crate) fn new_xref_from_token(token: Token) -> Self {
-        let inner = token.text()[2..token.text().len() - 2].to_string();
-        let (target, text) = match inner.split_once(',') {
-            Some((target, text)) => (target.to_string(), Some(text)),
-            None => (inner.clone(), None),
+    /// An xref (`<<id>>`, `<<id,text>>` or `xref:id[text]`): its target is the ID, or another
+    /// document's path (see [`references`](super::references)). The parser adds its text
+    pub(crate) fn new_xref_from_token(token: &Token) -> Self {
+        let (written, is_macro) = match token.lexeme.strip_prefix("xref:") {
+            Some(rest) => (rest.split('[').next().unwrap_or(rest), true),
+            None => {
+                let inner = token.lexeme.trim_start_matches('<').trim_end_matches('>');
+                (inner.split(',').next().unwrap_or(inner), false)
+            }
         };
-        InlineRef {
-            open: text.is_some(),
-            ..InlineRef::new(InlineRefVariant::Xref, target, token.locations())
-        }
+        let target = xref_target(written, is_macro);
+        InlineRef::new(InlineRefVariant::Xref, target, token.locations())
     }
 
     /// The text an xref token gives its reference (`<<id,the text>>`), without the whitespace it
@@ -859,6 +880,7 @@ impl InlineRef {
                 location,
                 open: false,
                 markup: String::new(),
+                directory: PathBuf::new(),
             }
         } else {
             InlineRef::new(InlineRefVariant::Image, target, location)
@@ -1243,7 +1265,7 @@ mod tests {
             can_close: true,
             close_only: false,
         };
-        let inline = InlineRef::new_xref_from_token(token);
+        let inline = InlineRef::new_xref_from_token(&token);
         assert_eq!(inline.variant, InlineRefVariant::Xref);
         assert_eq!(inline.target, "foo".to_string());
     }

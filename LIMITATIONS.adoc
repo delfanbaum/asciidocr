@@ -119,6 +119,7 @@ stylesheet. Known gaps:
   and an ID (`[.role#id]#text#`), but not a bare role (`[role]#text#`)
 * `:sectnums:` doesn't number sections in HTMLBook, whose stylesheets number them
   (as they do appendixes), or in the terminal's table of contents
+* A cross reference has to give an ID, and not a section's title (`<<My section>>`)
 * `:xrefstyle:` is ignored: a cross reference shows a section's title, without its
   number
 * An appendix inside another appendix is lettered after it, where Asciidoctor

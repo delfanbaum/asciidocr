@@ -240,6 +240,10 @@ impl<'a> Scanner<'a> {
             self.current = self.start + length;
             return self.add_token(TokenType::Email, true, 0);
         }
+        if let Some(length) = self.xref_macro_length(self.start) {
+            self.current = self.start + length;
+            return self.add_token_over_lines(TokenType::CrossReference);
+        }
 
         match c {
             '\n' => self.add_token(TokenType::NewLineChar, false, 1),
@@ -1004,17 +1008,17 @@ impl<'a> Scanner<'a> {
         (!self.in_table() || !inside.contains('|')).then_some(length + 6)
     }
 
-    /// The length of what is between a link's brackets, given that its `[` was just read, if there
-    /// are attributes in it
-    fn link_attributes_length(&self) -> Option<usize> {
+    /// The length of what is between a macro's brackets, whose `[` is just before `at`, if it can be
+    /// the macro's text. It can run over lines, but not past the end of the paragraph or the cell
+    fn bracketed_length(&self, at: usize) -> Option<usize> {
         if self.verbatim.is_some() {
             return None;
         }
-        let rest = &self.source[self.current..];
+        let rest = &self.source[at..];
         let paragraph = rest.split("\n\n").next().unwrap_or_default();
         let length = link_text::closing_bracket(paragraph)?;
         let inside = &paragraph[..length];
-        // a line that could be markup for a block, or an include, isn't the link's
+        // a line that could be markup for a block, or an include, isn't the macro's
         let is_text = |line: &str| {
             line.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '"' | '\'' | '('))
                 && !line.contains("::")
@@ -1022,12 +1026,38 @@ impl<'a> Scanner<'a> {
         let fits = inside.split('\n').skip(1).all(is_text)
             // (a cell ends at its separator, whatever is around it)
             && (!self.in_table() || !inside.contains('|'));
+        fits.then_some(length)
+    }
+
+    /// The length of the cross reference macro (`xref:id[text]`) that starts here, if one does
+    fn xref_macro_length(&self, at: usize) -> Option<usize> {
+        let target = self.source.get(at..)?.strip_prefix("xref:")?;
+        if self.source[..at].ends_with('\\')
+            || !target.starts_with(|c| is_in_word(c) || "#/.:{".contains(c))
+        {
+            return None;
+        }
+        let bracket = target
+            .find(['[', '\n'])
+            .filter(|end| target[*end..].starts_with('['))?;
+        if self.in_table() && target[..bracket].contains('|') {
+            return None;
+        }
+        let inside = "xref:".len() + bracket + 1;
+        Some(inside + self.bracketed_length(at + inside)? + 1)
+    }
+
+    /// The length of what is between a link's brackets, given that its `[` was just read, if there
+    /// are attributes in it
+    fn link_attributes_length(&self) -> Option<usize> {
+        let length = self.bracketed_length(self.current)?;
+        let inside = &self.source[self.current..self.current + length];
         let has_attributes = if self.source[self.start..].starts_with("mailto:") {
             link_text::has_mail_attributes(inside)
         } else {
             link_text::has_attributes(inside)
         };
-        (fits && has_attributes).then_some(length)
+        has_attributes.then_some(length)
     }
 
     /// Whether an ID on inline text starts at the token's `[` (`[#id]*text*`): what follows the
@@ -1194,6 +1224,7 @@ impl<'a> Scanner<'a> {
             && !self.starts_parens_symbol(self.current)
             && !self.starts_right_arrow(self.current)
             && self.email_length(self.current).is_none()
+            && self.xref_macro_length(self.current).is_none()
             && !self.source.as_bytes()[self.current..].starts_with(b"\\]")
             && !self.starts_anchor_or_escape(self.current)
             && (!self.in_table() || !self.at_cell_separator())
@@ -1431,18 +1462,10 @@ impl<'a> Scanner<'a> {
         }
         let rest = &self.source[self.current..];
         let path = REST.find(rest)?.as_str();
-        if let Some(text) = rest[path.len()..].strip_prefix('[') {
-            let paragraph = text.split("\n\n").next().unwrap_or_default();
-            // a line that could be markup for a block isn't the link's
-            let is_text =
-                |line: &str| line.starts_with(char::is_alphanumeric) && !line.contains("::");
-            if let Some(length) = link_text::closing_bracket(paragraph)
-                && paragraph[..length].split('\n').skip(1).all(is_text)
-                // (a cell ends at its separator, whatever is around it)
-                && (!self.in_table() || !paragraph[..length].contains('|'))
-            {
-                return Some(path.len() + length + 2);
-            }
+        if rest[path.len()..].starts_with('[')
+            && let Some(length) = self.bracketed_length(self.current + path.len() + 1)
+        {
+            return Some(path.len() + length + 2);
         }
         // punctuation at the end isn't part of a URL (and could be a description list's `::`)
         let path = path.trim_end_matches([':', '.', ',', ';', '!', '?', '_']);

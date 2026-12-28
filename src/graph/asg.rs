@@ -1,5 +1,6 @@
 //! The graph of a whole document
 
+use super::references::Documents;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -68,6 +69,9 @@ pub struct Asg {
     /// The directory the document is in, from which backends that read its targets (images)
     /// find them; empty, for the current directory, if the document isn't a file
     pub(crate) base_directory: PathBuf,
+    #[serde(skip)]
+    /// The files this document is made of, for cross references to them
+    pub(crate) documents: Documents,
     /// Document contents (none is no `blocks`, as in the AsciiDoc TCK)
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<Block>,
@@ -111,6 +115,7 @@ impl Asg {
             document_id_hash: HashMap::new(),
             inline_ids: HashSet::new(),
             base_directory: PathBuf::new(),
+            documents: Documents::default(),
             blocks: vec![],
             location: vec![Location::default()],
         }
@@ -256,10 +261,14 @@ impl Asg {
     /// the relevant text is displayed as a part of the link; if the xref is missing or not a
     /// title, notify the user
     fn consolidate_xrefs(&mut self) {
+        // one to the document itself (`xref:main.adoc[]`) has no ID, and shows its title
+        let title = self.header.as_ref().map(|header| header.title.clone());
+        self.document_id_hash
+            .insert(String::new(), title.unwrap_or_default());
         for block in self.blocks.iter_mut() {
             for inline in block.inlines_mut() {
                 // easier to push the matching down to the Inline enum
-                inline.attempt_xref_standardization(&self.document_id_hash);
+                inline.attempt_xref_standardization(&self.document_id_hash, &self.documents);
             }
         }
     }

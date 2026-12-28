@@ -172,6 +172,7 @@ impl Token {
             | TokenType::AttributeLink
             | TokenType::LinkMacroWithAttributes
             | TokenType::InlinePassthrough => true,
+            TokenType::CrossReference => self.lexeme.starts_with("xref:"),
             TokenType::InlineStyle => self.lexeme.starts_with("[#"),
             _ => false,
         };
@@ -362,11 +363,12 @@ impl Token {
                     self.token_type = TokenType::Text
                 }
             }
-            TokenType::CrossReference => {
+            // (the scanner has checked a macro)
+            TokenType::CrossReference if !self.lexeme.starts_with("xref:") => {
                 // no spaces or newlines in the ID; the text after a comma (`<<id,the text>>`) can
                 // have spaces
                 let id = self.lexeme.split(',').next().unwrap_or_default();
-                if id.contains(' ') || self.lexeme.contains('\n') {
+                if id.contains(' ') || id == "<<" || self.lexeme.contains('\n') {
                     self.token_type = TokenType::Text
                 }
             }

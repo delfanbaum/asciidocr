@@ -249,3 +249,15 @@ fn email_addresses_are_links() {
         "{links}"
     );
 }
+
+/// A cross reference to another document is a link to its Word file; one to an ID isn't affected
+#[test]
+fn cross_references_to_other_documents_are_links() {
+    let [document, links] = rendered_docx_parts(
+        "[[a]]\n== Title\n\nxref:a[] xref:dir/other.adoc#x[Text] <<other.adoc#x>>\n",
+        ["word/document.xml", "word/_rels/document.xml.rels"],
+    );
+    assert_eq!(document.matches("<w:hyperlink ").count(), 3);
+    assert!(links.contains(r#"Target="dir/other.docx""#), "{links}");
+    assert!(document.contains(">other.docx<"), "{document}");
+}

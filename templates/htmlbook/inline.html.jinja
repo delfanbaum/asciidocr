@@ -49,8 +49,9 @@
             {%- set ref = inline.target -%}
             {%- set target_attr = "href" -%}
         {%- elif inline.variant == "xref" -%}
-            {%- set data_type = "xref" -%}
-            {%- set ref = "#" ~ inline.target -%}
+            {#- (HTMLBook's cross references are to the same document) -#}
+            {%- set data_type = "xref" if not xref_document(inline.target) -%}
+            {%- set ref = xref_address(inline.target) -%}
             {%- set target_attr = "href" -%}
         {%- elif inline.variant == "image" -%}
             {%- set inline_tag = "img" -%}

@@ -646,3 +646,59 @@ fn test_no_link_in_a_link_from_an_attribute() {
     assert_eq!(html.matches("<a ").count(), 2, "{html}");
     assert!(html.contains(">see https://a.com/c now</a>"), "{html}");
 }
+
+/// Cross references in a book of several files: ones to an included file are to the same document,
+/// whether the path is from the main file or from the one it's in
+#[test]
+fn test_xrefs_between_included_files() {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    std::fs::create_dir(dir.path().join("ch")).expect("Unable to make a directory");
+    let write = |name: &str, text: &str| {
+        std::fs::write(dir.path().join(name), text).expect("Unable to write a file")
+    };
+    write(
+        "ch/one.adoc",
+        "[[one]]\n== One\n\n<<two.adoc#two>> xref:ch/two.adoc#two[T] xref:../main.adoc[]\n",
+    );
+    write(
+        "ch/two.adoc",
+        "[[two]]\n== Two\n\nxref:three.adoc#x[T] xref:one.adoc[T]\n",
+    );
+    let graph = asciidocr::parser::Parser::new(dir.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new(
+            "= Main\n\ninclude::ch/one.adoc[]\n\ninclude::ch/two.adoc[]\n",
+        ))
+        .expect("Failed to parse document");
+    let html = asciidocr::backends::htmlbook::render_htmlbook_embedded(&graph)
+        .expect("Failed to render document");
+    let links = common::html::select(&html, "p a");
+    common::html::assert_html_eq(
+        &links,
+        r##"<a data-type="xref" href="#two">Two</a>
+        <a data-type="xref" href="#two">T</a>
+        <a data-type="xref" href="#">Main</a>
+        <a href="three.html#x">T</a>
+        <a data-type="xref" href="#">T</a>"##,
+    );
+}
+
+/// What is not a cross reference, and an ID that looks like a file's name
+#[rstest]
+#[case::no_target("xref:[T]\n", "xref:[T]")]
+#[case::never_closed("xref:a[T\n", "xref:a[T")]
+#[case::over_paragraphs("xref:a[T\n\nU]\n", "xref:a[TU]")]
+#[case::over_cells("|===\n|xref:a[T|U]\n|===\n", "xref:a[TU]")]
+#[case::in_link("https://a.com[see xref:a[T],role=r]\n", "see xref:a[T]")]
+#[case::empty("<<,T>>\n", "<<,T>>")]
+fn test_not_an_xref(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(common::parsed_text(adoc), expected);
+}
+
+#[test]
+fn test_xref_to_an_id_with_a_dot() {
+    let html = common::render_htmlbook_embedded_from_str(
+        "[[v1.0]]\n== Version\n\nxref:v1.0[] xref:notes.pdf[]\n",
+    );
+    assert!(html.contains(r##"href="#v1.0">Version</a>"##), "{html}");
+    assert!(html.contains(r#"href="notes.pdf">notes.pdf</a>"#), "{html}");
+}

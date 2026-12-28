@@ -1,5 +1,6 @@
 //! Inlines: text, spans, links, cross references, footnotes, images and other inline macros
 
+use crate::scanner::link_text;
 use log::warn;
 
 use crate::scanner::{Token, TokenType};
@@ -16,6 +17,16 @@ use crate::{
 
 use super::Parser;
 
+/// Where the text of an `xref:id[text]` macro starts, and the text
+fn xref_macro_text(token: &Token) -> (usize, &str) {
+    let start = token
+        .lexeme
+        .find('[')
+        .map_or(token.lexeme.len(), |at| at + 1);
+    let inside = &token.lexeme[start..];
+    (start, inside.strip_suffix(']').unwrap_or(inside))
+}
+
 /// Whether this is the start of a URL, or of a `link:` or `mailto:` macro
 fn starts_url(text: &str) -> bool {
     ["http://", "https://", "link:", "mailto:"]
@@ -26,7 +37,7 @@ fn starts_url(text: &str) -> bool {
 
 /// Whether there could be a link, an image or a cross reference in an attribute's value
 fn has_link(value: &str) -> bool {
-    ["://", "@", "link:", "image:", "<<"]
+    ["://", "@", "link:", "image:", "xref:", "<<"]
         .iter()
         .any(|markup| value.contains(markup))
 }
@@ -286,20 +297,37 @@ impl Parser {
         token: Token,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
-        let Some(text) = InlineRef::xref_text(&token) else {
-            self.push_link(Inline::InlineRef(InlineRef::new_xref_from_token(token)));
-            return Ok(());
+        let is_macro = token.lexeme.starts_with("xref:");
+        // like Asciidoctor, one in a link's text is text
+        if is_macro && self.in_link_text() {
+            return self.parse_text(token);
+        }
+        let mut reference = InlineRef::new_xref_from_token(&token);
+        reference.directory = self.file_directory();
+        let (text, start) = if is_macro {
+            let (start, inside) = xref_macro_text(&token);
+            if link_text::has_named_attributes(inside) {
+                let link = LinkText::from_token(&token, |text| self.fill_in_attributes(text));
+                reference.metadata = link.metadata;
+                (link.text, link.start)
+            } else {
+                (inside.to_string(), start)
+            }
+        } else {
+            let text = InlineRef::xref_text(&token).unwrap_or_default();
+            let start = token.lexeme.len() - text.len() - 2;
+            (text, start)
         };
-        // an xref with its own text (`<<id,the *A* section>>`): the text is parsed like a link
-        // macro's, into the open xref, which then closes
-        let (line, col) = (token.line, token.startcol);
-        self.push_link(Inline::InlineRef(InlineRef::new_xref_from_token(
-            token.clone(),
-        )));
-        // (the text's tokens start at column 1, so this is one less than the text's column)
-        let offset = col + token.lexeme.len() - text.len() - 3;
-        self.parse_reference_text(&text, line, offset, asg)?;
-        self.parse_inline_macro_close(token)
+        // the text (`<<id,the *A* section>>`) is parsed like a link macro's, into the open xref,
+        // which then closes
+        reference.open = !text.is_empty();
+        let has_text = reference.open;
+        self.push_link(Inline::InlineRef(reference));
+        if !has_text {
+            return Ok(());
+        }
+        self.parse_reference_text(&text, token.line, token.startcol - 1 + start, asg)?;
+        self.parse_inline_macro_close(token.closing_bracket())
     }
 
     /// An attribute reference with the rest of a URL or a link's text after it

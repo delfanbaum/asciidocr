@@ -1,6 +1,7 @@
 //! What the HTML backends share: rendering their templates, escaping and section IDs
 
 use crate::graph::inlines::without_footnotes;
+use crate::graph::references::{converted_path, other_document};
 use jiff::ZonedDateTime;
 use log::warn;
 use minijinja::{AutoEscape, Environment, Value, context, value::Serde};
@@ -191,6 +192,18 @@ pub(super) fn render(
         Some(id)
     });
     env.add_function("link_rel", |metadata: Value| link_rel(&metadata));
+    // where a cross reference goes: an ID, or another document, which would be HTML too
+    env.add_function("xref_address", |target: String| {
+        match other_document(&target) {
+            Some((path, "")) => converted_path(path, "html"),
+            Some((path, id)) => format!("{}#{id}", converted_path(path, "html")),
+            None => format!("#{target}"),
+        }
+    });
+    // the other document a cross reference goes to, or none
+    env.add_function("xref_document", |target: String| -> Option<String> {
+        other_document(&target).map(|(path, _)| converted_path(path, "html"))
+    });
     env.add_function("open_block_style", |block: Value| -> Option<String> {
         open_block_style(&block)
     });

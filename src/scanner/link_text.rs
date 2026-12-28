@@ -59,9 +59,11 @@ pub(super) fn closing_bracket(text: &str) -> Option<usize> {
 
 /// Whether what is between a link's brackets is more than its text
 pub(super) fn has_attributes(inside: &str) -> bool {
-    if without_window_mark(inside).is_some() {
-        return true;
-    }
+    without_window_mark(inside).is_some() || has_named_attributes(inside)
+}
+
+/// Whether there are attributes (`role=big`) between a macro's brackets
+pub(crate) fn has_named_attributes(inside: &str) -> bool {
     // (arrows aren't attributes)
     outside_macros(inside).any(|(at, character)| {
         character == '=' && !inside[at + 1..].starts_with('>') && !inside[..at].ends_with('<')

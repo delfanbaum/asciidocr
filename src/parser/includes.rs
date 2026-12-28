@@ -210,6 +210,7 @@ impl Parser {
             return Ok(());
         }
         self.included_files.push(resolved_target.clone());
+        asg.documents.add(&self.file_directory().join(&target));
         self.file_stack.push(target.clone());
 
         let current_block_stack_len = self.block_stack.len();
@@ -260,6 +261,14 @@ impl Parser {
             line,
             files: self.file_stack.clone(),
         });
+    }
+
+    /// The directory of the file being parsed, from the main document's
+    pub(super) fn file_directory(&self) -> PathBuf {
+        self.file_stack
+            .iter()
+            .filter_map(|file| Path::new(file).parent())
+            .collect()
     }
 
     fn resolve_target(&self, token_line: usize, target: &str) -> Result<PathBuf, ParserError> {

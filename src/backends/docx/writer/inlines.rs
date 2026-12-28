@@ -2,6 +2,7 @@
 
 use super::verse::is_verbatim;
 use crate::graph::inlines::without_footnotes;
+use crate::graph::references::{converted_path, other_document};
 use crate::graph::substitutions::decode_references;
 use docx_rs::{
     BreakType, Footnote, Hyperlink, HyperlinkData, HyperlinkType, Paragraph, Run, RunChild,
@@ -326,6 +327,21 @@ impl DocxWriter {
                         .map(as_link_text)
                         .collect();
                     LinkTarget::Address(iref.target.clone())
+                })
+            }
+            InlineRefVariant::Xref if other_document(&iref.target).is_some() => {
+                let path = other_document(&iref.target).map_or("", |(path, _)| path);
+                let path = converted_path(path, "docx");
+                if runs.is_empty() {
+                    runs = vec![styled_run(&path, variants)];
+                }
+                // (without the ID: bookmarks have names of their own)
+                (!self.text.in_footnote).then(|| {
+                    runs = std::mem::take(&mut runs)
+                        .into_iter()
+                        .map(as_link_text)
+                        .collect();
+                    LinkTarget::Address(path)
                 })
             }
             InlineRefVariant::Xref => {

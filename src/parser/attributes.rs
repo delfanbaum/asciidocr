@@ -55,7 +55,11 @@ impl Parser {
             | TokenType::BlockAnchor
             | TokenType::ElementAttributes
             | TokenType::InlineStyle => token.lexeme.len(),
-            TokenType::CrossReference => token.lexeme.find(',').unwrap_or(token.lexeme.len()),
+            TokenType::CrossReference => {
+                let is_macro = token.lexeme.starts_with("xref:");
+                let end = token.lexeme.find(if is_macro { '[' } else { ',' });
+                end.unwrap_or(token.lexeme.len())
+            }
             _ => return token,
         };
         if token.lexeme[..end].contains('{') {

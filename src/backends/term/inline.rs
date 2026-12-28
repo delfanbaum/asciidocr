@@ -1,5 +1,6 @@
 //! Inline elements as runs of styled text
 
+use crate::graph::references::other_document;
 use std::rc::Rc;
 
 use anstyle::Style;
@@ -171,7 +172,11 @@ impl Renderer<'_> {
                 let text = without_footnotes(&reference.inlines);
                 let context = styled(style::UNDERLINE);
                 if text.is_empty() {
-                    runs.push(Run::new(format!("[{}]", reference.target), context.style).at(line));
+                    let text = match other_document(&reference.target) {
+                        Some((path, _)) => sanitize(path).to_string(),
+                        None => format!("[{}]", reference.target),
+                    };
+                    runs.push(Run::new(text, context.style).at(line));
                 } else {
                     let mut text = self.runs(&text, context);
                     // the text is from the title, not from this line

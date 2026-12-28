@@ -67,8 +67,12 @@
     {%- set img -%}<img src="{{ inline.target | escape_attr }}" alt="{{ alt_text(inline.target, inline.metadata) }}">{%- endset -%}
     <span class="image">{{ linked_image(inline.metadata, img) }}</span>
 {%- elif inline.name == "ref" and inline.variant == "xref" -%}
-    <a href="#{{ inline.target | escape_attr }}">
-    {%- if inline.inlines -%}{{- render_inlines(inline.inlines) -}}{%- else -%}[{{ inline.target | escape_text }}]{%- endif -%}
+    {%- set document = xref_document(inline.target) -%}
+    <a href="{{ xref_address(inline.target) | escape_attr }}"
+    {%- if inline.metadata and inline.metadata.roles %} class="{{ inline.metadata.roles | join(" ") | escape_attr }}"{% endif -%}>
+    {%- if inline.inlines -%}{{- render_inlines(inline.inlines) -}}
+    {%- elif document -%}{{- document | escape_text -}}
+    {%- else -%}[{{ inline.target | escape_text }}]{%- endif -%}
     </a>
 {%- elif inline.value -%}
     {{- inline.value | escape_text if inline.name == "text" else inline.value -}}
