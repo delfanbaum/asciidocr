@@ -203,3 +203,22 @@ fn test_section_numbers() {
     // in the table of contents, and as the heading
     assert_eq!(texts.iter().filter(|text| *text == "1.1. Sub").count(), 2);
 }
+
+/// A `toc::[]` macro can have a title of its own, and an ID to link to
+#[test]
+fn test_contents_macro_title_and_id() {
+    let adoc = "= T\n:toc: macro\n\n[#here]\ntoc::[title=\"Inside & out\"]\n\nSee <<here,it>>.\n\n== One\n";
+    assert_eq!(
+        contents(adoc)[0],
+        ("TOCHeading".to_string(), "Inside & out".to_string())
+    );
+    let (target, _) = links(adoc)
+        .into_iter()
+        .find(|(_, text)| text == "it")
+        .unwrap();
+    assert!(
+        bookmarks(adoc).contains(&(target, "Inside & out".to_string())),
+        "{:?}",
+        bookmarks(adoc)
+    );
+}

@@ -50,12 +50,7 @@ impl DocxWriter {
     /// Puts the bookmark for an ID at the start of what has been written since `start`. If
     /// that is nothing, the bookmark waits for what comes next.
     pub(super) fn place_bookmark(&mut self, docx: &mut Docx, start: usize, id: Option<String>) {
-        if let Some(id) = id
-            && !self.bookmarked.contains(&id)
-            && !self.waiting_bookmarks.contains(&id)
-        {
-            self.waiting_bookmarks.push(id);
-        }
+        self.add_to_waiting_bookmarks(id);
         if self.waiting_bookmarks.is_empty() {
             return;
         }
@@ -67,6 +62,16 @@ impl DocxWriter {
             .find_map(first_paragraph)
         {
             self.add_waiting_bookmarks(para);
+        }
+    }
+
+    /// Has the bookmark for an ID wait for the next paragraph, unless it has a place already
+    pub(super) fn add_to_waiting_bookmarks(&mut self, id: Option<String>) {
+        if let Some(id) = id
+            && !self.bookmarked.contains(&id)
+            && !self.waiting_bookmarks.contains(&id)
+        {
+            self.waiting_bookmarks.push(id);
         }
     }
 

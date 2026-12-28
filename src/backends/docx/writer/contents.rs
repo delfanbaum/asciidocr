@@ -63,6 +63,8 @@ impl DocxWriter {
         } else {
             self.add_inlines_to_para(Paragraph::new(), &block.caption)
         };
+        // (the contents aren't a paragraph, which is what a block's ID otherwise goes to)
+        self.add_to_waiting_bookmarks(attribute("id").cloned());
         self.add_contents(docx, title, levels);
     }
 
