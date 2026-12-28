@@ -203,7 +203,12 @@ impl Block {
         }
     }
 
-    pub(crate) fn consolidate_table_info(&mut self) -> Result<(), BlockError> {
+    /// Works out a table's columns and whether its first row is a header.
+    /// `starts_with_blank_line`: there is one right after its opening delimiter
+    pub(crate) fn consolidate_table_info(
+        &mut self,
+        starts_with_blank_line: bool,
+    ) -> Result<(), BlockError> {
         let Block::ParentBlock(table) = self else {
             return Err(BlockError::IncorrectCall);
         };
@@ -235,10 +240,11 @@ impl Block {
                 .map(|location| location.line)
                 .fold(first_row_end, usize::max);
         }
-        let next_line = match table.blocks.get(cells_in_first_row) {
-            Some(cell) => Some(cell.line()?),
-            None => table.location.last().map(|end| end.line),
-        };
+        // (this can't go by the lines' numbers: comments, conditionals and includes have lines too)
+        let blank_line_after = matches!(
+            table.blocks.get(cells_in_first_row - 1),
+            Some(Block::TableCell(cell)) if cell.before_blank_line
+        );
         let asks_for = |wanted: &str| {
             table.metadata.as_ref().is_some_and(|metadata| {
                 // `[%header]`, `[options="header"]` or `[opts="header"]`
@@ -254,12 +260,9 @@ impl Block {
         // an implicit header: a first row of several cells on one line, directly under the
         // delimiter, with a blank line after it
         let implicit_header = cells_in_first_row >= 2
-            && first_cell_line == table.location[0].line + 1
+            && !starts_with_blank_line
             && first_row_end == first_cell_line
-            // (a table that is never closed can end on its first row's line)
-            && next_line.is_some_and(|line| {
-                line != first_cell_line && line != first_cell_line + 1
-            })
+            && blank_line_after
             && !asks_for("noheader");
         // or one asked for: `[%header]` or `[options="header"]`
         let explicit_header = asks_for("header");
@@ -1506,6 +1509,9 @@ pub struct TableCell {
     /// A blank line has ended a paragraph, so any more text starts another
     #[serde(skip)]
     paragraph_ended: bool,
+    /// There is a blank line in or after the cell
+    #[serde(skip)]
+    before_blank_line: bool,
     /// The cell's attributes
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<ElementMetadata>,
@@ -1554,6 +1560,7 @@ impl TableCell {
     /// Ends the current paragraph at a blank line; one before any text ends nothing
     pub(crate) fn end_paragraph(&mut self) {
         self.paragraph_ended = !self.inlines.is_empty();
+        self.before_blank_line = true;
     }
 
     pub(crate) fn new_from_token(token: Token) -> Self {
@@ -1563,6 +1570,7 @@ impl TableCell {
             inlines: vec![],
             paragraph_starts: vec![],
             paragraph_ended: false,
+            before_blank_line: false,
             metadata: None,
             location: token.locations(),
         }

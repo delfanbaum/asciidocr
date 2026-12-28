@@ -1,0 +1,86 @@
+:x: 1
+
+.A comment, then a row
+|===
+|a|b
+// c
+|c|d
+|===
+
+.Shown lines, then a blank one
+|===
+|a|b
+ifdef::x[]
+|c|d
+endif::[]
+
+|e|f
+|===
+
+.Lines that aren't shown, then a row
+|===
+|a|b
+ifndef::x[]
+|c|d
+endif::[]
+|e|f
+|===
+
+.A header: a blank line after lines that aren't shown
+|===
+|a|b
+ifndef::x[]
+|c|d
+endif::[]
+
+|e|f
+|===
+
+.A header: a blank line, then a condition
+|===
+|a|b
+
+ifdef::x[]
+|c|d
+endif::[]
+|===
+
+.A header after a condition
+|===
+ifdef::x[]
+|a|b
+
+endif::[]
+|c|d
+|===
+
+.A header after a comment
+|===
+// c
+|a|b
+
+|c|d
+|===
+
+.No header: a blank line first
+|===
+
+|a|b
+
+|c|d
+|===
+
+.A header with an empty cell
+|===
+|a|
+
+|c|d
+|===
+
+.Text on the next line
+|===
+|a|b
+c
+
+|c|d
+|===

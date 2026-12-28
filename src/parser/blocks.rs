@@ -524,7 +524,8 @@ impl Parser {
             delimited_block.consolidate_locations();
         }
         if delimited_block.is_table() {
-            delimited_block.consolidate_table_info()?;
+            let starts_with_blank_line = std::mem::take(&mut self.table_starts_with_blank_line);
+            delimited_block.consolidate_table_info(starts_with_blank_line)?;
         }
         self.complete_block(delimited_block, asg)
     }

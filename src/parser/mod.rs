@@ -72,6 +72,8 @@ pub struct Parser {
     preset_attributes: Vec<PresetAttribute>,
     /// How many conditionals the current text is in
     conditional_depth: usize,
+    /// whether a blank line comes before the first cell of the open table
+    table_starts_with_blank_line: bool,
     /// holding ground for graph blocks until it's time to push to the main graph
     block_stack: Vec<Block>,
     /// the open lists, kept off the block stack until they are complete
@@ -168,6 +170,7 @@ impl Parser {
             document_attributes: HashMap::new(),
             preset_attributes: vec![],
             conditional_depth: 0,
+            table_starts_with_blank_line: false,
             block_stack: vec![],
             lists: ListContext::default(),
             inline_stack: VecDeque::new(),
@@ -657,6 +660,8 @@ impl Parser {
                     cell.end_paragraph();
                 }
                 self.dangling_newline = None;
+            } else if self.block_stack.last().is_some_and(Block::is_table) {
+                self.table_starts_with_blank_line = true;
             }
         } else if [TokenType::NewLineChar, TokenType::Eof].contains(&self.last_token_type) {
             // clear any dangling newline
