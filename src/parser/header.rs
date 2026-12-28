@@ -45,6 +45,17 @@ pub(super) struct PresetAttribute {
     is_default: bool,
 }
 
+/// An attribute entry's value, with the lines it goes on to (after a ` \\`) joined by spaces
+fn joined_lines(value: &str) -> String {
+    let lines: Vec<&str> = value
+        .split('\n')
+        .map(|line| line.strip_suffix(" \\").unwrap_or(line).trim())
+        // (`+ \\` is a line break, which a value can't have here)
+        .map(|line| line.strip_suffix(" +").unwrap_or(line))
+        .collect();
+    lines.join(" ")
+}
+
 impl Parser {
     /// Sets a document attribute for the documents parsed from here on, or unsets it if `value`
     /// is `None`. It takes the place of any `:name:` entries in the document, unless `is_default`,
@@ -108,7 +119,7 @@ impl Parser {
         };
         if !self.is_locked(unset_name(key).unwrap_or(key)) {
             // a value has the other attributes' values as they are now
-            let value = self.fill_in_attributes(value.trim());
+            let value = self.fill_in_attributes(&joined_lines(value));
             self.enter_attribute(key, &value, asg);
         }
         Ok(())

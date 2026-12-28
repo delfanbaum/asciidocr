@@ -963,22 +963,20 @@ conformance becomes a number we track.
   written, as in Asciidoctor (*decided* 2026-12-27). After closing punctuation or
   formatting (`"So"--and`), which Asciidoctor leaves alone, they are still one
 * [x] `` `+*+` `` (a passthrough in backticks) came out as empty code spans
-* [ ] Quoted positional attributes: single quotes are kept (`[source,'python']`)
+* [x] Quoted positional attributes: single quotes were kept (`[source,'python']`)
 * [ ] Backslash escapes (`\*x*`, `\...`, `\(C)`) leave the backslash in
   the output
 * [x] Formatting next to typographic quotes (`“*quoted*”`, `«*y*»`) wasn't
   applied: the scanner didn't see non-ASCII characters beside a mark. A mark
   left beside a quote could also open a span that ran on to a much later mark
-* [ ] A value continued with a trailing `\` (`:name: first \`, then `second`)
-  loses the following lines: the value ends with the `\`, and in the body they
-  become a paragraph
+* [x] A value continued with a trailing `\` (`:name: first \`, then `second`)
+  lost the following lines
 * [x] `xref:id[text]` was output as text, and a cross reference to another
   document (`<<other.adoc#x>>`) linked to `#other.adoc#x`. One to an included
   file is to this document
 * [ ] Cross references by title (`<<Section title>>`), which are kept as text if
   the title has a space in it, and aren't found otherwise
-* [ ] A URL in angle brackets (`<https://x.com>`) keeps them; Asciidoctor drops
-  them
+* [x] A URL in angle brackets (`<https://x.com>`) kept them
 * [ ] Some highlights with a role (`+([.note]#text#)+`) in a long document are
   left as text; not yet reduced to a small example
 

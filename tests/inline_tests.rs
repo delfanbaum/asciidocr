@@ -487,13 +487,19 @@ fn test_non_ascii_cross_references(#[case] adoc: &str, #[case] expected: &str) {
     assert!(html.contains(expected), "{html}");
 }
 
-/// A bare URL doesn't take the `>` or quotation mark that closes what's around it
+/// A bare URL doesn't take the `>` or quotation mark that closes what's around it. (Angle brackets
+/// right around one aren't text)
 #[rstest]
 #[case::angle_brackets(
     "A <https://x.com> link.\n",
-    "&lt;<a href=\"https://x.com\" class=\"bare\">https://x.com</a>&gt; link."
+    "A <a href=\"https://x.com\" class=\"bare\">https://x.com</a> link."
 )]
-#[case::angle_brackets_and_period("<https://x.com>.\n", "https://x.com</a>&gt;.")]
+#[case::angle_brackets_and_period("<https://x.com>.\n", ">https://x.com</a>.")]
+#[case::angle_brackets_and_parentheses(
+    "(<https://x.com>)\n",
+    "(<a href=\"https://x.com\" class=\"bare\">https://x.com</a>)"
+)]
+#[case::in_an_angle("a <b https://x.com> c\n", "https://x.com</a>&gt; c")]
 #[case::quotes(
     "\"https://x.com/q\"\n",
     "\"<a href=\"https://x.com/q\" class=\"bare\">https://x.com/q</a>\""
@@ -734,4 +740,24 @@ fn test_plus_signs(#[case] adoc: &str, #[case] expected: &str) {
 #[case::after_punctuation("So!--and\n", "So!&#8212;and")]
 fn test_dashes(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(common::parsed_text(adoc), expected);
+}
+
+/// Quotes around positional attributes aren't part of them, whichever kind they are
+#[rstest]
+#[case::single("[quote,'Doe, Jane','A \"B\"']\n")]
+#[case::double("[quote,\"Doe, Jane\",'A \"B\"']\n")]
+fn test_quoted_positional_attributes(#[case] line: &str) {
+    let html = common::render_htmlbook_embedded_from_str(&format!("{line}____\nb\n____\n"));
+    assert!(html.contains("Doe, Jane"), "{html}");
+    assert!(html.contains("A \"B\""), "{html}");
+    assert!(!html.contains("'"), "{html}");
+}
+
+/// Lines like continued attribute entries, which in a listing are only text
+#[test]
+fn test_no_continued_attributes_in_a_listing() {
+    assert_eq!(
+        common::block_outline("----\n:a: b \\\n----\n\nc\n"),
+        "listing \"\n:a: b \\\n\" paragraph \"c\""
+    );
 }

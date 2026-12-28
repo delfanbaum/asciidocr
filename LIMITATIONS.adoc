@@ -132,7 +132,7 @@ stylesheet. Known gaps:
   output has the title, subtitle and authors, but embedded HTMLBook output has no
   header; DOCX only puts the first author's name in the running header
 * `:authors:` (several authors in one attribute entry); use an author line
-* Attribute values that go on to further lines (ending `\` or `+ \`)
+* Line breaks in attribute values (a line ending `+ \`), which become spaces
 * https://docs.asciidoctor.org/asciidoc/latest/document/doctype/[Document types]:
   `article` and `book` are recognized, and so are a book's parts, chapters and
   special sections, and the HTML and DOCX backends render them. `manpage` and

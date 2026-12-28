@@ -282,6 +282,13 @@ impl<'a> Scanner<'a> {
                     self.add_token(TokenType::CharRef, false, 0)
                 } else if self.peek() == '<' {
                     self.add_cross_reference()
+                } else if let Some(length) = self.bracketed_url_length() {
+                    self.current = self.start + length;
+                    let mut token = self.add_token(TokenType::Hyperlink, true, 0)?;
+                    let url = token.lexeme[1..length - 1].to_string();
+                    token.lexeme = url.clone();
+                    token.literal = Some(url);
+                    Ok(token)
                 } else if self.starts_new_line() && self.starts_code_callout_list_item() {
                     self.current += 1; // consume the space char
                     self.add_token(TokenType::CodeCalloutListItem, true, 0)
@@ -444,11 +451,7 @@ impl<'a> Scanner<'a> {
             }
             ':' => {
                 if self.starts_new_line() && self.starts_attr() {
-                    while self.peek() != '\n' && !self.is_at_end() {
-                        // TK line continuation
-                        self.current += 1
-                    }
-                    self.add_token(TokenType::Attribute, false, 0)
+                    self.add_attribute_entry()
                 } else if let Some(token) = self.description_list_marker(b':', 4) {
                     token
                 } else {
@@ -953,6 +956,41 @@ impl<'a> Scanner<'a> {
         // (the trailing characters are ASCII, so their count is their length in bytes)
         self.current -= trailing.min(self.current - self.start - 1);
         self.add_token(TokenType::Hyperlink, true, 0)
+    }
+
+    /// The length of the URL in angle brackets (`<https://example.com>`) that starts here, if one
+    /// does. The brackets aren't part of the text
+    fn bracketed_url_length(&self) -> Option<usize> {
+        let inside = self.source[self.start..].strip_prefix('<')?;
+        let is_url = inside.starts_with("https://") || inside.starts_with("http://");
+        if self.verbatim.is_some() || !is_url || self.source[..self.start].ends_with('\\') {
+            return None;
+        }
+        let end = inside.find(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '<' | '>'))?;
+        let has_address = !inside[..end].ends_with("://");
+        (inside[end..].starts_with('>') && has_address).then_some(end + 2)
+    }
+
+    /// Adds an attribute entry, with the lines its value goes on to after a ` \\`
+    fn add_attribute_entry(&mut self) -> Result<Token, ScannerError> {
+        loop {
+            let rest = &self.source[self.current..];
+            let line = rest.split('\n').next().unwrap_or_default();
+            self.current += line.len();
+            let next = rest[line.len()..].strip_prefix('\n');
+            let next = next.and_then(|next| next.split('\n').next());
+            // (in a listing it is text, whose lines are their own)
+            if self.verbatim.is_some()
+                || !line.ends_with(" \\")
+                || next.is_none_or(|next| next.trim().is_empty())
+            {
+                break;
+            }
+            self.current += 1;
+        }
+        let mut token = self.add_token_over_lines(TokenType::Attribute)?;
+        token.literal = None;
+        Ok(token)
     }
 
     /// Adds a link with brackets, up to and including the `[`: its text and the `]` are the tokens

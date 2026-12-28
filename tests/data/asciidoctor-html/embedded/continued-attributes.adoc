@@ -1,0 +1,14 @@
+:one: first \
+second
+:indented: first \
+   second \
+   third
+:other: x
+:ends: first \
+
+{one}. {indented}. {other}. {ends}.
+
+:body: in the \
+body
+
+{body}
