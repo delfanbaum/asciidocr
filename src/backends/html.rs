@@ -212,6 +212,10 @@ pub(super) fn render(
     // attribute values themselves
     env.add_filter("escape_text", |text: String| escape_text(&text));
     env.add_filter("escape_attr", |text: String| escape_attr(&text));
+    // (minijinja's own `trim` does both ends)
+    env.add_filter("trim_end_spaces", |text: String| {
+        text.trim_end_matches(' ').to_string()
+    });
     env.add_filter("strip_tags", |html: String| strip_tags(&html));
     env.add_filter("drop_anchors", |html: String| drop_anchors(&html));
     // the document's table of contents, or none
