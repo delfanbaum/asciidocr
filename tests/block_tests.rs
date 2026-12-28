@@ -1613,3 +1613,13 @@ fn test_admonition_label_above_a_break() {
         ["break", "paragraph"]
     );
 }
+
+/// What a conditional in a listing holds is the listing's text, as written
+#[test]
+fn test_conditional_in_a_listing() {
+    let adoc = ":x:\n\n----\nifdef::x[]\n<https://example.com> b\nendif::[]\n----\n";
+    assert_eq!(
+        block_outline(adoc),
+        "listing \"\n<https://example.com> b\n\""
+    );
+}
