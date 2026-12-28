@@ -383,10 +383,16 @@ impl Parser {
         if !has_text {
             return Ok(());
         }
+        // (the text can start on a later line than the reference)
+        let before = &token.lexeme[..start];
+        let columns = match before.rfind('\n') {
+            Some(newline) => start - newline - 1,
+            None => token.startcol - 1 + start,
+        };
         self.parse_reference_text(
             &text,
-            token.line,
-            Columns::after(token.startcol - 1 + start),
+            token.line + before.matches('\n').count(),
+            Columns::after(columns),
             asg,
         )?;
         self.parse_inline_macro_close(token.closing_bracket())

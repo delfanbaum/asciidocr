@@ -1141,15 +1141,26 @@ impl<'a> Scanner<'a> {
         let paragraph = rest.split("\n\n").next().unwrap_or_default();
         let length = link_text::closing_bracket(paragraph)?;
         let inside = &paragraph[..length];
+        self.is_text_of_macro(inside).then_some(length)
+    }
+
+    /// Whether this can be the text of a macro, given the lines and the cell it is in
+    fn is_text_of_macro(&self, inside: &str) -> bool {
         // a line that could be markup for a block, or an include, isn't the macro's
         let is_text = |line: &str| {
             line.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '"' | '\'' | '('))
                 && !line.contains("::")
         };
-        let fits = inside.split('\n').skip(1).all(is_text)
+        // (a heading or a block's title is only one line)
+        let line = self.source[..self.start].rsplit('\n').next();
+        let line = line.unwrap_or_default();
+        let is_one_line = line.trim_start_matches('=').starts_with(' ') && line.starts_with('=')
+            || line.starts_with('.') && !line.starts_with("..") && !line.starts_with(". ");
+        let mut lines = inside.split('\n').skip(1).peekable();
+        !(is_one_line && lines.peek().is_some())
+            && lines.all(is_text)
             // (a cell ends at its separator, whatever is around it)
-            && (!self.in_table() || !inside.contains('|'));
-        fits.then_some(length)
+            && (!self.in_table() || !inside.contains('|'))
     }
 
     /// The length of the cross reference macro (`xref:id[text]`) that starts here, if one does
@@ -1212,15 +1223,27 @@ impl<'a> Scanner<'a> {
 
     // adds cross references, e.g., "<<some_id>>"
     fn add_cross_reference(&mut self) -> Result<Token, ScannerError> {
-        // a cross reference that never closes (on its line) is just text
-        if !self.closes_on_this_line(">>") {
+        // one that never closes is just text
+        let Some(length) = self.cross_reference_length() else {
             return self.add_text_until_next_markup();
-        }
-        while self.peeks_ahead(2) != ">>" && !self.is_at_end() {
-            self.current += 1
-        }
-        self.current += 2; // consume the '>>' chars
-        self.add_token(TokenType::CrossReference, true, 0)
+        };
+        self.current = self.start + length;
+        self.add_token_over_lines(TokenType::CrossReference)
+    }
+
+    /// The length of the cross reference (`<<id>>` or `<<id,text>>`) that starts here, if it
+    /// closes. Its text can run over lines, but not past the end of the paragraph
+    fn cross_reference_length(&self) -> Option<usize> {
+        let inside = self.source[self.start..].strip_prefix("<<")?;
+        let paragraph = inside.split("\n\n").next().unwrap_or_default();
+        let inside = &paragraph[..paragraph.find(">>")?];
+        let over_lines = inside.contains('\n');
+        let has_text = inside
+            .split_once(',')
+            .is_some_and(|(id, _)| !id.contains(char::is_whitespace));
+        let is_reference =
+            !over_lines || (self.verbatim.is_none() && has_text && self.is_text_of_macro(inside));
+        is_reference.then_some(inside.len() + 4)
     }
 
     /// The length of the inline anchor that starts here, if one does: `[[id]]` or

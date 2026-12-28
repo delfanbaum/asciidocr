@@ -122,6 +122,7 @@ stylesheet. Known gaps:
   and an ID (`[.role#id]#text#`), but not a bare role (`[role]#text#`)
 * `:sectnums:` doesn't number sections in HTMLBook, whose stylesheets number them
   (as they do appendixes), or in the terminal's table of contents
+* A link, cross reference or other macro in a table cell has to be on one line
 * A cross reference has to give an ID, and not a section's title (`<<My section>>`)
 * `:xrefstyle:` is ignored: a cross reference shows a section's title, without its
   number

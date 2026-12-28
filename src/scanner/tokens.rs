@@ -253,10 +253,9 @@ impl Token {
             }
             // (the scanner has checked a macro)
             TokenType::CrossReference if !self.lexeme.starts_with("xref:") => {
-                // no spaces or newlines in the ID; the text after a comma (`<<id,the text>>`) can
-                // have spaces
+                // no spaces in the ID; the text after a comma (`<<id,the text>>`) can have them
                 let id = self.lexeme.split(',').next().unwrap_or_default();
-                if id.contains(' ') || id == "<<" || self.lexeme.contains('\n') {
+                if id.contains(' ') || id == "<<" {
                     self.token_type = TokenType::Text
                 }
             }

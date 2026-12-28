@@ -435,6 +435,42 @@ fn test_ellipsis(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(parsed_text(adoc), expected);
 }
 
+/// A reference's text can run over lines, but not out of what it is in
+#[rstest]
+#[case::text("a <<x,b\nc>> d", "a b\nc d")]
+#[case::text_on_the_next_line("a <<x,\nb>> d", "a b d")]
+#[case::another_paragraph("a <<x,b\n\nc>> d", "a <<x,bc>> d")]
+#[case::list_item("* a <<x,b\n* c>> d", "a <<x,bc>> d")]
+#[case::listing("----\na <<x,b\nc>> d\n----", "\na <<x,b\nc>> d\n")]
+fn test_references_over_lines(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(parsed_text(adoc), expected);
+}
+
+/// A heading is only one line
+#[rstest]
+#[case::shorthand("== A <<x,b\nc>> d", "A &lt;&lt;x,b</h2>")]
+#[case::xref_macro("== A xref:x[b\nc] d", "A xref:x[b</h2>")]
+fn test_unclosed_reference_in_a_heading(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}
+
+#[test]
+fn test_columns_of_a_reference_over_lines() {
+    let json = common::parsed_asg("a <<x,\nb *c*>> d");
+    let inlines = &json["blocks"][0]["inlines"];
+    let columns = |location: &serde_json::Value| {
+        let at = |i: usize| [location[i]["line"].as_u64(), location[i]["col"].as_u64()];
+        [at(0), at(1)].map(|place| place.map(Option::unwrap_or_default))
+    };
+    assert_eq!(columns(&inlines[1]["location"]), [[1, 3], [2, 7]]);
+    assert_eq!(
+        columns(&inlines[1]["inlines"][1]["location"]),
+        [[2, 3], [2, 5]]
+    );
+    assert_eq!(columns(&inlines[2]["location"]), [[2, 8], [2, 9]]);
+}
+
 /// Unlike in Asciidoctor, one backslash is enough for doubled marks, and a link or a URL in angle
 /// brackets is text to its end
 #[rstest]

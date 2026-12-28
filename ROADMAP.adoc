@@ -974,6 +974,8 @@ conformance becomes a number we track.
 * [x] `xref:id[text]` was output as text, and a cross reference to another
   document (`<<other.adoc#x>>`) linked to `#other.adoc#x`. One to an included
   file is to this document
+* [x] A cross reference's text can run over lines (`<<id,some
+  text>>`)
 * [ ] Cross references by title (`<<Section title>>`), which are kept as text if
   the title has a space in it, and aren't found otherwise
 * [x] A URL in angle brackets (`<https://x.com>`) kept them
@@ -1091,6 +1093,8 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 * [ ] A mark between a letter and a space (`b_ x`) can open a span
 * [ ] A bare URL stops before any `>` (`http://x.com->here` splits there), and
   loses a quotation mark at its end (`?q="a"`)
+* [ ] Links, cross references and other macros that run over lines in a table
+  cell are text: a cell's lines are scanned one at a time
 
 === DOCX (S)
 
