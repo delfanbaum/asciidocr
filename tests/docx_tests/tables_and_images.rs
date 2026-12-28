@@ -167,6 +167,53 @@ fn figure_captions_are_numbered_below() {
     }
 }
 
+/// An image with a `link=` is in a link, and is still in the file
+#[rstest]
+#[case::body("")]
+#[case::list("* a\n+\n")]
+#[case::admonition("[NOTE]\n====\n")]
+fn images_can_be_links(#[case] before: &str) {
+    let image = generate_temp_image();
+    let path = image.path().display();
+    let end = if before.contains("====") {
+        "====\n"
+    } else {
+        ""
+    };
+    let adoc = format!(
+        "{before}.One\nimage::{path}[link=\"https://example.com?a=b&c=d\"]\n{end}\nimage::{path}[]\n"
+    );
+    assert_eq!(
+        links(&adoc),
+        [("https://example.com?a=b&c=d".to_string(), String::new())]
+    );
+    let [document, rels] =
+        rendered_docx_parts(&adoc, ["word/document.xml", "word/_rels/document.xml.rels"]);
+    let document = roxmltree::Document::parse(&document).unwrap();
+    let rels = roxmltree::Document::parse(&rels).unwrap();
+    let pictures: Vec<(&str, bool)> = document
+        .descendants()
+        .filter(|n| n.tag_name().name() == "blip")
+        .map(|blip| {
+            let id = blip.attributes().find(|a| a.name() == "embed");
+            let is_link = blip.ancestors().any(|n| n.tag_name().name() == "hyperlink");
+            (id.expect("no picture").value(), is_link)
+        })
+        .collect();
+    assert_eq!(
+        pictures
+            .iter()
+            .map(|(_, is_link)| *is_link)
+            .collect::<Vec<_>>(),
+        [true, false]
+    );
+    for (id, _) in pictures {
+        let target = rels.descendants().find(|n| n.attribute("Id") == Some(id));
+        let target = target.and_then(|n| n.attribute("Target"));
+        assert!(target.is_some_and(|target| target.starts_with("media/")));
+    }
+}
+
 /// An image wider than the line is scaled to fit it, and so is one in an indented block
 #[rstest]
 #[case::body("", 9360)]

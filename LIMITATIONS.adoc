@@ -116,8 +116,6 @@ stylesheet. Known gaps:
   `.Title` line
 * A block image's width and height (`image::x.png[alt,100]`, `width=100`) are
   not applied
-* An image's `link=` is only used in HTML: in DOCX and in the terminal the image
-  isn't a link
 * Before inline text, the attribute shorthand takes roles that start with a dot
   and an ID (`[.role#id]#text#`), but not a bare role (`[role]#text#`)
 * `:sectnums:` doesn't number sections in HTMLBook, whose stylesheets number them

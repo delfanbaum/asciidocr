@@ -725,7 +725,9 @@ Example 1. Sending a request
 ....
 
 Images:: A dim placeholder with the alt text and path, with a numbered title
-below ("Figure 1.") if there is one. Inline images show only the alt text.
+below ("Figure 1.") if there is one. Inline images show only the alt text. An
+image with a `link=` is a link, or has the address with it: `[image: A cat]
+(cat.png, links to https://example.com)`.
 +
 ....
 [image: A cat asleep on a keyboard] (images/cat.png)
@@ -943,7 +945,7 @@ conformance becomes a number we track.
 * [x] Link attributes (`+[Text^]+`, `role=`, `window=`), which were shown in the
   link's text
 * [x] `link=` on an image, in HTML
-* [ ] `link=` on an image in DOCX and in the terminal
+* [x] `link=` on an image in DOCX and in the terminal
 * [x] Built-in attributes: `+{nbsp}+`, `+{zwsp}+`, `+{amp}+` and the like
 * [x] Attribute references in link targets, image and include paths, attribute
   lists and other attributes' values

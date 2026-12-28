@@ -87,6 +87,7 @@ fn test_clickable_links() {
 #[case::in_a_title("= a\x1b[31mb\n\ntext")]
 #[case::in_an_author("= T\nAda\x1b[31m Lovelace\n\ntext")]
 #[case::in_an_image("image::a\x1b[31m.png[b\x1b[31m]")]
+#[case::in_an_image_link("image::a.png[b,link=c\x1b[31m]")]
 #[case::in_a_language("[source,ru\x1b[31mst]\n----\nx\n----")]
 #[case::in_an_attribution("[quote, a\x1b[31m]\n____\nb\n____")]
 fn test_no_control_characters_from_the_document(#[case] adoc: &str) {
@@ -298,6 +299,37 @@ fn test_inline_ids() {
 #[test]
 fn test_inline_anchors() {
     assert_eq!(plain("a [[x]]b anchor:y[]c <<x>>\n").trim(), "a b c [x]");
+}
+
+/// An image's link has its address with it, unless it can be clicked
+#[rstest]
+#[case::block(
+    "image::a.png[Foo,link=b.html]",
+    "[image: Foo] (a.png, links to b.html)",
+    "\x1b]8;;b.html\x1b\\[image: Foo]\x1b]8;;\x1b\\ (a.png)"
+)]
+#[case::line_above(
+    "[link=b.html]\nimage::a.png[Foo]",
+    "[image: Foo] (a.png, links to b.html)",
+    "\x1b]8;;b.html\x1b\\[image: Foo]\x1b]8;;\x1b\\ (a.png)"
+)]
+#[case::inline(
+    "see image:a.png[Foo,link=b.html].",
+    "see Foo (b.html).",
+    "see \x1b]8;;b.html\x1b\\Foo\x1b]8;;\x1b\\."
+)]
+#[case::in_a_link(
+    "link:c.html[see image:a.png[Foo,link=b.html]]",
+    "see Foo (c.html)",
+    "\x1b]8;;c.html\x1b\\see \x1b]8;;\x1b\\\x1b]8;;c.html\x1b\\Foo\x1b]8;;\x1b\\"
+)]
+fn test_image_links(#[case] adoc: &str, #[case] address: &str, #[case] clickable: &str) {
+    assert_eq!(plain(adoc).trim_end(), address);
+    let rendered = render(adoc, |options| {
+        options.color = false;
+        options.links = LinkStyle::Clickable;
+    });
+    assert_eq!(rendered.trim_end(), clickable);
 }
 
 /// A link's attributes aren't shown

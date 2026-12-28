@@ -11,7 +11,9 @@ use crate::graph::blocks::{BlockMacro, BlockMacroName};
 use crate::backends::docx::page::{ADMONITION_INDENT, TEXT_HEIGHT};
 use crate::backends::docx::styles::DocumentStyles;
 
+use super::inlines::{LinkTarget, Piece};
 use super::*;
+use crate::graph::substitutions::decode_references;
 use image::{GenericImageView, ImageError, ImageFormat, error};
 use std::io::Cursor;
 
@@ -64,8 +66,18 @@ impl DocxWriter {
         self.picture_count += 1;
         image.id = format!("rIdImage{}", self.picture_count);
         let image = self.fit_to_page(image);
+        let link = block
+            .metadata()
+            .and_then(|metadata| metadata.attributes.get("link"))
+            .filter(|link| !link.is_empty())
+            .map(|link| decode_references(link));
         self.in_style(docx, DocumentStyles::Figure, |writer, docx| {
-            let para = Paragraph::new().add_run(Run::new().add_image(image));
+            let picture = Run::new().add_image(image);
+            let piece = match link {
+                Some(link) => Piece::Link(LinkTarget::Address(link), vec![picture]),
+                None => Piece::run(picture),
+            };
+            let para = writer.add_pieces(Paragraph::new(), vec![piece]);
             let para = if block.caption.is_empty() {
                 para.line_spacing(LineSpacing::new().line(240).after(240))
             } else {

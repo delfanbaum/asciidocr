@@ -12,7 +12,7 @@ use crate::graph::inlines::Inline;
 use crate::graph::toc::Toc;
 
 use super::TermOptions;
-use super::inline::{Context, decode};
+use super::inline::{Context, decode, image_link};
 use super::line::{Line, Run};
 use super::style;
 use super::wrap::wrap;
@@ -228,8 +228,21 @@ impl<'a> Renderer<'a> {
             .or_else(|| attribute(block, "positional_1"))
             .map_or_else(|| default_image_alt(&image.target), str::to_string);
         let line = block.locations().first().map_or(0, |start| start.line);
-        let placeholder = format!("[image: {}] ({})", decode(&alt), image.target);
-        let mut lines = wrap(&[Run::new(placeholder, style::DIM).at(line)], width);
+        let alt = format!("[image: {}]", decode(&alt));
+        let runs = match image_link(block.metadata()) {
+            Some(link) => {
+                let mut runs = vec![Run::new(alt, style::LINK).at(line)];
+                let address = if self.make_clickable(&mut runs, &link) {
+                    format!(" ({})", image.target)
+                } else {
+                    format!(" ({}, links to {link})", image.target)
+                };
+                runs.push(Run::new(address, style::DIM));
+                runs
+            }
+            None => vec![Run::new(format!("{alt} ({})", image.target), style::DIM).at(line)],
+        };
+        let mut lines = wrap(&runs, width);
         if !image.caption.is_empty() {
             self.figures += 1;
             let number = format!("Figure {}. ", self.figures);
