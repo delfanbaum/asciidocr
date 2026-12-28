@@ -817,3 +817,30 @@ fn test_brackets_in_a_passthrough(#[case] adoc: &str, #[case] expected: &str) {
     let html = render_asciidoctor_embedded_from_str(adoc);
     assert!(html.contains(expected), "{html}");
 }
+
+/// The first and last columns of each inline on a document's last line, and of those in it
+fn columns(adoc: &str) -> Vec<(i64, i64)> {
+    fn collect(inlines: &serde_json::Value, columns: &mut Vec<(i64, i64)>) {
+        for inline in inlines.as_array().into_iter().flatten() {
+            let column = |at: usize| inline["location"][at]["col"].as_i64().unwrap();
+            columns.push((column(0), column(1)));
+            collect(&inline["inlines"], columns);
+        }
+    }
+    let asg = common::parsed_asg(adoc);
+    let mut found = vec![];
+    collect(&asg["blocks"][0]["inlines"], &mut found);
+    found
+}
+
+/// What comes from an attribute's value is where the reference to the attribute is
+#[rstest]
+#[case::link("{u}[Text] after", &[(1, 9), (5, 8), (10, 15)])]
+#[case::link_with_a_path("x {u}/c[T *b*] after", &[(1, 2), (3, 14), (9, 10), (11, 13), (12, 12), (15, 20)])]
+#[case::link_with_attributes("x {u}/c[T *b*,role=x] y", &[(1, 2), (3, 21), (9, 10), (11, 13), (12, 12), (22, 23)])]
+#[case::bare_url("{u} after", &[(1, 3), (4, 9)])]
+#[case::link_in_the_value("x {v} after", &[(1, 5), (3, 5), (3, 5), (3, 11)])]
+fn test_columns_of_links_from_attributes(#[case] line: &str, #[case] expected: &[(i64, i64)]) {
+    let adoc = format!(":u: https://a.b\n:v: see https://a.b[T] now\n\n{line}\n");
+    assert_eq!(columns(&adoc), expected);
+}

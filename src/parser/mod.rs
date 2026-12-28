@@ -69,6 +69,9 @@ pub struct Parser {
     preset_attributes: Vec<PresetAttribute>,
     /// How many conditionals the current text is in
     conditional_depth: usize,
+    /// the reference (its line and columns) whose attribute's value is being parsed, if one is: it is
+    /// where everything in the value is
+    attribute_place: Option<(usize, usize, usize)>,
     /// whether a blank line comes before the first cell of the open table
     table_starts_with_blank_line: bool,
     /// holding ground for graph blocks until it's time to push to the main graph
@@ -167,6 +170,7 @@ impl Parser {
             document_attributes: Attributes::default(),
             preset_attributes: vec![],
             conditional_depth: 0,
+            attribute_place: None,
             table_starts_with_blank_line: false,
             block_stack: vec![],
             lists: ListContext::default(),
@@ -301,6 +305,9 @@ impl Parser {
     /// Parses one token, from the document itself or from an included file, and remembers its
     /// type for the next one
     fn token_into(&mut self, mut token: Token, asg: &mut Asg) -> Result<(), ParserError> {
+        if let Some((line, startcol, endcol)) = self.attribute_place {
+            (token.line, token.startcol, token.endcol) = (line, startcol, endcol);
+        }
         if token.token_type() == TokenType::Conditional {
             return self.parse_conditional(&token, true, &mut IncludedText::everything(), asg);
         }

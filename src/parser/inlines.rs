@@ -44,6 +44,40 @@ fn has_link(value: &str) -> bool {
         .any(|markup| value.contains(markup))
 }
 
+/// Where the columns of text that is scanned by itself are in the document
+struct Columns {
+    /// how many there are before it
+    before: usize,
+    /// how long the target it starts with is as it's written, and with the values of its attributes
+    target: (usize, usize),
+}
+
+impl Columns {
+    fn after(before: usize) -> Self {
+        Columns {
+            before,
+            target: (0, 0),
+        }
+    }
+
+    /// Where what starts in this column does. (Something in the target could be from an attribute,
+    /// so it is all of the target)
+    fn start(&self, column: usize) -> usize {
+        let (written, filled_in) = self.target;
+        self.before
+            + match column.checked_sub(filled_in) {
+                None | Some(0) => 1,
+                Some(after) => written + after,
+            }
+    }
+
+    /// Where what ends in this column does
+    fn end(&self, column: usize) -> usize {
+        let (written, filled_in) = self.target;
+        self.before + written + column.saturating_sub(filled_in)
+    }
+}
+
 impl Parser {
     pub(super) fn parse_inline_element_attributes(
         &mut self,
@@ -289,19 +323,20 @@ impl Parser {
         let attribute_target: &str = &attribute_ref[1..attribute_ref.len() - 1];
         // update the token value
         if let Some(value) = self.attribute_value(attribute_target) {
-            // update the ending col, adding the new value and then subtracting one because of
-            // indexing
-            token.endcol = token.startcol + value.len() - 1;
             // a built-in attribute that is a character reference is one in the text too
             let is_reference = value.starts_with("&#")
                 && built_in_attribute(&attribute_target.to_lowercase()) == Some(value.as_str());
             if is_reference {
+                token.endcol = token.startcol + value.len() - 1;
                 token.literal = Some(value);
                 return self.parse_charref(token);
             }
             if has_link(&value) && !self.in_link_text() {
                 return self.parse_links_in_value(&value, &token, asg);
             }
+            // update the ending col, adding the new value and then subtracting one because of
+            // indexing
+            token.endcol = token.startcol + value.len() - 1;
             token.literal = Some(value);
         } else {
             warn!(
@@ -348,7 +383,12 @@ impl Parser {
         if !has_text {
             return Ok(());
         }
-        self.parse_reference_text(&text, token.line, token.startcol - 1 + start, asg)?;
+        self.parse_reference_text(
+            &text,
+            token.line,
+            Columns::after(token.startcol - 1 + start),
+            asg,
+        )?;
         self.parse_inline_macro_close(token.closing_bracket())
     }
 
@@ -356,7 +396,7 @@ impl Parser {
     /// (`{url}/a[text]`), which is a link if the attribute has the start of a URL
     pub(super) fn parse_attribute_link(
         &mut self,
-        token: Token,
+        mut token: Token,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
         let (line, offset) = (token.line, token.startcol - 1);
@@ -369,10 +409,23 @@ impl Parser {
             .attribute_value(&reference[1..end - 1])
             .is_some_and(|value| starts_url(&format!("{value}{path}")));
         if is_url && !self.in_link_text() {
-            let target = self.fill_in_attributes(target);
+            let url = self.fill_in_attributes(target);
             // (one that still has a reference in it would be read as this again)
-            if starts_url(&target) && !target.contains('{') {
-                return self.parse_reference_text(&format!("{target}{text}"), line, offset, asg);
+            if starts_url(&url) && !url.contains('{') {
+                let link = format!("{url}{text}");
+                // one with attributes is parsed as it's written, target and all
+                if let Some(Ok(first)) = Scanner::new_fragment(&link).next()
+                    && first.token_type() == TokenType::LinkMacroWithAttributes
+                    && first.lexeme == link
+                {
+                    token.token_type = first.token_type();
+                    return self.parse_link_with_attributes(token, asg);
+                }
+                let columns = Columns {
+                    before: offset,
+                    target: (target.len(), url.len()),
+                };
+                return self.parse_reference_text(&link, line, columns, asg);
             }
         }
         // it isn't: the attribute's value, then text
@@ -394,7 +447,12 @@ impl Parser {
             start += 1;
             self.token_into(rest, asg)?;
         }
-        self.parse_reference_text(&token.lexeme[start..], line, offset + start, asg)
+        self.parse_reference_text(
+            &token.lexeme[start..],
+            line,
+            Columns::after(offset + start),
+            asg,
+        )
     }
 
     /// Parses an attribute's value that has a link in it (or an image, or a reference). As in
@@ -405,6 +463,9 @@ impl Parser {
         reference: &Token,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
+        let outer_place = self.attribute_place;
+        self.attribute_place =
+            outer_place.or(Some((reference.line, reference.startcol, reference.endcol)));
         let mut in_macro = false;
         for result in Scanner::new_fragment(value) {
             let mut token = result.map_err(ParserError::Scanner)?;
@@ -419,22 +480,20 @@ impl Parser {
                 | TokenType::CrossReference => {}
                 _ => token.make_text(),
             }
-            token.line = reference.line;
-            token.startcol += reference.startcol - 1;
-            token.endcol += reference.startcol - 1;
             token.file_stack.clone_from(&reference.file_stack);
             self.token_into(token, asg)?;
         }
+        self.attribute_place = outer_place;
         Ok(())
     }
 
     /// Parses the text of a link or cross reference that was scanned whole, into the open
-    /// reference. It is on this line, with this many columns before it
+    /// reference. It starts on this line
     fn parse_reference_text(
         &mut self,
         text: &str,
         line: usize,
-        offset: usize,
+        columns: Columns,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
         // a `]` in a reference's text is text, unless it closes a macro in there: the reference's
@@ -457,8 +516,11 @@ impl Parser {
             if token.token_type().is_text_in_link_text() {
                 token.make_text();
             }
-            let cols = if token.line == 1 { offset } else { 0 };
-            token.update_token_loc_offsets_by(line, cols);
+            if token.line == 1 {
+                token.startcol = columns.start(token.startcol);
+                token.endcol = columns.end(token.endcol);
+            }
+            token.update_token_loc_offsets_by(line, 0);
             self.token_into(token, asg)?;
         }
         Ok(())
@@ -484,7 +546,12 @@ impl Parser {
         self.push_inline(Inline::InlineRef(InlineRef::new_link_with_attributes(
             &link, query, metadata,
         )));
-        self.parse_reference_text(&text, token.line, token.startcol - 1 + start, asg)?;
+        self.parse_reference_text(
+            &text,
+            token.line,
+            Columns::after(token.startcol - 1 + start),
+            asg,
+        )?;
         self.parse_inline_macro_close(token.closing_bracket())
     }
 
