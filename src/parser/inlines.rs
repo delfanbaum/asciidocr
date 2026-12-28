@@ -39,13 +39,6 @@ fn starts_url(text: &str) -> bool {
         && !text.contains(char::is_whitespace)
 }
 
-/// Whether there could be a link, an image or a cross reference in an attribute's value
-fn has_link(value: &str) -> bool {
-    ["://", "@", "link:", "image:", "xref:", "<<"]
-        .iter()
-        .any(|markup| value.contains(markup))
-}
-
 /// Where the columns of text that is scanned by itself are in the document
 struct Columns {
     /// how many there are before it
@@ -140,7 +133,7 @@ impl Parser {
     }
 
     /// Whether the text of a link is being read, which can't have another link in it
-    fn in_link_text(&self) -> bool {
+    pub(super) fn in_link_text(&self) -> bool {
         self.inline_stack.iter().any(Inline::holds_open_link)
     }
 
@@ -333,8 +326,11 @@ impl Parser {
                 token.literal = Some(value);
                 return self.parse_charref(token);
             }
-            if has_link(&value) && !self.in_link_text() {
-                return self.parse_links_in_value(&value, &token, asg);
+            let passthrough = self
+                .document_attributes
+                .passthrough(&attribute_target.to_lowercase());
+            if self.parse_value(&value, passthrough, &token, asg)? {
+                return Ok(());
             }
             // update the ending col, adding the new value and then subtracting one because of
             // indexing
@@ -463,38 +459,6 @@ impl Parser {
         )
     }
 
-    /// Parses an attribute's value that has a link in it (or an image, or a reference). As in
-    /// Asciidoctor, there is no formatting in one
-    fn parse_links_in_value(
-        &mut self,
-        value: &str,
-        reference: &Token,
-        asg: &mut Asg,
-    ) -> Result<(), ParserError> {
-        let outer_place = self.attribute_place;
-        self.attribute_place =
-            outer_place.or(Some((reference.line, reference.startcol, reference.endcol)));
-        let mut in_macro = false;
-        for result in Scanner::new_fragment(value) {
-            let mut token = result.map_err(ParserError::Scanner)?;
-            match token.token_type() {
-                TokenType::Eof => continue,
-                TokenType::LinkMacro => in_macro = true,
-                TokenType::InlineMacroClose if in_macro => in_macro = false,
-                TokenType::LinkMacroWithAttributes
-                | TokenType::Hyperlink
-                | TokenType::Email
-                | TokenType::InlineImageMacro
-                | TokenType::CrossReference => {}
-                _ => token.make_text(),
-            }
-            token.file_stack.clone_from(&reference.file_stack);
-            self.token_into(token, asg)?;
-        }
-        self.attribute_place = outer_place;
-        Ok(())
-    }
-
     /// Parses the text of a link or cross reference that was scanned whole, into the open
     /// reference. It starts on this line
     fn parse_reference_text(
@@ -613,14 +577,15 @@ impl Parser {
             token.update_token_loc_offsets_by(line, 0);
             parser.token_into(token, &mut unused)?;
         }
-        while parser
-            .inline_stack
-            .iter()
-            .any(|inline| inline.is_unclosed())
-        {
-            parser.handle_dangling_spans(true);
-        }
+        parser.close_all_inlines();
         Ok(parser.inline_stack.into_iter().collect())
+    }
+
+    /// Makes text of what is still open at the end of text that isn't part of a paragraph's
+    pub(super) fn close_all_inlines(&mut self) {
+        while self.inline_stack.iter().any(Inline::is_unclosed) {
+            self.handle_dangling_spans(true);
+        }
     }
 
     pub(super) fn parse_code_callout(&mut self, token: Token) -> Result<(), ParserError> {

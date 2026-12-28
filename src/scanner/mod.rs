@@ -1691,9 +1691,10 @@ impl<'a> Scanner<'a> {
     ) -> Result<Token, ScannerError> {
         let inline_markup_chars = ['*', '_', '`', '+', '^', '~', '#'];
         let mut end_of_inline_markers = vec![
-            ' ', '\0', '.', ',', ';', ':', '\n', ')', '"', '!', '?', '\'', ']',
+            ' ', '\0', '.', ',', ';', ':', '\n', ')', '"', '!', '?', '\'', ']', '<',
         ];
-        let mut beginning_of_inline_markers = vec![' ', '\n', '\0', ']', '(', '"', '\'', '[', '-'];
+        let mut beginning_of_inline_markers =
+            vec![' ', '\n', '\0', ']', '(', '"', '\'', '[', '-', '>'];
         end_of_inline_markers.extend_from_slice(&inline_markup_chars);
         beginning_of_inline_markers.extend_from_slice(&inline_markup_chars);
         // guard clause against dangling markup

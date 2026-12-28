@@ -101,8 +101,8 @@ stylesheet. Known gaps:
   cells)
 * A listing or other verbatim block that is never closed runs to the end of the
   document (with a warning), even inside another delimited block
-* In an attribute's value, links, images and cross references work, but
-  replacements (`(C)`, `--`), footnotes and `pass:[]` stay as written
+* An attribute's value in a passthrough (`:name: pass:[<b>text</b>]`) is escaped
+  if another attribute's value has it
 * `ifdef::` and `ifndef::` only know the attributes that the document (or `-a`) sets, and not
   the ones Asciidoctor defines itself (`backend-html5`, `doctype-book`, ...)
 * Table cell specifiers (`2+|`, `^|`, `h|`) are ignored

@@ -5,6 +5,7 @@ use std::fmt::Debug;
 use log::warn;
 
 use crate::errors::ParserError;
+use crate::graph::attributes::Passthrough;
 use crate::graph::{asg::Asg, asg::Doctype, header::Author, header::Revision, location::Location};
 use crate::scanner::{Token, TokenType};
 
@@ -132,9 +133,21 @@ impl Parser {
         if !self.is_locked(name) {
             // a value has the other attributes' values as they are now
             let value = joined_lines(value);
-            let filled_in = self.fill_in_attributes(&value);
-            let value = limit_growth(filled_in, value.len(), token.line);
-            self.enter_attribute(name, unset.is_none().then_some(&value), asg);
+            let passthrough = Passthrough::of(&value);
+            let written = passthrough.map_or(value.as_str(), |(_, text)| text);
+            let filled_in = if passthrough.is_none_or(|(how, _)| how.has_attributes) {
+                self.fill_in_attributes(written)
+            } else {
+                written.to_string()
+            };
+            let filled_in = limit_growth(filled_in, written.len(), token.line);
+            self.enter_attribute(name, unset.is_none().then_some(&filled_in), asg);
+            if let Some((how, _)) = passthrough
+                && self.document_attributes.is_set(name)
+            {
+                self.document_attributes
+                    .set_passthrough(name, &filled_in, how);
+            }
         }
         Ok(())
     }

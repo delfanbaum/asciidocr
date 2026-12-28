@@ -911,6 +911,68 @@ fn columns(adoc: &str) -> Vec<(i64, i64)> {
     found
 }
 
+/// An attribute's value has replacements and macros in it, but formatting only from a passthrough
+#[rstest]
+#[case::replacements(
+    "(C) a -- b... it's",
+    "x {v} y",
+    "x &#169; a &#8212; b&#8230;&#8203; it&#8217;s y"
+)]
+#[case::no_formatting("*a* (R)", "{v}", "*a* &#174;")]
+#[case::in_code("(C) it's", "`{v}`", "<code>(C) it's</code>")]
+#[case::escaped_symbol("\\(C) \\*x*", "{v}", "(C) \\*x*")]
+#[case::anchor("[[y]]z", "a {v}", "a <a id=\"y\"></a>z")]
+#[case::html("pass:[<b>x</b> *y* & (C)]", "a {v} b", "a <b>x</b> *y* & &#169; b")]
+#[case::formatting(
+    "pass:q[<i>*x*</i> _y_]",
+    "*a {v} b*",
+    "<strong>a <i><strong>x</strong></i> <em>y</em> b</strong>"
+)]
+#[case::unclosed_formatting("pass:q[*x]", "a {v} b*", "a *x b*")]
+#[case::escaped("pass:c,q[<i> *x*]", "{v}", "&lt;i&gt; <strong>x</strong>")]
+#[case::not_all_of_it("a pass:[<b>]", "{v}", "a pass:[&lt;b&gt;]")]
+#[case::link_text(
+    "pass:q[*x* https://b.com]",
+    "https://a.com[{v}]",
+    "<a href=\"https://a.com\"><strong>x</strong> https://b.com</a>"
+)]
+#[case::link_target(
+    "pass:[https://a.com/__b__]",
+    "{v}[x] link:{v}/c[y]",
+    "<a href=\"https://a.com/__b__\">x</a> <a href=\"https://a.com/__b__/c\">y</a>"
+)]
+fn test_markup_in_attribute_values(
+    #[case] value: &str,
+    #[case] text: &str,
+    #[case] expected: &str,
+) {
+    let html = render_asciidoctor_embedded_from_str(&format!(":v: {value}\n\n{text}\n"));
+    let paragraph = common::html::select(&html, "p");
+    common::html::assert_html_eq(&paragraph, &format!("<p>{expected}</p>"));
+}
+
+/// Another attribute's value is only filled in in a passthrough that asks for it
+#[test]
+fn test_attributes_in_passthrough_values() {
+    let adoc = ":a: x\n:b: pass:[{a}]\n:c: pass:a[{a}]\n:d: ({b}) {c}\n\n{b} {c} {d}\n";
+    assert_eq!(parsed_text(adoc), "{a} x ({a}) x");
+}
+
+/// Each place that refers to a footnote's attribute has a note
+#[test]
+fn test_footnotes_in_attribute_values() {
+    let html = render_asciidoctor_embedded_from_str(
+        ":v: footnote:[See https://a.com[*A*], (C).]\n\na{v} b{v}\n",
+    );
+    assert_eq!(
+        html.matches("<sup class=\"footnote\">").count(),
+        2,
+        "{html}"
+    );
+    let note = "See <a href=\"https://a.com\">*A*</a>, &#169;.";
+    assert_eq!(html.matches(note).count(), 2, "{html}");
+}
+
 /// What comes from an attribute's value is where the reference to the attribute is
 #[rstest]
 #[case::link("{u}[Text] after", &[(1, 9), (5, 8), (10, 15)])]
@@ -918,7 +980,9 @@ fn columns(adoc: &str) -> Vec<(i64, i64)> {
 #[case::link_with_attributes("x {u}/c[T *b*,role=x] y", &[(1, 2), (3, 21), (9, 10), (11, 13), (12, 12), (22, 23)])]
 #[case::bare_url("{u} after", &[(1, 3), (4, 9)])]
 #[case::link_in_the_value("x {v} after", &[(1, 5), (3, 5), (3, 5), (3, 11)])]
+#[case::passthrough("x {p} after", &[(1, 2), (3, 5), (3, 5), (3, 5), (6, 11)])]
 fn test_columns_of_links_from_attributes(#[case] line: &str, #[case] expected: &[(i64, i64)]) {
-    let adoc = format!(":u: https://a.b\n:v: see https://a.b[T] now\n\n{line}\n");
+    let entries = ":u: https://a.b\n:v: see https://a.b[T] now\n:p: pass:q[<b>*x*]";
+    let adoc = format!("{entries}\n\n{line}\n");
     assert_eq!(columns(&adoc), expected);
 }
