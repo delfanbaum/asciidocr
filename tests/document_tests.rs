@@ -231,6 +231,8 @@ fn test_author_attribute_entries() {
 #[case::several_terms("one::\ntwo:: three\n", 3)]
 #[case::image_caption(".A caption\nimage::i.png[alt text]\n", 2)]
 #[case::list_title(".A title\n* item\n", 3)]
+#[case::footnote_before_a_period("One text.footnote:[A note].\n", 4)]
+#[case::footnote_in_a_word("oneXfootnote:[a]more *two*footnote:[b]_x_\n", 4)]
 fn test_word_count(#[case] adoc: &str, #[case] expected: usize) {
     let graph = Parser::default()
         .parse(Scanner::new(adoc))

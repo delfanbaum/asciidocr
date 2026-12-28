@@ -992,13 +992,13 @@ conformance becomes a number we track.
   ranges are expanded into a list of every line
 * [ ] Generating IDs for many sections with the same title is slow (quadratic)
 * [ ] `-o` naming a hard link to the input overwrites the input
-* [ ] The word count counts the period before a footnote as a word
+* [x] The word count counted the period after a footnote as a word
   (`text.footnote:[x].`)
 
 === DOCX (S)
 
-* [ ] DOCX: a cross reference with no text that isn't found (`<<missing>>`) is
-  written as nothing; the HTML backends show `[missing]`
+* [x] DOCX: a cross reference with no text that isn't found (`<<missing>>`) was
+  written as nothing; it shows `[missing]`, as in the HTML backends
 * [ ] DOCX: an output file that can't be written is reported with the reason
   twice
 * [x] DOCX: a level 0 section gets a made-up "Heading 0" style, which Word

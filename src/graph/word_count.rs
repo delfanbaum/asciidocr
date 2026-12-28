@@ -10,7 +10,7 @@ use regex::Regex;
 
 use super::{
     blocks::{Block, LeafBlockName},
-    inlines::{Inline, InlineLiteralName, InlineRefVariant},
+    inlines::{Inline, InlineLiteralName, InlineRefVariant, InlineSpanVariant},
     substitutions::decode_references,
 };
 
@@ -51,12 +51,15 @@ pub(crate) fn count_block(block: &Block) -> usize {
 /// The number of words in a run of inlines
 pub(crate) fn count_run(inlines: &[Inline]) -> usize {
     let mut text = String::new();
-    push_text(inlines, &mut text);
-    count_words(&text)
+    let mut footnotes = vec![];
+    push_text(inlines, &mut text, &mut footnotes);
+    let in_footnotes: usize = footnotes.into_iter().map(count_run).sum();
+    count_words(&text) + in_footnotes
 }
 
-/// Adds the text the inlines show to `text`
-fn push_text(inlines: &[Inline], text: &mut String) {
+/// Adds the text the inlines show to `text`, and what is in their footnotes to `footnotes`: a
+/// note is elsewhere on the page, so it doesn't split the text around it (`word.footnote:[A note].`)
+fn push_text<'a>(inlines: &'a [Inline], text: &mut String, footnotes: &mut Vec<&'a [Inline]>) {
     // passthrough text may come in several pieces, and a tag may be split between them
     let mut raw = String::new();
     for inline in inlines {
@@ -69,23 +72,16 @@ fn push_text(inlines: &[Inline], text: &mut String) {
         text.push_str(&strip_tags(&std::mem::take(&mut raw)));
         match inline {
             Inline::InlineLiteral(literal) => text.push_str(&literal.value()),
-            Inline::InlineSpan(span) => {
-                // a footnote's text is apart from the word it is attached to
-                let footnote = span.variant == super::inlines::InlineSpanVariant::Footnote;
-                if footnote {
-                    text.push(' ');
-                }
-                push_text(&span.inlines, text);
-                if footnote {
-                    text.push(' ');
-                }
+            Inline::InlineSpan(span) if span.variant == InlineSpanVariant::Footnote => {
+                footnotes.push(&span.inlines);
             }
+            Inline::InlineSpan(span) => push_text(&span.inlines, text, footnotes),
             // an image shows no text (its alt text stands in for it)
             Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Image => text.push(' '),
             Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Anchor => {}
             // a link without text of its own shows its target
             Inline::InlineRef(iref) if iref.inlines.is_empty() => text.push_str(&iref.target),
-            Inline::InlineRef(iref) => push_text(&iref.inlines, text),
+            Inline::InlineRef(iref) => push_text(&iref.inlines, text, footnotes),
             Inline::InlineBreak(_) => text.push(' '),
         }
     }
