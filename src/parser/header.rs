@@ -100,10 +100,7 @@ impl Parser {
     /// Starts a document with the attributes from [`set_attribute`](Self::set_attribute)
     pub(super) fn apply_preset_attributes(&mut self, asg: &mut Asg) {
         for preset in self.preset_attributes.clone() {
-            match &preset.value {
-                Some(value) => self.enter_attribute(&preset.name, value, asg),
-                None => self.enter_attribute(&format!("{}!", preset.name), "", asg),
-            }
+            self.enter_attribute(&preset.name, preset.value.as_deref(), asg);
         }
     }
 
@@ -129,50 +126,34 @@ impl Parser {
         }
         // (like Asciidoctor, whatever the case it is written in)
         let key = key.to_lowercase();
-        let key = match key.as_str() {
-            "numbered!" | "!numbered" => "sectnums!",
-            key => current_name(key),
-        };
-        if !self.is_locked(unset_name(key).unwrap_or(key)) {
+        // `:name!:` (or `:!name:`) unsets it
+        let unset = unset_name(&key);
+        let name = current_name(unset.unwrap_or(&key));
+        if !self.is_locked(name) {
             // a value has the other attributes' values as they are now
             let value = joined_lines(value);
             let filled_in = self.fill_in_attributes(&value);
             let value = limit_growth(filled_in, value.len(), token.line);
-            self.enter_attribute(key, &value, asg);
+            self.enter_attribute(name, unset.is_none().then_some(&value), asg);
         }
         Ok(())
     }
 
-    /// Sets an attribute, or unsets it (a key that starts or ends with `!`)
-    fn enter_attribute(&mut self, key: &str, value: &str, asg: &mut Asg) {
-        // as in Asciidoctor, only the header can say what kind of document this is
-        if matches!(key, "doctype" | "doctype!" | "!doctype") && self.in_header(asg) {
-            asg.doctype = self.parse_doctype(if key == "doctype" { value } else { "" });
-        }
-        // nor what language it's in
-        if key == "lang" && self.in_header(asg) {
-            asg.language = Some(value.to_string());
-        }
-        // nor whether it has a table of contents
+    /// Sets an attribute, or, with no value, unsets it
+    fn enter_attribute(&mut self, name: &str, value: Option<&str>, asg: &mut Asg) {
+        // as in Asciidoctor, only the header can say what kind of document this is, what language
+        // it's in, and whether it has a table of contents
         if self.in_header(asg) {
-            asg.toc.note(key, value);
-        }
-        match key {
-            "leveloffset" => self.parse_level_offset(value),
-            // unsetting it
-            "leveloffset!" | "!leveloffset" => self.level_offset = 0,
-            _ => {
-                // `:name!:` (or `:!name:`) unsets it
-                if let Some(name) = unset_name(key) {
-                    self.document_attributes.remove(name);
-                } else {
-                    // it may have been unset before
-                    self.document_attributes.remove(&format!("{key}!"));
-                    self.document_attributes.remove(&format!("!{key}"));
-                }
-                self.document_attributes
-                    .insert(key.to_string(), value.to_string());
+            match name {
+                "doctype" => asg.doctype = self.parse_doctype(value.unwrap_or_default()),
+                "lang" => asg.language = value.map(str::to_string),
+                _ => asg.toc.note(name, value),
             }
+        }
+        match (name, value) {
+            ("leveloffset", value) => self.parse_level_offset(value.unwrap_or_default()),
+            (_, Some(value)) => self.document_attributes.set(name, value),
+            (_, None) => self.document_attributes.unset(name),
         }
     }
 
@@ -239,7 +220,7 @@ impl Parser {
             {
                 let line = match self.document_attributes.get("email") {
                     Some(email) => format!("{author} <{email}>"),
-                    None => author.clone(),
+                    None => author.to_string(),
                 };
                 header.authors = Some(Author::from_line(&line));
             }
@@ -251,24 +232,24 @@ impl Parser {
                 ("revremark", &mut revision.remark),
             ] {
                 if let Some(set) = self.document_attributes.get(name) {
-                    value.clone_from(set);
-                } else if [format!("{name}!"), format!("!{name}")]
-                    .iter()
-                    .any(|unset| self.document_attributes.contains_key(unset))
-                {
+                    *value = set.to_string();
+                } else if self.document_attributes.is_unset(name) {
                     value.clear();
                 }
             }
             header.revision = Some(revision).filter(|revision| *revision != Revision::default());
             header.consolidate();
-            asg.add_header(header.clone(), self.document_attributes.clone());
+            asg.add_header(header.clone(), &self.document_attributes);
             implied_attributes = header.implied_attributes();
         }
         // the attributes the author and revision lines imply (`author`, `revnumber`, ...) work in
         // references, but they aren't the document's own, so the graph doesn't list them (as the
         // AsciiDoc TCK expects)
-        implied_attributes.retain(|(name, _)| !self.is_locked(name));
-        self.document_attributes.extend(implied_attributes);
+        for (name, value) in implied_attributes {
+            if !self.is_locked(&name) {
+                self.document_attributes.set(&name, &value);
+            }
+        }
 
         self.document_header = None;
         Ok(())

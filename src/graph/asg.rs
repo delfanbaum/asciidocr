@@ -1,6 +1,7 @@
 //! The graph of a whole document
 
 use super::references::Documents;
+use crate::graph::attributes::Attributes;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -129,12 +130,12 @@ impl Asg {
         self.consolidate_xrefs();
     }
 
-    pub(crate) fn add_header(&mut self, header: Header, doc_attributes: HashMap<String, String>) {
+    pub(crate) fn add_header(&mut self, header: Header, attributes: &Attributes) {
         // add document_id if there is one
         self.document_id = header.document_id();
         self.header = Some(header);
         // always add attributes if there is a header, even if empty
-        self.attributes = Some(doc_attributes);
+        self.attributes = Some(attributes.values().clone());
     }
 
     /// Adds a block (tree) to the "root" of the document
@@ -163,14 +164,14 @@ impl Asg {
     }
 
     /// Says what each section is in the document (see [`sections`])
-    pub(crate) fn classify_sections(&mut self, attributes: &HashMap<String, String>) {
+    pub(crate) fn classify_sections(&mut self, attributes: &Attributes) {
         sections::classify(&mut self.blocks, self.doctype, attributes);
     }
 
     /// Generates IDs for the sections that weren't given one, as the document's attributes
     /// (`sectids`, `idprefix`, `idseparator`) ask, so that the backends can use them, and cross
     /// references to them find the section's title. They aren't part of the JSON (TCK) output.
-    pub(crate) fn generate_section_ids(&mut self, attributes: &HashMap<String, String>) {
+    pub(crate) fn generate_section_ids(&mut self, attributes: &Attributes) {
         let settings = IdSettings::from_attributes(attributes);
         let mut taken = HashSet::new();
         let mut titles = HashMap::new();

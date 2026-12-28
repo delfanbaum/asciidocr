@@ -9,6 +9,7 @@
 use serde::Serialize;
 
 pub mod asg;
+pub(crate) mod attributes;
 pub mod blocks;
 pub mod header;
 pub(crate) mod ids;

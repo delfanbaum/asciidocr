@@ -4,11 +4,10 @@
 //! It follows Asciidoctor. Nothing here is part of the graph's JSON (TCK) output, in which a
 //! `toc::[]` macro is only a block.
 
-use std::collections::HashMap;
-
 use serde::Serialize;
 
 use super::asg::Asg;
+use super::attributes::Attributes;
 use super::blocks::{Block, Section};
 use super::inlines::{Inline, without_footnotes, without_ids};
 
@@ -25,24 +24,21 @@ const ATTRIBUTES: [&str; 6] = [
 /// The header's table of contents attributes, by name. As in Asciidoctor, entries in the body
 /// don't count
 #[derive(Debug, Clone, Default)]
-pub(crate) struct TocAttributes(HashMap<&'static str, String>);
+pub(crate) struct TocAttributes(Attributes);
 
 impl TocAttributes {
-    /// Notes an attribute entry from the header, if it's one of these; `name!` and `!name` unset
-    pub(crate) fn note(&mut self, key: &str, value: &str) {
-        let name = key.trim_matches('!');
-        let Some(name) = ATTRIBUTES.into_iter().find(|known| *known == name) else {
-            return;
-        };
-        if key == name {
-            self.0.insert(name, value.to_string());
-        } else {
-            self.0.remove(name);
+    /// Notes an attribute entry from the header, if it's one of these; with no value, it unsets
+    pub(crate) fn note(&mut self, name: &str, value: Option<&str>) {
+        if ATTRIBUTES.contains(&name) {
+            match value {
+                Some(value) => self.0.set(name, value),
+                None => self.0.unset(name),
+            }
         }
     }
 
     fn get(&self, name: &str) -> Option<&str> {
-        self.0.get(name).map(String::as_str)
+        self.0.get(name)
     }
 
     /// Whether the table of contents goes where a `toc::[]` macro is
@@ -201,10 +197,10 @@ mod tests {
     #[test]
     fn unset_attributes_are_forgotten() {
         let mut attributes = TocAttributes::default();
-        attributes.note("toc", "left");
-        attributes.note("toclevels", "3");
-        attributes.note("toc!", "");
-        attributes.note("!toclevels", "");
+        attributes.note("toc", Some("left"));
+        attributes.note("toclevels", Some("3"));
+        attributes.note("toc", None);
+        attributes.note("toclevels", None);
         assert_eq!(attributes.get("toc"), None);
         assert_eq!(attributes.get("toclevels"), None);
     }

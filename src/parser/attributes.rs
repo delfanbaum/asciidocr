@@ -17,8 +17,8 @@ impl Parser {
         let lowercase = name.to_lowercase();
         self.document_attributes
             .get(&lowercase)
-            .cloned()
-            .or_else(|| built_in_attribute(&lowercase).map(str::to_string))
+            .or_else(|| built_in_attribute(&lowercase))
+            .map(str::to_string)
     }
 
     /// This text (a link's target, say, or an attribute list) with the values of the attributes

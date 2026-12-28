@@ -6,11 +6,10 @@
 //! it is moved to level 1, outside the part before it. Appendixes are lettered through the
 //! document, and `:sectnums:` numbers the rest.
 
-use std::collections::HashMap;
-
 use log::warn;
 
 use super::asg::Doctype;
+use super::attributes::Attributes;
 use super::blocks::{Block, Section};
 use super::toc::parse_levels;
 
@@ -83,20 +82,13 @@ pub(crate) fn demote_special_part(block: &mut Block, doctype: Doctype) -> bool {
 
 /// Gives every section its kind and its label (an appendix's letter, or a number), and reports parts with no
 /// sections
-pub(crate) fn classify(
-    blocks: &mut [Block],
-    doctype: Doctype,
-    attributes: &HashMap<String, String>,
-) {
-    let unset = ["appendix-caption!", "!appendix-caption"]
-        .iter()
-        .any(|name| attributes.contains_key(*name));
+pub(crate) fn classify(blocks: &mut [Block], doctype: Doctype, attributes: &Attributes) {
     let caption = match attributes.get("appendix-caption") {
-        _ if unset => "",
         Some(caption) => caption,
+        None if attributes.is_unset("appendix-caption") => "",
         None => "Appendix",
     };
-    let signifier = |name: &str| match attributes.get(name).map(String::as_str) {
+    let signifier = |name: &str| match attributes.get(name) {
         None | Some("") => String::new(),
         Some(signifier) => format!("{signifier} "),
     };
@@ -126,15 +118,13 @@ pub(crate) struct Numbering {
 }
 
 impl Numbering {
-    pub(crate) fn from_attributes(attributes: &HashMap<String, String>) -> Self {
+    pub(crate) fn from_attributes(attributes: &Attributes) -> Self {
         let sectnums = attributes.get("sectnums");
         Numbering {
             sections: sectnums.is_some(),
             special_sections: sectnums.is_some_and(|value| value == "all"),
-            parts: attributes.contains_key("partnums"),
-            levels: attributes
-                .get("sectnumlevels")
-                .map_or(3, |levels| parse_levels(levels)),
+            parts: attributes.is_set("partnums"),
+            levels: attributes.get("sectnumlevels").map_or(3, parse_levels),
         }
     }
 }

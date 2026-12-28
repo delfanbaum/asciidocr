@@ -61,11 +61,7 @@ impl Parser {
     /// Whether the attributes a directive names are set (or not, for `ifndef`)
     fn is_met(&self, directive: &Directive) -> bool {
         // like Asciidoctor, attribute names have no case
-        let is_set = |name: &str| {
-            self.document_attributes
-                .keys()
-                .any(|key| key.eq_ignore_ascii_case(name))
-        };
+        let is_set = |name: &str| self.document_attributes.is_set(&name.to_lowercase());
         let target = directive.target;
         let all_are_set = if target.contains(',') {
             target.split(',').any(is_set)

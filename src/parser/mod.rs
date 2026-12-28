@@ -1,15 +1,12 @@
 //! Parses a stream of tokens into an [`Asg`] (Abstract Syntax Graph)
-use std::{
-    collections::{HashMap, VecDeque},
-    fmt::Debug,
-    path::PathBuf,
-};
+use std::{collections::VecDeque, fmt::Debug, path::PathBuf};
 
 use log::warn;
 
 use crate::errors::{ParserError, ScannerError};
 use crate::graph::{
     asg::Asg,
+    attributes::Attributes,
     blocks::{Block, LeafBlock, ParentBlock, remove_commented_out},
     header::Header,
     inlines::{Inline, LineBreak},
@@ -67,7 +64,7 @@ pub struct Parser {
     /// the text of the author or revision line being read, as written
     header_line_text: String,
     /// document-level attributes, used for replacements, etc.
-    document_attributes: HashMap<String, String>,
+    document_attributes: Attributes,
     /// The attributes every document starts with (see [`set_attribute`](Self::set_attribute))
     preset_attributes: Vec<PresetAttribute>,
     /// How many conditionals the current text is in
@@ -167,7 +164,7 @@ impl Parser {
             document_header: None,
             header_line: HeaderLine::Title,
             header_line_text: String::new(),
-            document_attributes: HashMap::new(),
+            document_attributes: Attributes::default(),
             preset_attributes: vec![],
             conditional_depth: 0,
             table_starts_with_blank_line: false,

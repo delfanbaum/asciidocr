@@ -10,10 +10,12 @@
 //! for such a section; they are for the backends, and for cross references, which resolve to the
 //! section's title.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
+
+use super::attributes::Attributes;
 
 use super::inlines::{Inline, InlineLiteralName, InlineRefVariant, InlineSpanVariant};
 
@@ -41,13 +43,13 @@ impl Default for IdSettings {
 impl IdSettings {
     /// The settings the document's attributes ask for. (An attribute that is changed partway
     /// through a document counts with its last value.)
-    pub fn from_attributes(attributes: &HashMap<String, String>) -> Self {
+    pub fn from_attributes(attributes: &Attributes) -> Self {
         let mut settings = IdSettings::default();
-        if attributes.contains_key("sectids!") || attributes.contains_key("!sectids") {
+        if attributes.is_unset("sectids") {
             settings.enabled = false;
         }
         if let Some(prefix) = attributes.get("idprefix") {
-            settings.prefix = prefix.clone();
+            settings.prefix = prefix.to_string();
         }
         if let Some(separator) = attributes.get("idseparator") {
             // like Asciidoctor, a longer separator is cut to its first character
@@ -196,11 +198,10 @@ mod tests {
 
     #[test]
     fn settings_from_attributes() {
-        let attributes = HashMap::from([
-            ("idprefix".to_string(), "".to_string()),
-            ("idseparator".to_string(), "-".to_string()),
-            ("sectids!".to_string(), "".to_string()),
-        ]);
+        let mut attributes = Attributes::default();
+        attributes.set("idprefix", "");
+        attributes.set("idseparator", "-");
+        attributes.unset("sectids");
         assert_eq!(
             IdSettings::from_attributes(&attributes),
             IdSettings {

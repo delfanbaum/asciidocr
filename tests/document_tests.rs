@@ -496,3 +496,14 @@ fn test_attributes_in_includes() {
         .expect("Failed to parse document");
     assert_eq!(graph.blocks[0].block_text().trim(), "two");
 }
+
+/// An attribute that is unset isn't one of the document's attributes, by any name
+#[rstest]
+#[case::set("", serde_json::json!({"foo": "1"}))]
+#[case::unset(":foo!:\n", serde_json::json!({}))]
+#[case::unset_the_other_way(":!foo:\n", serde_json::json!({}))]
+#[case::set_again(":foo!:\n:foo: 2\n", serde_json::json!({"foo": "2"}))]
+fn test_unset_attributes(#[case] entries: &str, #[case] expected: serde_json::Value) {
+    let asg = common::parsed_asg(&format!("= T\n:foo: 1\n{entries}\nb\n"));
+    assert_eq!(asg["attributes"], expected);
+}
