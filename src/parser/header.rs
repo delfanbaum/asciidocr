@@ -243,6 +243,23 @@ impl Parser {
                 };
                 header.authors = Some(Author::from_line(&line));
             }
+            // attributes (`:revnumber:`) win over what the revision line says
+            let mut revision = header.revision.clone().unwrap_or_default();
+            for (name, value) in [
+                ("revnumber", &mut revision.number),
+                ("revdate", &mut revision.date),
+                ("revremark", &mut revision.remark),
+            ] {
+                if let Some(set) = self.document_attributes.get(name) {
+                    value.clone_from(set);
+                } else if [format!("{name}!"), format!("!{name}")]
+                    .iter()
+                    .any(|unset| self.document_attributes.contains_key(unset))
+                {
+                    value.clear();
+                }
+            }
+            header.revision = Some(revision).filter(|revision| *revision != Revision::default());
             header.consolidate();
             asg.add_header(header.clone(), self.document_attributes.clone());
             implied_attributes = header.implied_attributes();

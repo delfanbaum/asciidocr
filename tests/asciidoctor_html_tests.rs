@@ -1,4 +1,5 @@
 pub mod common;
+use common::html::{assert_html_eq, select};
 
 use common::{
     assert_rendered_asciidoctor_embedded_matches_expected,
@@ -288,4 +289,17 @@ fn test_role_in_a_heading() {
 fn test_anchor_line_in_a_table_cell() {
     let html = render_asciidoctor_embedded_from_str("|===\n|a\n[[x]]\n|b\n|===\n");
     assert!(html.contains("a\n<a id=\"x\"></a></p></td>"), "{html}");
+}
+
+/// `:revnumber:` and the like win over the revision line, or stand in for one
+#[rstest]
+#[case::no_line(":revnumber: 3", "<span id=\"revnumber\">version 3</span>")]
+#[case::over_the_line(
+    "A B\nv1, May\n:revnumber: 3",
+    "<span id=\"revnumber\">version 3,</span>\n<span id=\"revdate\">May</span>"
+)]
+#[case::unset("A B\nv1, May\n:revdate!:", "<span id=\"revnumber\">version 1</span>")]
+fn test_revision_attributes(#[case] header: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_from_str(&format!("= T\n{header}\n\nx\n"));
+    assert_html_eq(&select(&html, "#revnumber, #revdate, #revremark"), expected);
 }

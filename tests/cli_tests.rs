@@ -547,3 +547,16 @@ fn attributes_need_a_name(#[case] attribute: &str) {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains("an attribute's name is letters"), "{error}");
 }
+
+/// Attributes from the command line win over the revision line
+#[test]
+fn revision_from_the_command_line() {
+    let adoc = "= T\nJo Doe\nv1.2, May\n\n{revnumber} {revdate}\n";
+    let output = run_asciidocr(&["-b", "asciidoctor", "-a", "revnumber=9", "-"], adoc);
+    let html = String::from_utf8_lossy(&output.stdout);
+    assert!(html.contains("<p>9 May</p>"), "{html}");
+    assert!(
+        html.contains("version 9,") && !html.contains("1.2"),
+        "{html}"
+    );
+}
