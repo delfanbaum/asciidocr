@@ -535,8 +535,7 @@ Decisions (2026-12-18):
 * We don't write a pager: the output goes to the one on the machine, as
   https://github.com/sharkdp/bat[`bat`] does
 * Passthrough content is shown as written, dimmed
-* Python gets it in 0.5.1: new functionality that isn't the parser's is ported
-  to Python in the following `x.x.1` release, when it makes sense there
+* Python gets it in 0.5.1
 
 ==== Shape (L)
 
@@ -688,7 +687,7 @@ Block title
 Tables:: Dim box lines, a bold header row and the title above. Columns fit their
 content up to the page width; then the widest shrink and wrap. If a table still
 can't fit, each row becomes a list of `Header: value` lines, so nothing is cut
-off. Column widths, spans and cell alignment wait for the parser (see 0.7).
+off. Column widths, spans and cell alignment wait for the parser (see 0.7.1).
 +
 ....
 Planets
@@ -726,7 +725,9 @@ Example 1. Sending a request
 ....
 
 Images:: A dim placeholder with the alt text and path, with a numbered title
-below ("Figure 1.") if there is one. Inline images show only the alt text.
+below ("Figure 1.") if there is one. Inline images show only the alt text. An
+image with a `link=` is a link, or has the address with it: `[image: A cat]
+(cat.png, links to https://example.com)`.
 +
 ....
 [image: A cat asleep on a keyboard] (images/cat.png)
@@ -865,119 +866,150 @@ Decisions (2026-12-26):
 `LIMITATIONS.adoc`, and a dry run of the Python release workflow has passed on
 the commit to be released, before the release is published.
 
-== 0.7: Asciidoctor parity
+== 0.7: Asciidoctor parity, part one
 
 Theme: close the gaps between what a typical document uses and what we parse.
-The Asciidoctor-style backend's list of known gaps gets short, and TCK
-conformance becomes a number we track.
+0.7 has the first part: the inline markup, tables of contents, conditionals and
+section numbers. The rest follows in 0.7.1 and 0.7.2, on the way to 0.8 (*decided*
+2026-12-27).
+
+=== README (S)
+
+* [x] Update the README, which was horrifically out of date. It makes no claim
+  about document types: we aren't one of the few Rust tools that handle more than
+  articles (checked 2026-12-27; `asciidork` and `acdc` parse books too)
+
+=== Tables of contents (M)
+
+* [x] `:toc:` and `toc::[]` make a table of contents from the section titles
+  and IDs, with `:toclevels:` and `:toc-title:`: in the Asciidoctor-style backend
+  as Asciidoctor does it, and in HTMLBook as a `<nav data-type="toc">`
+* [x] DOCX: Word's own automatic table of contents, so that it can be updated
+  (*decided* 2026-12-27). Its entries are written without page numbers, and the
+  field is marked for Word to fill in
+* [x] `term`: a list of the headings, indented by level, with no numbers
+  (*decided* 2026-12-27). `--no-toc` leaves it out even if `:toc:` is set
 
 === Blocks (S–M each)
 
+* [x] Attributes above a break (`[.x]` above `'''` or `<<<`) stopped the conversion;
+  they are ignored, as in Asciidoctor
+* [x] Delimiters longer than four characters (`=====`, `*****`, `-----`), which close
+  only with a line of the same length, so that blocks of a kind can nest
+* [x] `ifdef::`, `ifndef::` and `endif::` (*decided* 2026-12-27). Without them, text
+  meant only for drafts was in the finished document. `ifeval::` can wait: its
+  text is kept, with a warning
+* [x] `-a name=value` on the command line (and `Parser::set_attribute`, and
+  `attributes=` in Python), as in Asciidoctor
+* [x] `:sectnums:`, in headings and tables of contents, with `:sectnumlevels:`,
+  `:partnums:` and the words for parts and chapters (`:part-signifier:`). HTMLBook
+  leaves numbers to its stylesheets, as it does appendix labels, and the terminal's
+  table of contents has none
+
+=== Inlines (S each)
+
+* [x] Curly quotes after an opening parenthesis (``("`y`")``), before punctuation,
+  and at the start or end of a footnote stayed as written, some of them as code.
+  As in Asciidoctor, a quote is curly when it closes in the same paragraph
+* [x] An escaped `\]` in a footnote (or a link's text, or `pass:[]`) ended it
+* [x] A mark after an accented letter (`café_x_ y`) opened a span: the scanner
+  didn't see non-ASCII characters beside a mark (as with the typographic quotes
+  below)
+* [x] Inline anchors (`text [[id]]more`, `+anchor:id[]+`), an anchor in a section
+  title (which should set its ID), and IDs on inline text (`+[#id]#text#+`)
+* [x] Link attributes (`+[Text^]+`, `role=`, `window=`), which were shown in the
+  link's text
+* [x] `link=` on an image, in HTML
+* [x] `link=` on an image in DOCX and in the terminal
+* [x] Built-in attributes: `+{nbsp}+`, `+{zwsp}+`, `+{amp}+` and the like
+* [x] Attribute references in link targets, image and include paths, attribute
+  lists and other attributes' values
+* [x] Links that start in an attribute (`+{url}[Text]+`), and links, email
+  addresses, images and cross references in attributes' values
+* [x] `:imagesdir:`, the folder that image paths start from
+* [x] Other things in attributes' values: replacements (`(C)`, `--`, curly
+  apostrophes), footnotes and `+pass:[]+`; also an attribute as an anchor's ID
+  (`+[[{id}]]+`), and one before an `@` (`+{name}@example.com+`)
+* [x] `+pass:q[]+` (a passthrough with substitutions) kept its markup
+* [x] `+=>+` wasn't replaced by an arrow. (In inline code, arrows stay as written)
+* [x] Text between single plus signs (`+text+`) was formatted, and set as code;
+  it is output as written, in the ordinary font
+* [x] `+++text+++` inline passthroughs, and `[pass]` as a paragraph style
+* [x] Email autolinks and `mailto:`
+* [x] The dashes in `--Name`, `a-- b` and `a --b` became em dashes; they stay as
+  written, as in Asciidoctor (*decided* 2026-12-27). After closing punctuation or
+  formatting (`"So"--and`), which Asciidoctor leaves alone, they are still one
+* [x] `` `+*+` `` (a passthrough in backticks) came out as empty code spans
+* [x] Quoted positional attributes: single quotes were kept (`[source,'python']`)
+* [x] Backslash escapes (`\*x*`, `\...`, `\(C)`) left the backslash in
+  the output
+* [x] Formatting next to typographic quotes (`“*quoted*”`, `«*y*»`) wasn't
+  applied: the scanner didn't see non-ASCII characters beside a mark. A mark
+  left beside a quote could also open a span that ran on to a much later mark
+* [x] A value continued with a trailing `\` (`:name: first \`, then `second`)
+  lost the following lines
+* [x] `xref:id[text]` was output as text, and a cross reference to another
+  document (`<<other.adoc#x>>`) linked to `#other.adoc#x`. One to an included
+  file is to this document
+* [x] A cross reference's text can run over lines (`<<id,some
+  text>>`)
+* [x] Cross references by title (`<<Section title>>`), which were kept as text if
+  the title had a space in it, and weren't found otherwise
+* [x] A URL in angle brackets (`<https://x.com>`) kept them
+* [x] A mark that is never closed in a link's text (`+https://x.com[x^2]+`) formatted
+  the rest of it; it's text
+
+=== Robustness (S each)
+
+* [x] The word count counted the period after a footnote as a word
+  (`text.footnote:[x].`)
+
+=== DOCX (S)
+
+* [x] DOCX: a cross reference with no text that isn't found (`<<missing>>`) was
+  written as nothing; it shows `[missing]`, as in the HTML backends
+* [x] DOCX: a level 0 section gets a made-up "Heading 0" style, which Word
+  doesn't treat as a heading
+
+== 0.7.1: Asciidoctor parity, the rest
+
+Theme: what is left of 0.7, most of it blocks. The Asciidoctor-style backend's
+list of known gaps gets short, and TCK conformance becomes a number we track.
+
+=== Blocks (S–M each)
+
+* [ ] `:lang:` in the Asciidoctor-style output, which always says `lang="en"`
+* [ ] Ordered lists: `[start=4]`, `[%reversed]` and the numbering styles
+  (`[loweralpha]`)
+* [ ] `[literal]`, `[listing]` and `[abstract]` on a paragraph
 * [ ] `:notitle:` hides the title in the Asciidoctor-style backend, as it does in
   Asciidoctor and the HTMLBook backend
 * [ ] `[source]` on a paragraph, literal or open block makes it a listing, and
   `:source-language:` makes every listing a source block
-* [ ] Callout lists. *Decide* first: produce `ListVariant::Callout` from the
-  parser (it's what the ASG schema has, and both HTML backends need to tell
-  callout lists from ordered lists) or drop the variant
+* [ ] Callout lists: the parser should produce `ListVariant::Callout`, which is
+  what the ASG schema has, and both HTML backends need to tell callout lists
+  from ordered lists (*decided* 2026-12-27)
 * [ ] Table column widths (`cols="3,1,1"`), then column and row spanning (`2+|`,
   `.2+|`), then cell alignment and styles (`a|`, `^`, `>`)
 * [ ] Checklists (`+* [x]+`, `+* [ ]+`)
-* [ ] Description list markers after a space: Asciidoctor makes `Term :: def`
-  (and `Term ;; def`) a description list, while we keep it as text (see
-  `description_list_mark_not_if_space_before`)
 * [ ] The hardbreaks option (`[%hardbreaks]`, `:hardbreaks-option:`), for our
   poet friends who don't want to wrap everything in `[verse]`
-* [ ] `pass` blocks with roles
 * [ ] Literal paragraphs (a paragraph whose first line is indented) aren't
   recognized; Asciidoctor makes them literal blocks, and attaches one to a list
   item after a blank line (`+* a+`, a blank line, `  literal`)
-* [ ] List marker edge cases that differ from Asciidoctor: a tab after the
-  marker (`+*<TAB>a+`) isn't an item; six or more dots (`......`) are an
-  ellipsis rather than a marker; `+* +` with no text, then `+* b+`, gives
-  "* * b" (Asciidoctor: "** b")
-* [ ] Three or more `+` lines in a row in a list item make two paragraphs;
-  Asciidoctor makes one ("+ b")
 * [ ] A listing's text in the ASG starts with the newline after the opening
   delimiter (`"\ncode\n"`); check against the ASG schema
-* [ ] `pass:[]` in a verse should be a passthrough: a verse paragraph outputs
-  the macro as text, and a delimited verse outputs nothing for it
-* [ ] Keep formatting in the attribution line of a quoted paragraph
-  (`-- _Name_`) in the HTMLBook and DOCX backends. The Asciidoctor-style backend
-  goes on dropping it, as Asciidoctor does
-* [ ] A `//` line in a verse is dropped, in both forms; Asciidoctor keeps it as
-  text
-* [ ] An `include::` line in a verse is output as text, in both forms;
-  Asciidoctor includes the file
-* [ ] A `+` line that opens a verse paragraph ends up as a paragraph after the
-  verse; Asciidoctor keeps it as the verse's first line
-* [ ] `[TIP]` (or another admonition label) above a listing or literal block
-  wraps it in an admonition; Asciidoctor ignores the label there
-* [ ] `[NOTE]` followed by a blank line makes an empty admonition; Asciidoctor
-  gives it the next paragraph
-* [ ] `[NOTE]` above a list is dropped; Asciidoctor adds `NOTE` to the list's
-  classes
-* [ ] `[NOTE]` above a section heading leaves an empty admonition in the section
-* [ ] Of two anchors above a block, the first one's ID wins; in Asciidoctor the
-  last does
 * [ ] A one-column table's implicit header isn't recognized
-* [ ] The `comment` style: `[style=comment]` isn't recognized, nor is the style
-  above a `NOTE:` paragraph, while `[ comment ]` (which Asciidoctor keeps) hides
-  the text
-* [ ] A `///` line in the document header is skipped as a comment; Asciidoctor
-  reads it as the author line
 * [ ] After a table in an included file, the next paragraph starts with a stray
   newline
-* [ ] In an example block, a table with no closing delimiter takes the example's
-  closing delimiter as text; Asciidoctor closes the example there
 * [ ] `[sidebar]`, `[abstract]`, `[example]` or `[source]` above an open block
   (`--`) leaves it an open block; Asciidoctor makes it that kind of block
-* [ ] `[TIP]` (or another label) directly under a list item ends the list;
-  Asciidoctor attaches the admonition to the item
 
 === Inlines (S each)
 
-* [ ] `+++text+++` inline passthroughs, and `[pass]` as a paragraph style
-* [ ] Email autolinks and `mailto:`
-* [ ] Apostrophes in bare URLs and link targets stay straight
-  (`http://x.com/it's`); Asciidoctor curls them there too, in the `href` as well
-* [ ] `::` in a code span (`` `http::` ``) makes a link, and `+* Term:: text+`
-  after a blank line is a description list where Asciidoctor keeps it as the
-  item's text
-* [ ] A closing curly single quote after a period isn't converted
-  (`+"`a '`b.`'`"+`)
-* [ ] A space at the end of a heading stays in the title
-* [ ] Bold inside italic with constrained marks (`+_*a*_+`) keeps the
-  asterisks; Asciidoctor nests the two
-* [ ] After a span, we curl an apostrophe (`+_Ada_'s+`) that Asciidoctor
-  leaves straight
-* [ ] The dashes in `--Name`, `a-- b` and `a --b` become em dashes, and
-  Asciidoctor leaves them. *Decide* first whether that's a bug or intended (an
-  existing scanner test expects similar replacements); if intended, move it to
-  `LIMITATIONS.adoc`
-* [ ] `` `+*+` `` (a passthrough in backticks) comes out as empty code spans
-* [ ] `+text+` is a code span; Asciidoctor outputs it as plain text, without
-  replacements
-* [ ] A mark between a letter and a space (`b_ x`) can open a span
-* [ ] Quoted positional attributes: single quotes are kept
-  (`[source,'python']`), and a comma inside quotes still splits the value
-  (`[quote, "Doe, Jane"]`, `image::a.png["Alt, text"]`)
-* [ ] Backslash escapes (`\*x*`, `\{attr}`, `\...`, `\(C)`) leave the backslash in
-  the output
-* [ ] Formatting next to typographic quotes (`“*quoted*”`, `«*y*»`) isn't
-  applied: the scanner doesn't see non-ASCII characters beside a mark. A mark
-  left beside a quote can also open a span that runs on to a much later mark
-* [ ] A value continued with a trailing `\` (`:name: first \`, then `second`)
-  loses the following lines: the value ends with the `\`, and in the body they
-  become a paragraph
-* [ ] A bare URL stops before any `>` (`http://x.com->here` splits there), and
-  loses a quotation mark at its end (`?q="a"`)
-* [ ] `xref:id[text]` is output as text, and a cross reference to another
-  document (`<<other.adoc#x>>`) links to `#other.adoc#x`
-* [ ] A URL in angle brackets (`<https://x.com>`) keeps them; Asciidoctor drops
-  them
 * [ ] Some highlights with a role (`+([.note]#text#)+`) in a long document are
-  left as text; not yet reduced to a small example
+  left as text; not yet reduced to a small example. (One with a footnote, an
+  image or a line break in it was, which is fixed; check that document again)
 
 === Robustness (S each)
 
@@ -986,17 +1018,11 @@ conformance becomes a number we track.
   ranges are expanded into a list of every line
 * [ ] Generating IDs for many sections with the same title is slow (quadratic)
 * [ ] `-o` naming a hard link to the input overwrites the input
-* [ ] The word count counts the period before a footnote as a word
-  (`text.footnote:[x].`)
 
 === DOCX (S)
 
-* [ ] DOCX: a cross reference with no text that isn't found (`<<missing>>`) is
-  written as nothing; the HTML backends show `[missing]`
 * [ ] DOCX: an output file that can't be written is reported with the reason
   twice
-* [x] DOCX: a level 0 section gets a made-up "Heading 0" style, which Word
-  doesn't treat as a heading
 
 === Conformance (M)
 
@@ -1022,8 +1048,121 @@ investigate it, move it earlier or ask about it. Revisit only if a TCK test we
 want to pass needs them.
 
 *Done when:* the Asciidoctor-style backend's section of `LIMITATIONS.adoc` lists
-only admonition icons, and the TCK's status is researched and, if it's ready,
-its pass count is published.
+only admonition icons and what is left for 0.7.2, and the TCK's status is
+researched and, if it's ready, its pass count is published.
+
+== 0.7.2: Edge cases
+
+Theme: the smaller differences from Asciidoctor, which few documents run into
+(*moved* out of 0.7, and then 0.7.1, on 2026-12-27), and nicer epigraphs in DOCX.
+
+=== Blocks (S each)
+
+* [ ] Description list markers after a space: Asciidoctor makes `Term :: def`
+  (and `Term ;; def`) a description list, while we keep it as text (see
+  `description_list_mark_not_if_space_before`)
+* [ ] `pass` blocks with roles
+* [ ] List marker edge cases that differ from Asciidoctor: a tab after the
+  marker (`+*<TAB>a+`) isn't an item; six or more dots (`......`) are an
+  ellipsis rather than a marker; `+* +` with no text, then `+* b+`, gives
+  "* * b" (Asciidoctor: "** b")
+* [ ] Three or more `+` lines in a row in a list item make two paragraphs;
+  Asciidoctor makes one ("+ b")
+* [ ] `pass:[]` in a verse should be a passthrough: a verse paragraph outputs
+  the macro as text, and a delimited verse outputs nothing for it
+* [ ] Keep formatting in the attribution line of a quoted paragraph
+  (`-- _Name_`) in the HTMLBook and DOCX backends. The Asciidoctor-style backend
+  goes on dropping it, as Asciidoctor does
+* [ ] A `//` line in a verse is dropped, in both forms; Asciidoctor keeps it as
+  text
+* [ ] An `include::` line in a verse is output as text, in both forms;
+  Asciidoctor includes the file
+* [ ] A `+` line that opens a verse paragraph ends up as a paragraph after the
+  verse; Asciidoctor keeps it as the verse's first line
+* [ ] `[TIP]` (or another admonition label) above a listing or literal block
+  wraps it in an admonition; Asciidoctor ignores the label there
+* [ ] `[NOTE]` followed by a blank line makes an empty admonition; Asciidoctor
+  gives it the next paragraph
+* [ ] `[NOTE]` above a list is dropped; Asciidoctor adds `NOTE` to the list's
+  classes
+* [ ] `[NOTE]` above a section heading leaves an empty admonition in the section
+* [ ] Of two anchors above a block, the first one's ID wins; in Asciidoctor the
+  last does
+* [ ] The `comment` style: `[style=comment]` isn't recognized, nor is the style
+  above a `NOTE:` paragraph, while `[ comment ]` (which Asciidoctor keeps) hides
+  the text
+* [ ] A `///` line in the document header is skipped as a comment; Asciidoctor
+  reads it as the author line
+* [ ] In an example block, a table with no closing delimiter takes the example's
+  closing delimiter as text; Asciidoctor closes the example there
+* [ ] `[TIP]` (or another label) directly under a list item ends the list;
+  Asciidoctor attaches the admonition to the item
+
+=== Inlines (S each)
+
+* [ ] Apostrophes in bare URLs and link targets stay straight
+  (`http://x.com/it's`); Asciidoctor curls them there too, in the `href` as well
+* [ ] `::` in a code span (`` `http::` ``) makes a link, and `+* Term:: text+`
+  after a blank line is a description list where Asciidoctor keeps it as the
+  item's text
+* [ ] A closing curly single quote after a period isn't converted
+  (`+"`a '`b.`'`"+`)
+* [ ] A space at the end of a heading stays in the title
+* [ ] After a span, we curl an apostrophe (`+_Ada_'s+`) that Asciidoctor
+  leaves straight
+* [ ] A mark between a letter and a space (`b_ x`) can open a span
+* [ ] A bare URL stops before any `>` (`http://x.com->here` splits there), and
+  loses a quotation mark at its end (`?q="a"`)
+* [ ] Links, cross references and other macros that run over lines in a table
+  cell are text: a cell's lines are scanned one at a time
+* [ ] A hard line break in an attribute's value (` + \` at the end of a line) is a
+  space, and replacements (`(C)`) in an image's alt text stay as written
+
+=== DOCX (S)
+
+* [ ] Make epigraphs look nicer: a quote with the `[epigraph]` style is written
+  like any other quote, with its attribution as an ordinary line below. A
+  starting point:
+** the text in italics, single-spaced, and indented on both sides
+** the attribution on a line of its own, aligned right and not in italics, but
+   for the title of the source
+** more space below, to set it off from the chapter's first paragraph
+** "Epigraph" and "Epigraph Attribution" styles in Word, so that a writer can
+   change every epigraph at once
+* [ ] Revisit that look and its styles once it can be seen in real documents,
+  and for other places epigraphs go: a page of several epigraphs at the front of
+  a book, for example
+
+=== GitHub issues (S each)
+
+* [ ] https://github.com/delfanbaum/asciidocr/issues/52[#52]: `[epigraph, Dante,
+  Inferno]` above a quote block loses its attribution and citation, in every
+  backend; `[quote, ...]` keeps them. (Before the nicer epigraphs in DOCX, which
+  need the attribution)
+* [ ] https://github.com/delfanbaum/asciidocr/issues/53[#53]: make
+  `LeafBlock::inlines_mut()` public, so that a program can change a paragraph's
+  text (an inline image's path, or a link) before rendering it
+
+=== From the 0.7 code review (S each)
+
+* [ ] Thousands of links that never close in one paragraph (`https://a.com[x`)
+  take seconds: each one looks through the rest of the paragraph for its `]`
+* [ ] In the JSON output, text from an attribute ends where its value would, not
+  where the reference (`+{name}+`) does. (Links from attributes are right)
+* [ ] Split up `scanner/mod.rs`: links, anchors, email addresses and passthroughs
+  could each have a file, as `link_text.rs` does
+* [ ] Check attributes' names in `Parser::set_attribute`, rather than in the
+  command-line tool and again in the Python bindings
+* [ ] Give templates a section's ID and label with the section: `section_id` and
+  `section_caption` count how often they are called, so asking twice is wrong
+  for a file that is included twice
+* [ ] Smaller repetitions: the fields in `Scanner::new` and `new_with_stack`,
+  `ElementMetadata` written out where its default would do, and `window_attrs`
+  in both inline templates
+* [ ] `ParserError::UnexpectedToken` is never used, and `substitutions.rs` and
+  `docx/styles.rs` have no `//!` header
+* [ ] Split the `conditionals` and `links-in-attributes` fixtures into short
+  cases, so that a failure says which rule broke
 
 == Beyond 0.7
 
@@ -1040,9 +1179,6 @@ missing is the packaging (the OPF, the navigation document, and a spine built
 from a `book` document's chapters). Fits the "writers first" target better than
 almost anything else here.
 
-Automatic tables of contents:: `:toc:` and `toc::[]`, once section IDs live in
-the ASG.
-
 Syntax highlighting:: For source blocks, either built in (e.g., with `syntect`)
 or as classes for highlight.js or Prism.
 
@@ -1054,7 +1190,7 @@ a print-ready CSS theme for our HTML (our own stylesheet, or one built on
 HTML backends we already have.
 
 Full TCK conformance:: The bar for 1.0, along with a stable ASG/JSON output,
-depending on what the 0.7 research finds the TCK has standardized.
+depending on what the 0.7.1 research finds the TCK has standardized.
 
 A linter or language server:: Built on the ASG and the warnings we already log
 (unresolved xrefs, unreadable includes, dropped titles), which are most of a
@@ -1072,8 +1208,10 @@ Thin spaces around em dashes:: `+ -- +` becomes a plain em dash, on purpose.
 Matching Asciidoctor exactly isn't the goal of this tool; only reconsider this
 if we ever decide to aim for full parity.
 
-Block style shorthand:: `[#id.role]`. `role=` and `+[[id]]+` work fine.
+Other ways to write the same thing:: Markdown-style code fences, rules and `##`
+headings, headings with closing marks or underlines, and CSV tables.
 
-Conditionals:: `ifdef::`, `ifndef::` and `ifeval::`.
+Special description lists:: `[horizontal]` and `[qanda]` are laid out as ordinary
+ones.
 
 STEM and the UI macros:: Equations, and the `kbd`, `btn` and `menu` macros.

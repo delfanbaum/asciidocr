@@ -1,0 +1,36 @@
+:id: a
+:file: other
+
+[[a]]
+== First section
+
+Text: xref:a[Text], xref:a[], xref:#a[Hash], xref:a[*Bold* text] and xref:a[escaped \] bracket].
+Over xref:a[two
+lines], *xref:a[in bold]*, `xref:a[in code]`, (xref:a[in parentheses]), xref:a["Quotes", and a comma].
+
+Attributes: xref:a[Text,role=big], xref:a["One, two",role=big], xref:a[role=big] and xref:{id}[Text].
+
+Other documents: xref:other.adoc[Text], xref:other.adoc[], xref:other.adoc#x[Text], xref:other.adoc#x[],
+xref:other#x[Text], xref:dir/other.adoc#x[Text], xref:../other.adoc[Text], xref:other.html#x[Text],
+xref:other.pdf[] and xref:{file}.adoc#x[Text].
+
+Angle brackets: <<other.adoc#x>>, <<other.adoc#x,Text>>, <<other.adoc#>>, <<other#x,Text>> and <<#a>>.
+
+Not one: xref: a[Text], xref:[Text] and xref:a.
+
+* xref:a[Text]
+
+xref:a[Text]:: Term
+
+|===
+|xref:a[Text] |xref:a[]
+|===
+
+[verse]
+xref:a[Text] in a verse
+
+----
+xref:a[Text]
+----
+
+== See xref:a[Text]

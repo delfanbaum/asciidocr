@@ -3,7 +3,8 @@
 use super::{Context, append};
 use docx_rs::{
     DocumentChild, Docx, LineSpacing, LineSpacingType, Paragraph, Run, Table, TableBorder,
-    TableBorderPosition, TableBorders, TableCell, TableCellMargins, TableRow, WidthType,
+    TableBorderPosition, TableBorders, TableCell, TableCellContent, TableCellMargins, TableRow,
+    WidthType,
 };
 
 use crate::errors::DocxRenderError;
@@ -168,6 +169,11 @@ impl DocxWriter {
                 }
                 DocumentChild::Table(table) => {
                     cell = cell.add_table(*table);
+                    ends_with_paragraph = false;
+                }
+                DocumentChild::StructuredDataTag(control) => {
+                    cell.children
+                        .push(TableCellContent::StructuredDataTag(control));
                     ends_with_paragraph = false;
                 }
                 other => docx.document.children.push(other),

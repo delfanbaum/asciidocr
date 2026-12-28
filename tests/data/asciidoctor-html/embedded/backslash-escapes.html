@@ -1,0 +1,72 @@
+<div class="sect1">
+<h2 id="_a_heading_with_in_it">A *heading* with ... in it</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Marks: *x*, _x_, `x`, #x#, ^x^, ~x~ and +x+, but <strong>x</strong> and <em>y</em>.</p>
+</div>
+<div class="paragraph">
+<p>Doubled, with two: **x**, __x__, ``x``.</p>
+</div>
+<div class="paragraph">
+<p>Inside others: <strong>_x_</strong>, <code>*x*</code>, "*x*" and (*x*). In a word: <strong>foo\*bar</strong>.</p>
+</div>
+<div class="paragraph">
+<p>With a role: [.r]<mark>x</mark> and [.r]#x#.</p>
+</div>
+<div class="paragraph">
+<p>Symbols: ..., a...b, (C), (R), (TM), -&gt;, =&gt;, &lt;-, &lt;=, a -- b, a--b and it's.</p>
+</div>
+<div class="paragraph">
+<p>Quotes: "`x`" and &#8220;e&#8221;.</p>
+</div>
+<div class="paragraph">
+<p>Links: https://example.org, link:x[y], mailto:me@example.org[x] and me@example.org.</p>
+</div>
+<div class="paragraph">
+<p>References: xref:a[b], &lt;&lt;a,b&gt;&gt;, &lt;&lt;a&gt;&gt;, {x}, &amp;copy; and &amp;amp;.</p>
+</div>
+<div class="paragraph">
+<p>Macros: image:a.png[b] and footnote:[x].</p>
+</div>
+<div class="paragraph">
+<p>Not escapes: \* a * b, \*unclosed, C:\dir\file, \d+ and a \ b.</p>
+</div>
+<div class="paragraph">
+<p>include::x.adoc[]</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>*a* b</p>
+</li>
+<li>
+<p>... c</p>
+<div class="dlist">
+<dl>
+<dt class="hdlist1">*T*</dt>
+<dd>
+<p>_d_</p>
+</dd>
+</dl>
+</div>
+</li>
+</ul>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 100%;">
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">*x* a | b</p></td>
+</tr>
+</tbody>
+</table>
+<div class="listingblock">
+<div class="content">
+<pre>\*x* \... \{x}
+include::x.adoc[]</pre>
+</div>
+</div>
+</div>
+</div>

@@ -1,0 +1,41 @@
+:url: https://example.com
+:scheme: https
+:docs: {url}/docs
+:macro: link:page.html[A page]
+:sentence: see https://example.com/a now
+:email: me@example.com
+:icon: image:icon.png[Icon]
+:ref: <<section>>
+:word: text
+
+== {url}[Linked] heading
+
+{url}[Text], {url}, {url}/a[*Bold* text], {url}/a. ({url}) and *{url}*.
+
+{url}[Window^] {url}[Role,role=big] {url}[] {scheme}://example.com[Text] {docs}/{word}[Text]
+{url}[over
+lines] and `{url}[code]`.
+
+{macro}, {macro}s, {sentence}, {email}, {icon}.
+
+{ref}
+
+{word}[brackets] {word}[*bold*] {word}/a[b] {word}*bold* {url} [brackets] \{url}[Text]
+
+* {url}[Text]
+
+{url}:: Term
+
+|===
+|{url}[Text] |{url}
+|===
+
+[verse]
+{url}[Text] in a verse
+
+----
+{url}[Text] \{url}
+----
+
+[[section]]
+== Section

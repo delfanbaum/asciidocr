@@ -13,12 +13,13 @@ use crate::{
     graph::{
         asg::Asg,
         blocks::{
-            Block, BlockMacro, Break, Heading, LeafBlock, LeafBlockName, ParentBlock, Section,
-            TableCell,
+            Block, BlockMacro, BlockMacroName, Break, Heading, LeafBlock, LeafBlockName,
+            ParentBlock, Section, TableCell,
         },
         header::Header,
         location::Location,
         metadata::ElementMetadata,
+        sections::Numbering,
     },
 };
 
@@ -28,6 +29,15 @@ use super::{HeaderLine, Parser};
 fn warn_unclosed(block: &Block) {
     let line = block.locations().first().map_or(0, |start| start.line);
     warn!("Line {line}: Delimited block is never closed; it runs to the end of the document");
+}
+
+/// Whether this block is one that the delimiter (read as a new block) would close, if it is open:
+/// one of the same kind, whose delimiter is as long
+fn is_closed_by(block: &Block, delimiter: &ParentBlock) -> bool {
+    matches!(
+        block,
+        Block::ParentBlock(open) if open == delimiter && open.delimiter == delimiter.delimiter
+    )
 }
 
 /// The deepest section level, an `h6` in HTML
@@ -64,6 +74,7 @@ impl Parser {
         token: Token,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
+        self.ignore_attributes_above_break();
         self.add_to_block_stack_or_graph(
             asg,
             Block::Break(Break::new(
@@ -78,6 +89,7 @@ impl Parser {
         token: Token,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
+        self.ignore_attributes_above_break();
         self.add_to_block_stack_or_graph(
             asg,
             Block::Break(Break::new(
@@ -85,6 +97,14 @@ impl Parser {
                 token.locations(),
             )),
         )
+    }
+
+    /// Like Asciidoctor, attributes and a title above a break do nothing (nor do they pass to the
+    /// next block)
+    fn ignore_attributes_above_break(&mut self) {
+        self.metadata = None;
+        self.block_title = None;
+        self.pending_admonition = None;
     }
 
     // Comments
@@ -160,11 +180,9 @@ impl Parser {
         //    }
         //}
         // add the new section to the stack
-        self.push_block_to_stack(Block::Section(Section::new(
-            "".to_string(),
-            level,
-            token.first_location(),
-        )))?;
+        let mut section = Section::new("".to_string(), level, token.first_location());
+        section.numbering = Numbering::from_attributes(&self.document_attributes);
+        self.push_block_to_stack(Block::Section(section))?;
         // let us know we're in a block line
         self.in_block_line = true;
         self.section_title_open = true;
@@ -307,22 +325,41 @@ impl Parser {
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
         let (target, metadata) = target_and_attrs_from_token(&token)?;
-        // like Asciidoctor, a missing image is a problem to report, not a reason to stop: the
-        // block is still rendered with the target as written
-        if let Err(e) = self.check_target(token.line, &target) {
-            warn!("{e}");
+        let target = self.image_target(token.line, target);
+        let image_block = BlockMacro::new_image_block(target, metadata, token.locations());
+        self.add_block_macro(image_block, asg)
+    }
+
+    pub(super) fn parse_toc_macro(
+        &mut self,
+        mut token: Token,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
+        // as in Asciidoctor, a line of a paragraph is no macro
+        if !self.inline_stack.is_empty() {
+            token.make_text();
+            return self.parse_text(token);
         }
-        let mut image_block = BlockMacro::new_image_block(target, metadata, token.locations());
-        if let Some(metadata) = &self.metadata {
-            // TODO see if there is a cleaner way to manage the borrowing here.
-            image_block = image_block.add_metadata(metadata);
-            self.metadata = None;
+        if !asg.toc.wants_macro() {
+            warn!(
+                "Line {}: The toc:: block macro does nothing without \":toc: macro\" in the document header",
+                token.line
+            );
         }
-        if let Some(caption) = &self.block_title {
-            image_block.caption = caption.clone();
-            self.block_title = None
+        let (target, metadata) = target_and_attrs_from_token(&token)?;
+        let toc = BlockMacro::new(BlockMacroName::Toc, target, metadata, token.locations());
+        self.add_block_macro(toc, asg)
+    }
+
+    /// Adds a block macro, with the attributes and the title above it
+    fn add_block_macro(&mut self, mut block: BlockMacro, asg: &mut Asg) -> Result<(), ParserError> {
+        if let Some(metadata) = self.metadata.take() {
+            block = block.add_metadata(&metadata);
         }
-        self.add_to_block_stack_or_graph(asg, Block::BlockMacro(image_block))
+        if let Some(caption) = self.block_title.take() {
+            block.caption = caption;
+        }
+        self.add_to_block_stack_or_graph(asg, Block::BlockMacro(block))
     }
 
     pub(super) fn parse_delimited_leaf_block(
@@ -380,13 +417,17 @@ impl Parser {
             self.block_title = None;
         }
 
-        if let Some(parent_block_idx) = self.innermost_open_block() {
-            let closes_open_block = matches!(
-                &self.block_stack[parent_block_idx],
-                Block::ParentBlock(open) if *open == block
-            );
-            if closes_open_block {
-                return self.close_delimited_block(parent_block_idx, Some(block.location), asg);
+        if self.is_open_delimited_block(&block) {
+            // like Asciidoctor, blocks inside it that were never closed end with it
+            while let Some(parent_block_idx) = self.innermost_open_block() {
+                if is_closed_by(&self.block_stack[parent_block_idx], &block) {
+                    return self.close_delimited_block(parent_block_idx, Some(block.location), asg);
+                }
+                let line = self.open_delimited_block_lines.last().unwrap_or(&0);
+                warn!(
+                    "Line {line}: Delimited block is never closed; it ends with the block around it"
+                );
+                self.close_delimited_block(parent_block_idx, None, asg)?;
             }
         }
         // note the open block line
@@ -406,6 +447,20 @@ impl Parser {
         }
         self.open_pending_admonition();
         self.push_block_to_stack(Block::ParentBlock(block))
+    }
+
+    /// Whether a delimited block with this one's delimiter is still open
+    fn is_open_delimited_block(&self, delimiter: &ParentBlock) -> bool {
+        self.block_stack
+            .iter()
+            .filter(|open| is_closed_by(open, delimiter))
+            .filter_map(|open| open.locations().into_iter().next())
+            .any(|start| {
+                self.open_delimited_block_lines
+                    .iter()
+                    .zip(&self.open_delimited_block_files)
+                    .any(|(line, file)| start.line == *line && &start.file == file)
+            })
     }
 
     /// Where the innermost delimited block that is still open is on the block stack: the one that
@@ -469,7 +524,8 @@ impl Parser {
             delimited_block.consolidate_locations();
         }
         if delimited_block.is_table() {
-            delimited_block.consolidate_table_info()?;
+            let starts_with_blank_line = std::mem::take(&mut self.table_starts_with_blank_line);
+            delimited_block.consolidate_table_info(starts_with_blank_line)?;
         }
         self.complete_block(delimited_block, asg)
     }
@@ -560,7 +616,7 @@ impl Parser {
 
         // create new inlines from the stack, clearing any dangling newlines
         self.dangling_newline = None;
-        for result in Scanner::new(&cell_contents) {
+        for result in Scanner::new_fragment(&cell_contents) {
             match result {
                 Ok(mut inline_token) => {
                     // update the line numbering for the token to match the table cell mathematically, in

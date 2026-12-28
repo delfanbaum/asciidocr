@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from os import PathLike
 from pathlib import Path
 from typing import Any, Literal, final
@@ -46,13 +47,15 @@ class Document:
         links: Literal["auto", "clickable", "inline"] = "auto",
         line_numbers: bool = False,
         code_numbers: bool = True,
+        toc: bool = True,
     ) -> str:
         """The document as styled text to read in a terminal.
 
         Lines are wrapped to ``width`` columns (at least 20). Without
         ``color`` the text has no styles. ``links="auto"`` writes each
         address out, as ``"inline"`` does; ``"clickable"`` makes the text a
-        link. Control characters in the document are left out.
+        link. ``toc=False`` leaves out the list of headings that ``:toc:``
+        asks for. Control characters in the document are left out.
         """
     def to_dict(self) -> dict[str, Any]: ...
     def word_count(self) -> int: ...
@@ -68,6 +71,7 @@ def parse(
     *,
     base_dir: str | PathLike[str] | None = None,
     skip_missing_includes: bool = False,
+    attributes: Mapping[str, str | bool] | None = None,
 ) -> Document:
     """Parses AsciiDoc text.
 
@@ -78,14 +82,21 @@ def parse(
     ``base_dir`` is a switch, not a sandbox: once files are read, the text can
     name any file the process can read, by an absolute path or with ``../``.
     Don't pass it for text from someone you don't trust.
+
+    ``attributes`` take the place of the document's own (``:name: value``):
+    ``True`` sets one with no value, and ``False`` unsets it. One whose name
+    ends in ``@`` is a default, which the document can change.
     """
 
 def parse_file(
-    path: str | PathLike[str], *, skip_missing_includes: bool = False
+    path: str | PathLike[str],
+    *,
+    skip_missing_includes: bool = False,
+    attributes: Mapping[str, str | bool] | None = None,
 ) -> Document:
     """Parses an AsciiDoc file, finding its includes and images from its
     directory.
 
     Like ``parse`` with a ``base_dir``, it is not a sandbox: the file can name
-    any file the process can read.
+    any file the process can read. ``attributes`` are as in ``parse``.
     """

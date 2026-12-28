@@ -1,0 +1,33 @@
+[[start]]An anchor at the start, one [[middle]]in the middle, *one [[bold]]in bold*,
+one [[named,with _text_]]with text, and a macro: anchor:macro[]here, or
+anchor:macro-text[Macro text]here.
+
+See <<start>>, <<middle>>, <<bold,this>>, <<named>>, <<macro>>, <<macro-text>>,
+<<item>>, <<cell>>, <<term>>, <<section>>, <<section-text>>, <<inside>> and <<discrete>>.
+
+Not anchors: [[]], [[1x]], [[x y]], a[[0]], `if [[ -f x ]]` and \[[escaped]].
+
+* [[item]]In an item
+
+[[term]]A term:: with a description
+
+|===
+|[[cell]]In a cell
+|===
+
+----
+[[not]]here [[nor]]
+anchor:here[]
+----
+
+== A Section [[section]]
+
+== Another *Section* [[section-text,Its text]]
+
+[#given]
+== With an ID [[inside]]
+
+== In [[within]] the Title
+
+[discrete]
+== Discrete [[discrete]]

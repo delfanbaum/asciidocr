@@ -10,8 +10,11 @@ code and testing rules, are there for every contributor; this file has what else
 
 The pipeline is `Scanner` → `Parser` → `Asg` → backend.
 
-- `src/scanner/`: turns source text into `Token`s (`tokens.rs` holds `Token`/`TokenType`).
-  The scanner is an iterator of `Result<Token, ScannerError>`.
+- `src/scanner/`: turns source text into `Token`s (`tokens.rs` holds `Token`/`TokenType`). A new
+  `TokenType` goes in `TokenType::kind`, which the rules for what can go where are based on.
+  The scanner is an iterator of `Result<Token, ScannerError>`. A whole conditional (`ifdef::` to
+  its `endif::`) is one token, whose lines the parser scans if they're shown (`conditionals.rs`, in
+  both).
 - `src/parser/`: consumes tokens and builds the `Asg`. It uses stacks for blocks and inlines,
   and it resolves includes, attributes and targets. Lists (description lists too) stay off the
   block stack while they are open, in `src/parser/list_context.rs`; its module docs explain the
@@ -134,7 +137,7 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   ("Figure 1."), section ids, footnotes and image alt text need per-render state or helpers, so
   they are template functions registered in `src/backends/asciidoctor.rs` (`next_number`,
   `register_footnote`/`footnotes`, `image_alt`) and, for both backends, `src/backends/html.rs`
-  (`section_id`, `warn`). `section_id(block)` returns the section's ID:
+  (`section_id`, `link_rel`, `warn`). `section_id(block)` returns the section's ID:
   its explicit one, or the one the parser generated (`src/graph/ids.rs`, which follows
   Asciidoctor's algorithm). Generated IDs are kept out of the JSON output (a `#[serde(skip)]`
   field), because the TCK's expected ASG has none. So are the document type and each section's

@@ -1,0 +1,6 @@
+:host: example.com
+
+A URL in angle brackets: <https://example.com>, <https://example.com/a?b=c&d=e> and <https://{host}/x>.
+With a period inside: <https://example.com/a.>
+
+With text: <https://example.com[Text]>. Not one: <https://example.com and a > b.

@@ -1,0 +1,21 @@
+= A Book
+:doctype: book
+:toc:
+:toc-class: contents
+
+[preface]
+= Preface
+
+Text.
+
+= Part One
+
+== Chapter One
+
+=== Section
+
+==== Too deep
+
+= Part Two
+
+== Chapter Two

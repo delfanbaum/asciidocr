@@ -1,5 +1,10 @@
 = A Book Without Parts
 :doctype: book
+:toc: macro
+
+.What's _in_ it
+[#contents.short]
+toc::[]
 
 == One
 
@@ -12,3 +17,30 @@ text
 == Two
 
 text
+
+=== Anchors and Links [[anchors-and-links]]
+
+An [[anchor]]anchor, [#marked]#text with an ID#, and [.big#strong]*strong text*
+with one. See <<anchor,the anchor>>, <<marked>> and <<anchors-and-links>>.
+
+A link https://example.com[in a new window^], and one
+https://example.com[with attributes,role=big,id=the-link,title="A title",opts=nofollow].
+
+image::image.png[An image,link=https://example.com,window=_blank]
+
+An image:image.png[inline image,link=https://example.com] in a link.
+
+Write to me@example.com, or mailto:me@example.com[with a subject,The subject]. An
++++<em>inline passthrough</em>+++ and a built-in{nbsp}attribute.
+
+[pass]
+<p>A passthrough paragraph</p>
+
+:site: https://example.com
+:cover: image
+
+A link that starts in an attribute: {site}/a[Text], {site}, and an image:{cover}.png[image].
+
+See xref:anchors-and-links[this section], <<Anchors and Links>>, xref:anchor[] and xref:other.adoc#x[another book].
+
+Plain +*text*+, plain [.role]+text+ with a role, `+*code*+`, and pass:q[<em>*both*</em>].

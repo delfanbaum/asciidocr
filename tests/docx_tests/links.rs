@@ -187,3 +187,86 @@ fn footnotes_have_separators() {
     assert!(xml.contains(r#"w:type="separator""#), "{xml}");
     assert!(xml.contains(r#"w:type="continuationSeparator""#), "{xml}");
 }
+
+/// Cross references jump to inline text with an ID, which is bookmarked where it is, also when a
+/// title with the ID in it is shown again
+#[test]
+fn test_inline_ids_are_bookmarks() {
+    let xml = rendered_docx_part(
+        "= T\n:toc:\n\n== A [#x]*b*\n\nc https://example.com[[#y]_d_] <<x,e>> <<y,f>> <<_a_b>>\n",
+        "word/document.xml",
+    );
+    let doc = roxmltree::Document::parse(&xml).unwrap();
+    let values = |name: &str, attribute: &str| -> Vec<String> {
+        doc.descendants()
+            .filter(|n| n.tag_name().name() == name)
+            .filter_map(|n| n.attributes().find(|a| a.name() == attribute))
+            .map(|a| a.value().to_string())
+            .collect()
+    };
+    let bookmarks = values("bookmarkStart", "name");
+    assert_eq!(bookmarks.len(), 3, "the section, x and y: {bookmarks:?}");
+    let anchors = values("hyperlink", "anchor");
+    assert_eq!(anchors.len(), 4, "the contents, x, y and the section");
+    assert!(anchors.iter().all(|anchor| bookmarks.contains(anchor)));
+}
+
+/// An anchor in text is a bookmark there, whatever it is in, and shows nothing
+#[rstest]
+#[case::text("a [[x]]b <<x,c>>\n", "a b c")]
+#[case::footnote("a footnote:[[[x]]b] <<x,c>>\n", "a  c")]
+#[case::verse("[verse]\na [[x]]b <<x,c>>\n", "a b c")]
+fn anchors_are_bookmarks(#[case] adoc: &str, #[case] expected: &str) {
+    let runs = rendered_docx_runs(adoc);
+    let text: String = runs[0].iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(text, expected);
+    let all = rendered_docx_parts(adoc, ["word/document.xml", "word/footnotes.xml"]).concat();
+    assert_eq!(all.matches("<w:bookmarkStart").count(), 1);
+    assert!(all.contains(r#"w:anchor="ref0""#), "nothing links to it");
+}
+
+/// A link's attributes aren't part of its text, and its ID is a bookmark
+#[test]
+fn link_attributes_are_not_text() {
+    let adoc = "https://x.com[A^] https://x.com[B,role=r,id=b] <<b,c>>\n";
+    let runs = rendered_docx_runs(adoc);
+    let text: String = runs[0].iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(text, "A B c");
+    let xml = rendered_docx_part(adoc, "word/document.xml");
+    assert_eq!(xml.matches("<w:bookmarkStart").count(), 1);
+}
+
+/// An email address is a link to write to it
+#[test]
+fn email_addresses_are_links() {
+    let [document, links] = rendered_docx_parts(
+        "a me@example.com\n",
+        ["word/document.xml", "word/_rels/document.xml.rels"],
+    );
+    assert_eq!(document.matches("<w:hyperlink ").count(), 1);
+    assert!(
+        links.contains(r#"Target="mailto:me@example.com""#),
+        "{links}"
+    );
+}
+
+/// A cross reference to another document is a link to its Word file; one to an ID isn't affected
+#[test]
+fn cross_references_to_other_documents_are_links() {
+    let [document, links] = rendered_docx_parts(
+        "[[a]]\n== Title\n\nxref:a[] xref:dir/other.adoc#x[Text] <<other.adoc#x>>\n",
+        ["word/document.xml", "word/_rels/document.xml.rels"],
+    );
+    assert_eq!(document.matches("<w:hyperlink ").count(), 3);
+    assert!(links.contains(r#"Target="dir/other.docx""#), "{links}");
+    assert!(document.contains(">other.docx<"), "{document}");
+}
+
+/// Text between plus signs is ordinary text, as written
+#[test]
+fn plain_text_has_no_formatting() {
+    let runs = rendered_docx_runs("+*a* &amp;+ and `+*b*+`\n");
+    let text: String = runs[0].iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(text, "*a* &amp; and *b*");
+    assert!(runs[0].iter().all(|run| !run.bold));
+}

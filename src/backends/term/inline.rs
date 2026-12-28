@@ -1,5 +1,6 @@
 //! Inline elements as runs of styled text
 
+use crate::graph::references::other_document;
 use std::rc::Rc;
 
 use anstyle::Style;
@@ -9,6 +10,7 @@ use crate::graph::inlines::{
     Inline, InlineLiteralName, InlineRef, InlineRefVariant, InlineSpan, InlineSpanVariant,
     without_footnotes,
 };
+use crate::graph::metadata::ElementMetadata;
 use crate::graph::substitutions::decode_references;
 
 use super::LinkStyle;
@@ -22,6 +24,8 @@ pub(super) struct Context {
     pub(super) style: Style,
     /// In a listing or literal block, references the author wrote are shown as written
     pub(super) verbatim: bool,
+    /// In a link, an image can't have one of its own
+    pub(super) in_link: bool,
 }
 
 impl Context {
@@ -29,6 +33,7 @@ impl Context {
         Context {
             style,
             verbatim: false,
+            in_link: false,
         }
     }
 }
@@ -79,6 +84,10 @@ impl Renderer<'_> {
             .as_ref()
             .map(|metadata| metadata.roles.as_slice())
             .unwrap_or_default();
+        let has_id = span
+            .metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.attributes.contains_key("id"));
         let styled = |top: Style| Context {
             style: style::over(context.style, top),
             ..context
@@ -110,8 +119,9 @@ impl Renderer<'_> {
                 runs.extend(self.runs(&span.inlines, styled(style::EMPHASIS)))
             }
             InlineSpanVariant::Code => runs.extend(self.runs(&span.inlines, styled(style::CODE))),
-            // a mark with a role is for a stylesheet to make something of
-            InlineSpanVariant::Mark if !roles.is_empty() => {
+            // a mark with a role is for a stylesheet to make something of, and one with an ID is
+            // for cross references
+            InlineSpanVariant::Mark if !roles.is_empty() || has_id => {
                 runs.extend(self.runs(&span.inlines, context))
             }
             InlineSpanVariant::Mark if self.options.color => {
@@ -157,14 +167,26 @@ impl Renderer<'_> {
                             .cloned()
                     })
                     .unwrap_or_else(|| default_image_alt(&reference.target));
-                runs.push(Run::new(decode(&alt), styled(style::DIM).style).at(line));
+                let link = image_link(reference.metadata.as_ref()).filter(|_| !context.in_link);
+                let look = link.as_ref().map_or(style::DIM, |_| style::LINK);
+                let mut text = vec![Run::new(decode(&alt), styled(look).style).at(line)];
+                if let Some(link) = link {
+                    self.link_to(&mut text, &link, styled(style::DIM).style);
+                }
+                runs.extend(text);
             }
+            // only somewhere to go to
+            InlineRefVariant::Anchor => {}
             InlineRefVariant::Xref => {
                 // the title referred to may have footnotes of its own, which are its business
                 let text = without_footnotes(&reference.inlines);
                 let context = styled(style::UNDERLINE);
                 if text.is_empty() {
-                    runs.push(Run::new(format!("[{}]", reference.target), context.style).at(line));
+                    let text = match other_document(&reference.target) {
+                        Some((path, _)) => sanitize(path).to_string(),
+                        None => format!("[{}]", reference.target),
+                    };
+                    runs.push(Run::new(text, context.style).at(line));
                 } else {
                     let mut text = self.runs(&text, context);
                     // the text is from the title, not from this line
@@ -174,27 +196,45 @@ impl Renderer<'_> {
             }
             InlineRefVariant::Link => {
                 let target = sanitize(&decode(&reference.target)).replace('\n', "");
-                let clickable = self.options.links == LinkStyle::Clickable;
-                let context = styled(style::LINK);
+                let context = Context {
+                    in_link: true,
+                    ..styled(style::LINK)
+                };
                 let mut text = if reference.inlines.is_empty() {
                     vec![Run::new(&target, context.style).at(line)]
                 } else {
                     self.runs(&reference.inlines, context)
                 };
-                if clickable {
-                    let link: Rc<str> = target.as_str().into();
-                    text.iter_mut()
-                        .for_each(|run| run.link = Some(Rc::clone(&link)));
-                }
-                let shown: String = text.iter().map(|run| run.text.as_str()).collect();
+                self.link_to(&mut text, &target, styled(style::DIM).style);
                 runs.extend(text);
-                if !clickable && shown != target {
-                    let dim = styled(style::DIM).style;
-                    runs.push(Run::new(" ", dim));
-                    runs.push(Run::new(format!("({target})"), dim));
-                }
             }
         }
+    }
+
+    /// Links text to an address: it can be clicked, or the address follows it
+    fn link_to(&self, text: &mut Vec<Run>, target: &str, dim: Style) {
+        if self.make_clickable(text, target) {
+            return;
+        }
+        let shown: String = text.iter().map(|run| run.text.as_str()).collect();
+        // (an email address says what it is)
+        let address = target.strip_prefix("mailto:").unwrap_or(target);
+        if shown != target && shown != address {
+            text.push(Run::new(" ", dim));
+            text.push(Run::new(format!("({target})"), dim));
+        }
+    }
+
+    /// Makes text a link, if links can be clicked. Returns whether they can
+    pub(super) fn make_clickable(&self, text: &mut [Run], target: &str) -> bool {
+        let clickable = self.options.links == LinkStyle::Clickable;
+        if clickable {
+            let link: Rc<str> = target.into();
+            for run in text {
+                run.link = Some(Rc::clone(&link));
+            }
+        }
+        clickable
     }
 
     /// The notes, numbered, under a short rule
@@ -224,6 +264,13 @@ impl Renderer<'_> {
         }
         lines
     }
+}
+
+/// Where an image links to (`link=`), if it does
+pub(super) fn image_link(metadata: Option<&ElementMetadata>) -> Option<String> {
+    let link = metadata?.attributes.get("link")?;
+    let link = sanitize(&decode(link)).replace('\n', "");
+    (!link.is_empty()).then_some(link)
 }
 
 /// The text as superscript or subscript characters, or, if some character has none, as

@@ -36,7 +36,7 @@ fn from_text(path: &Path, current: Option<&Path>) -> io::Result<PathBuf> {
 }
 
 /// Takes out `.` components, and applies `..` to the component before it
-fn tidy(path: &Path) -> PathBuf {
+pub(crate) fn tidy(path: &Path) -> PathBuf {
     let mut tidied = PathBuf::new();
     for component in path.components() {
         match component {

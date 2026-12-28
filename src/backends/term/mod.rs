@@ -9,6 +9,7 @@
 //! written at the end, a line at a time, so that any line can be shown on its own.
 
 mod block;
+mod contents;
 mod inline;
 mod line;
 mod list;
@@ -50,6 +51,8 @@ pub struct TermOptions {
     pub line_numbers: bool,
     /// Number the lines of source blocks
     pub code_numbers: bool,
+    /// List the headings where the document asks for a table of contents
+    pub toc: bool,
 }
 
 impl Default for TermOptions {
@@ -60,6 +63,7 @@ impl Default for TermOptions {
             links: LinkStyle::Auto,
             line_numbers: false,
             code_numbers: true,
+            toc: true,
         }
     }
 }

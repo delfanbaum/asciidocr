@@ -1,0 +1,22 @@
+Some +++<u>underlined *text*</u>+++, in+++<wbr>+++side a word, *bold +++<i>both</i>+++*,
+`+++<b>code</b>+++` and +++over
+<u>two</u> lines+++.
+
+Nothing is replaced: +++{nbsp} (C) https://example.com -- 'a'+++. Twice: +++<u>+++*b*+++</u>+++.
+
+A link: https://example.com[+++<b class="x">HTML</b>+++], https://example.com[+++<b>x</b>+++,role=big]
+and a note.footnote:[With +++<b>]</b>+++ in it.]
+
+Not one: a +++b.
+
+* +++<b>x</b>+++
+
+|===
+|+++<b>x</b>+++ |b
+|===
+
+----
++++<b>x</b>+++
+----
+
+== Title +++<i>HTML</i>+++

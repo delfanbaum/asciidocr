@@ -11,6 +11,7 @@ them. Warnings about a document go to the ``logging`` module, under
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from os import PathLike
 
 from ._asciidocr import (
@@ -44,9 +45,10 @@ def to_html(
     backend: str = "htmlbook",
     embedded: bool = False,
     base_dir: str | PathLike[str] | None = None,
+    attributes: Mapping[str, str | bool] | None = None,
 ) -> str:
     "Converts AsciiDoc text to HTML. See ``parse`` and ``Document.to_html``."
-    document = parse(source, base_dir=base_dir)
+    document = parse(source, base_dir=base_dir, attributes=attributes)
     return document.to_html(backend=backend, embedded=embedded)
 
 
@@ -55,6 +57,7 @@ def to_docx(
     path: str | PathLike[str],
     *,
     base_dir: str | PathLike[str] | None = None,
+    attributes: Mapping[str, str | bool] | None = None,
     title_page: bool = False,
     round_word_count: bool = False,
 ) -> None:
@@ -62,7 +65,7 @@ def to_docx(
     Converts AsciiDoc text to a DOCX file. See ``parse`` and
     ``Document.to_docx``.
     """
-    document = parse(source, base_dir=base_dir)
+    document = parse(source, base_dir=base_dir, attributes=attributes)
     document.to_docx(
         path, title_page=title_page, round_word_count=round_word_count
     )

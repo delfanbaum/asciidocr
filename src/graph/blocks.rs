@@ -12,11 +12,11 @@ use crate::errors::BlockError;
 use crate::graph::{
     NodeTypes,
     ids::{IdSettings, generate_id, title_for_id, unique_id},
-    inlines::Inline,
+    inlines::{Inline, InlineRefVariant, take_title_anchor},
     lists::{DList, DListItem, List, ListItem},
     location::Location,
     metadata::ElementMetadata,
-    sections::SectionKind,
+    sections::{Numbering, SectionKind},
 };
 use crate::scanner::{Token, TokenType};
 
@@ -203,7 +203,12 @@ impl Block {
         }
     }
 
-    pub(crate) fn consolidate_table_info(&mut self) -> Result<(), BlockError> {
+    /// Works out a table's columns and whether its first row is a header.
+    /// `starts_with_blank_line`: there is one right after its opening delimiter
+    pub(crate) fn consolidate_table_info(
+        &mut self,
+        starts_with_blank_line: bool,
+    ) -> Result<(), BlockError> {
         let Block::ParentBlock(table) = self else {
             return Err(BlockError::IncorrectCall);
         };
@@ -235,10 +240,11 @@ impl Block {
                 .map(|location| location.line)
                 .fold(first_row_end, usize::max);
         }
-        let next_line = match table.blocks.get(cells_in_first_row) {
-            Some(cell) => Some(cell.line()?),
-            None => table.location.last().map(|end| end.line),
-        };
+        // (this can't go by the lines' numbers: comments, conditionals and includes have lines too)
+        let blank_line_after = matches!(
+            table.blocks.get(cells_in_first_row - 1),
+            Some(Block::TableCell(cell)) if cell.before_blank_line
+        );
         let asks_for = |wanted: &str| {
             table.metadata.as_ref().is_some_and(|metadata| {
                 // `[%header]`, `[options="header"]` or `[opts="header"]`
@@ -254,12 +260,9 @@ impl Block {
         // an implicit header: a first row of several cells on one line, directly under the
         // delimiter, with a blank line after it
         let implicit_header = cells_in_first_row >= 2
-            && first_cell_line == table.location[0].line + 1
+            && !starts_with_blank_line
             && first_row_end == first_cell_line
-            // (a table that is never closed can end on its first row's line)
-            && next_line.is_some_and(|line| {
-                line != first_cell_line && line != first_cell_line + 1
-            })
+            && blank_line_after
             && !asks_for("noheader");
         // or one asked for: `[%header]` or `[options="header"]`
         let explicit_header = asks_for("header");
@@ -310,6 +313,7 @@ impl Block {
             Block::BlockMacro(block) => Some(block.caption.clone()),
             Block::List(block) => Some(block.title.clone()),
             Block::DList(block) => Some(block.title.clone()),
+            Block::LeafBlock(block) => Some(block.title.clone()),
             _ => None,
         }
     }
@@ -403,6 +407,7 @@ impl Block {
                 }
             }
             Block::DListItem(block) => {
+                inlines.extend(block.terms.iter_mut().flatten());
                 inlines.extend(block.principal.iter_mut());
                 for child in block.blocks.iter_mut() {
                     inlines.extend(child.inlines_mut())
@@ -413,6 +418,7 @@ impl Block {
                 inlines.extend(block.inlines.iter_mut())
             }
             Block::TableCell(block) => inlines.extend(block.inlines.iter_mut()),
+            Block::BlockMacro(block) => inlines.extend(block.caption.iter_mut()),
             _ => {} // remaining blocks don't have inlines
         }
 
@@ -511,6 +517,50 @@ impl Block {
         };
         for child in children.iter_mut() {
             child.generate_section_ids(settings, taken, titles);
+        }
+    }
+
+    /// An anchor that ends a section's title (`== Title [[id]]`) gives the section its ID, unless
+    /// it has one, as in Asciidoctor. Does the same for the sections and headings inside
+    pub(crate) fn take_title_anchors(&mut self) {
+        let heading = match self {
+            Block::Section(section) => Some((&mut section.inlines, &mut section.metadata)),
+            Block::Heading(heading) => Some((&mut heading.inlines, &mut heading.metadata)),
+            _ => None,
+        };
+        if let Some((title, metadata)) = heading
+            && !metadata
+                .as_ref()
+                .is_some_and(|metadata| metadata.attributes.contains_key("id"))
+            && let Some(anchor) = take_title_anchor(title)
+        {
+            let from_anchor = anchor.into_block_metadata();
+            match metadata {
+                Some(metadata) => metadata.attributes.extend(from_anchor.attributes),
+                None => *metadata = Some(from_anchor),
+            }
+        }
+        for child in self.child_blocks_mut().into_iter().flatten() {
+            child.take_title_anchors();
+        }
+    }
+
+    /// The terms in this block that start with an anchor (`[[id]]term:: ...`), by its ID: cross
+    /// references to it show the term
+    pub(crate) fn anchored_terms(&self, terms: &mut HashMap<String, Vec<Inline>>) {
+        if let Block::DListItem(item) = self {
+            for term in &item.terms {
+                if let Some(Inline::InlineRef(anchor)) = term.first()
+                    && anchor.variant == InlineRefVariant::Anchor
+                {
+                    terms
+                        .entry(anchor.target.clone())
+                        .or_insert_with(|| term[1..].to_vec());
+                }
+            }
+        }
+        for child in self.child_blocks() {
+            child.anchored_terms(terms);
         }
     }
 
@@ -883,6 +933,12 @@ pub struct Section {
     /// the label that goes before the title (see [`Section::caption`])
     #[serde(skip)]
     pub(crate) caption: Option<String>,
+    /// whether that label is only a number
+    #[serde(skip)]
+    pub(crate) caption_is_number: bool,
+    /// how sections were being numbered where this one starts
+    #[serde(skip)]
+    pub(crate) numbering: Numbering,
     location: Vec<Location>,
     /// the ID generated for a section that wasn't given one (see [`crate::graph::ids`]); not part
     /// of the JSON (TCK) output
@@ -910,13 +966,15 @@ impl Section {
             blocks: vec![],
             kind: SectionKind::default(),
             caption: None,
+            caption_is_number: false,
+            numbering: Numbering::default(),
             location: vec![first_location],
             generated_id: None,
         }
     }
 
-    /// The label that goes before the title, such as an appendix's `Appendix A: `, if the
-    /// section has one
+    /// The label that goes before the title, such as an appendix's `Appendix A: ` or the `1.2. `
+    /// that `:sectnums:` asks for, if the section has one
     pub fn caption(&self) -> Option<&str> {
         self.caption.as_deref()
     }
@@ -1065,7 +1123,7 @@ pub enum BlockMacroName {
     Video,
     /// An image
     Image,
-    /// A table of contents (not parsed yet)
+    /// A table of contents
     Toc,
 }
 
@@ -1103,6 +1161,12 @@ impl BlockMacro {
         self
     }
 
+    /// The macro's attributes, its own and those above it
+    #[cfg(feature = "docx")]
+    pub(crate) fn metadata(&self) -> Option<&ElementMetadata> {
+        self.metadata.as_ref()
+    }
+
     /// The line the macro is on, for messages about it
     #[cfg(feature = "docx")]
     pub(crate) fn line(&self) -> usize {
@@ -1121,7 +1185,7 @@ pub struct LeafBlock {
     #[serde(skip_serializing_if = "LeafBlockForm::is_paragraph")]
     form: LeafBlockForm,
     #[serde(skip_serializing_if = "Option::is_none")]
-    delimiter: Option<String>, // if it's a delimited block, then we provide the delimiter
+    pub(crate) delimiter: Option<String>, // if it's a delimited block, then we provide the delimiter
     /// The block title above it, if any
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub title: Vec<Inline>,
@@ -1249,7 +1313,7 @@ pub struct ParentBlock {
     node_type: NodeTypes,
     form: String, // required as "delimited", but really could also be "paragraph"
     #[serde(skip_serializing_if = "String::is_empty")]
-    delimiter: String, // required, but if it should be "paragraph" it's empty
+    pub(crate) delimiter: String, // required, but if it should be "paragraph" it's empty
     /// The blocks inside; for a table, its cells, row after row
     pub blocks: Vec<Block>,
     /// The block title above it, if any
@@ -1446,6 +1510,9 @@ pub struct TableCell {
     /// A blank line has ended a paragraph, so any more text starts another
     #[serde(skip)]
     paragraph_ended: bool,
+    /// There is a blank line in or after the cell
+    #[serde(skip)]
+    before_blank_line: bool,
     /// The cell's attributes
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<ElementMetadata>,
@@ -1494,6 +1561,7 @@ impl TableCell {
     /// Ends the current paragraph at a blank line; one before any text ends nothing
     pub(crate) fn end_paragraph(&mut self) {
         self.paragraph_ended = !self.inlines.is_empty();
+        self.before_blank_line = true;
     }
 
     pub(crate) fn new_from_token(token: Token) -> Self {
@@ -1503,6 +1571,7 @@ impl TableCell {
             inlines: vec![],
             paragraph_starts: vec![],
             paragraph_ended: false,
+            before_blank_line: false,
             metadata: None,
             location: token.locations(),
         }

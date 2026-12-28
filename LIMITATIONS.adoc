@@ -11,13 +11,8 @@ non-features.
   changes partway through a document, its last value counts for every section.
   The generated IDs are not part of the `json` output, as the AsciiDoc TCK
   expects
-* Inline anchors (`+Some [[id]]text+` or `+[[id,text]]+` after other text on a
-  line) are output as text, and cross references to them aren't found. An anchor
-  on its own line above a block works
 * Literal (indented) paragraphs: only the delimited form (`....`) is a literal
   block
-* `+pass:[]+` inline passthroughs work, but `+++text+++` does not (it is
-  treated as a code span), and `[pass]` is not recognized as a paragraph style
 
 == Working Caveats
 
@@ -49,8 +44,17 @@ schema, with these departures:
   that named character references outside scripts, styles, CDATA and comments
   become their characters
 +
-The parser has no index terms (an `[index]` section is empty), equations, video,
-audio or table of contents, so the output has none of them.
+The parser has no index terms (an `[index]` section is empty), equations, video
+or audio, so the output has none of them. A `toc::[]` macro inside a chapter puts
+its `<nav>` there, where the schema doesn't allow one.
+
+Tables of contents:: `:toc:` (`left`, `right`, `top`, `bottom`, `preamble` and
+`macro` included), `toc::[]`, `:toclevels:`, `:toc-title:` and `:toc-class:` work as
+in Asciidoctor, except that footnotes in section titles are left out of the
+entries. Which side of the page `:toc: left` and the like ask for only matters to
+the Asciidoctor-style backend. `:toc: preamble` shows nothing in a document with
+no text before its first section, as in Asciidoctor. In the terminal, a table of
+contents is a plain list of the headings.
 
 Titles on lists:: A block title above a list (`.Title` then `* item`) is
 parsed and kept in the ASG, and is rendered by the Asciidoctor-style HTML
@@ -71,6 +75,11 @@ references (`&amp;`, `&#8217;`, etc.) are left as they are, as in Asciidoctor,
 and passthroughs are output exactly as written. Unlike Asciidoctor, quote and
 verse attributions are escaped too.
 
+Backslash escapes:: A backslash makes the markup after it text, and is taken out
+(`\*x*`, `\...`, `\https://example.com`). Unlike in Asciidoctor, one is enough for
+doubled marks (`\**x**`), though two work as well. In an image's alt text, the
+backslash stays.
+
 == Asciidoctor-style HTML backend
 
 The Asciidoctor-style backend (`-b asciidoctor`) produces the markup and
@@ -87,7 +96,13 @@ stylesheet. Known gaps:
   (as `<pre>`, not `<pre class="highlight"><code>`)
 * Checklists and admonition icons
 * Block markup in a table cell is output as text (there are no AsciiDoc `a|`
-  cells), an anchor (`[[id]]`) included
+  cells)
+* A listing or other verbatim block that is never closed runs to the end of the
+  document (with a warning), even inside another delimited block
+* An attribute's value in a passthrough (`:name: pass:[<b>text</b>]`) is escaped
+  if another attribute's value has it
+* `ifdef::` and `ifndef::` only know the attributes that the document (or `-a`) sets, and not
+  the ones Asciidoctor defines itself (`backend-html5`, `doctype-book`, ...)
 * Table cell specifiers (`2+|`, `^|`, `h|`) are ignored
 * Formatting can't run from one paragraph of a table cell to the next: its marks
   are text
@@ -95,13 +110,17 @@ stylesheet. Known gaps:
   are ignored, with a warning
 * Text with markup on a line after the header's attribute or revision lines, with
   no blank line between, is added to the document title
-* An ID or other attributes above a page break (`<<<`) fail the document
 * A block title given as an attribute (`[title="..."]`) is not shown; use a
   `.Title` line
 * A block image's width and height (`image::x.png[alt,100]`, `width=100`) are
   not applied
-* The attribute shorthand works above blocks, but not before inline text:
-  `[#id]#text#` comes out as written, and `[.role#id]#text#` has no ID
+* Before inline text, the attribute shorthand takes roles that start with a dot
+  and an ID (`[.role#id]#text#`), but not a bare role (`[role]#text#`)
+* `:sectnums:` doesn't number sections in HTMLBook, whose stylesheets number them
+  (as they do appendixes), or in the terminal's table of contents
+* A link, cross reference or other macro in a table cell has to be on one line
+* `:xrefstyle:` is ignored: a cross reference shows a section's title, without its
+  number
 * An appendix inside another appendix is lettered after it, where Asciidoctor
   letters the inner one first
 
@@ -114,7 +133,7 @@ stylesheet. Known gaps:
   output has the title, subtitle and authors, but embedded HTMLBook output has no
   header; DOCX only puts the first author's name in the running header
 * `:authors:` (several authors in one attribute entry); use an author line
-* Attribute values that go on to further lines (ending `\` or `+ \`)
+* Line breaks in attribute values (a line ending `+ \`), which become spaces
 * https://docs.asciidoctor.org/asciidoc/latest/document/doctype/[Document types]:
   `article` and `book` are recognized, and so are a book's parts, chapters and
   special sections, and the HTML and DOCX backends render them. `manpage` and
@@ -125,12 +144,11 @@ stylesheet. Known gaps:
 * Paragraph alignment and indented blocks 
 * Substitutions (quote substitutions now working!)
 * Checklists
-* Autolinks for emails (http:: urls now work!)
-* `mailto:`
 * `Footnote:id` syntax (this may not happen)
 * Icons
+* https://docs.asciidoctor.org/asciidoc/latest/directives/ifeval/[`ifeval::`]: the
+  text it holds is always kept, with a warning (`ifdef::` and `ifndef::` work)
 * Syntax highlighting for source blocks
-* Automatic Tables of Contents
 
 == Language Features Not Currently Planned for Inclusion
 
@@ -177,11 +195,6 @@ https://docs.asciidoctor.org/asciidoc/latest/attributes/counters/[Counters]::
 Given that these are a "poorly defined feature in Asciidoc," and I've never,
 myself, found a use for them, there are no plans for support.
 
-https://docs.asciidoctor.org/asciidoc/latest/directives/conditionals/[Conditionals]::
-This probably wouldn't be too hard to implement, but (selfishly) I've yet to
-find a need for these, so have no current plans for supporting them. If this is
-of interest, open an issue.
-
 https://docs.asciidoctor.org/asciidoc/latest/blocks/collapsible/[Collapsible
 blocks]:: Again, this feels a more web-oriented feature; at least for the
 moment, we're targeting document creation.
@@ -209,6 +222,11 @@ moment, we're targeting document creation.
 
 == Limitations of the DOCX Backend
 
+* A table of contents has no page numbers until it is updated, as only a word
+  processor knows them. Word is asked to update it when it opens the file; in
+  LibreOffice, right-click it and choose "Update Index"
+* Updating the table of contents adds any `[discrete]` headings to it, as they have
+  the same styles as sections' headings
 * A table's header row is not repeated when the table runs onto another page
 * A table or sidebar inside an admonition is not indented with it
 * Footnotes are numbered continuously through the document, books included. A

@@ -1,0 +1,33 @@
+:url: https://example.com
+
+A `|` ends a cell, also in brackets on a cell's later lines.
+
+[cols=1]
+|===
+|a
+https://example.com[x|y,role=r]
+|===
+
+[cols=1]
+|===
+|a
+{url}[x|y] z
+|===
+
+[cols=1]
+|===
+|a
+b [[i,x|y]]c
+|===
+
+[cols=1]
+|===
+|a
+b +x|y+ c
+|===
+
+[cols=1]
+|===
+|a
+b xref:i|j[x] c
+|===

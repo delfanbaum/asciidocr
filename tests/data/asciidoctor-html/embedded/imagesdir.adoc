@@ -1,0 +1,41 @@
+:base: assets
+:imagesdir: {base}/images
+
+image::cover.png[]
+
+An image:icon.png[Icon], and one in a list:
+
+* image:chapter/one.png[link=one.html]
+
+.Titled
+image::../figure.png[]
+
+image::/absolute.png[]
+
+image::https://example.com/remote.png[]
+
+:imagesdir: ./other/
+
+image::a.png[]
+
+:imagesdir: ../up
+
+image::a.png[]
+
+image::../../a.png[]
+
+:imagesdir: /root
+
+image::../../a.png[]
+
+:imagesdir: https://example.com/images
+
+image::a.png[]
+
+image::../b/a.png[]
+
+image::/a.png[]
+
+:imagesdir!:
+
+image::a.png[]

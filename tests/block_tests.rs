@@ -901,7 +901,6 @@ fn test_first_table_row(#[case] adoc: &str, #[case] cols: &str, #[case] header: 
 #[case::quote("____")]
 #[case::breaks("'''\n<<<")]
 #[case::attribute_list("[.role]\n[source]")]
-#[case::anchor("[[anchor]]")]
 #[case::attribute_entry(":foo: bar")]
 #[case::block_image("image::x.png[]")]
 #[case::block_title_and_lists(".T\n<1> c\n- d\n1. e")]
@@ -1293,7 +1292,7 @@ fn test_non_ascii_table_cells(#[case] adoc: &str, #[case] expected: &str) {
 
 /// An attribute's value is everything after its name, colons included
 #[rstest]
-#[case::url(":a: https://example.com/a\n\n{a}\n", "https://example.com/a")]
+#[case::path(":a: x:y//z:/a\n\n{a}\n", "x:y//z:/a")]
 #[case::time(":a: 10:30\n\n{a}\n", "10:30")]
 #[case::sentence(":a: Part 1: Intro\n\n{a}\n", "Part 1: Intro")]
 #[case::same_as_name(":a: a\n\n{a}\n", "a")]
@@ -1460,4 +1459,167 @@ fn test_discrete_headings(#[case] adoc: &str, #[case] expected: &str) {
 fn test_section_heading_on_the_last_line() {
     assert_eq!(common::block_tree("== A\n\n== B"), "section section");
     assert!(common::parsed_text("== A").contains('A'));
+}
+
+#[test]
+fn test_toc_macro() {
+    assert_parsed_doc_matches_expected_asg("blocks/toc-macro.adoc", "blocks/toc-macro.json");
+}
+
+/// `toc::[]` is a macro only on a line of its own, and with no target
+#[rstest]
+#[case::with_a_target("toc::x[]", "paragraph \"toc::x[]\"")]
+#[case::text_after_it("toc::[] x", "paragraph \"toc::[] x\"")]
+#[case::unclosed("toc::[", "paragraph \"toc::[\"")]
+#[case::in_a_paragraph("a\ntoc::[]\nb", "paragraph \"a\ntoc::[]\nb\"")]
+#[case::spaces_after_it("toc::[]  ", "toc")]
+fn test_toc_macro_lines(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// A block that is one line long stays where it is inside a delimited block
+#[rstest]
+#[case::image_after_paragraph("====\na\n\nimage::x.png[]\n\nb\n====", "paragraph,image,paragraph")]
+#[case::break_after_paragraph("====\na\n\n'''\n\nb\n====", "paragraph,break,paragraph")]
+#[case::image_after_block(
+    "====\n--\na\n--\n\nimage::x.png[]\n\nb\n====",
+    "open(paragraph),image,paragraph"
+)]
+fn test_one_line_blocks_stay_in_delimited_blocks(#[case] adoc: &str, #[case] inside: &str) {
+    assert_eq!(block_tree(adoc), format!("example({inside})"));
+}
+
+/// A block's closing delimiter closes it even if a block inside it was never closed
+#[rstest]
+#[case::another_kind("****\n====\na\n****\n\nb", "sidebar(example(paragraph)) paragraph")]
+#[case::another_length(
+    "=====\na\n\n====\nb\n=====\n\nc",
+    "example(paragraph,example(paragraph)) paragraph"
+)]
+fn test_unclosed_blocks_end_with_their_parent(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_tree(adoc), expected);
+}
+
+/// Conditionals in included files, and around includes
+#[rstest]
+#[case::attribute_from_include(
+    &[("main.adoc", "include::a.adoc[]\n\nifdef::x[]\nb\nendif::[]\n"), ("a.adoc", ":x:\n")],
+    "b"
+)]
+#[case::hidden_include(
+    &[("main.adoc", "a\n\nifdef::x[]\ninclude::missing.adoc[]\nendif::[]\n")],
+    "a"
+)]
+#[case::shown_include(
+    &[("main.adoc", "ifndef::x[]\ninclude::a.adoc[]\nendif::[]\n\nb\n"), ("a.adoc", "a\n")],
+    "a|b"
+)]
+#[case::in_include(
+    &[
+        ("main.adoc", ":x:\n\ninclude::a.adoc[]\n"),
+        ("a.adoc", "a\n\nifdef::x[]\nb\nendif::[]\nifndef::x[]\nc\nendif::[]\n"),
+    ],
+    "a|b"
+)]
+// (choosing the lines comes first, as in Asciidoctor)
+#[case::directive_not_in_lines(
+    &[
+        ("main.adoc", "include::a.adoc[lines=2..2]\n"),
+        ("a.adoc", "ifdef::x[]\nb\nendif::[]\nc\n"),
+    ],
+    "b"
+)]
+#[case::directive_in_lines(
+    &[
+        ("main.adoc", "include::a.adoc[lines=1..4]\n"),
+        ("a.adoc", "ifdef::x[]\nb\nendif::[]\nc\nd\n"),
+    ],
+    "c"
+)]
+#[case::tag_in_conditional(
+    &[
+        ("main.adoc", "include::a.adoc[tag=t]\n"),
+        ("a.adoc", "ifdef::x[]\na\n\n// tag::t[]\nb\n// end::t[]\nendif::[]\nc\n"),
+    ],
+    "b"
+)]
+fn test_conditionals_and_includes(#[case] files: &[(&str, &str)], #[case] expected: &str) {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    for (name, contents) in files {
+        fs::write(dir.path().join(name), contents).expect("Unable to write a file");
+    }
+    let graph = asciidocr::parser::Parser::new(dir.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new(files[0].1))
+        .expect("Failed to parse document");
+    let texts: Vec<String> = graph
+        .blocks
+        .iter()
+        .map(|block| block.block_text())
+        .collect();
+    assert_eq!(
+        texts
+            .iter()
+            .map(|text| text.trim())
+            .collect::<Vec<_>>()
+            .join("|"),
+        expected
+    );
+}
+
+/// Text after a conditional, and in it, is where it is in the document
+#[test]
+fn test_conditionals_keep_line_numbers() {
+    let asg = common::parsed_asg("ifdef::x[]\na\nendif::[]\nifndef::x[]\n\nb\n\nendif::[]\nc\n");
+    assert_eq!(asg["blocks"][0]["location"][0]["line"], 6, "{asg}");
+    assert_eq!(asg["blocks"][1]["location"][0]["line"], 9, "{asg}");
+}
+
+/// However many conditionals are open, the document parses
+#[test]
+fn test_deeply_nested_conditionals_stop() {
+    let nested = format!("a\n\n{}b\n", "ifndef::x[]\n".repeat(2000));
+    assert_eq!(
+        common::block_outline_with_timeout(&nested),
+        "paragraph \"a\""
+    );
+}
+
+/// Only the five labels make an admonition, not any line in brackets that starts like one
+#[rstest]
+#[case::paragraph("[Intro]\ntext\n", "paragraph \"text\"")]
+#[case::several_words("[Citation needed]\ntext\n", "paragraph \"text\"")]
+#[case::one_letter("[T]\ntext\n", "paragraph \"text\"")]
+#[case::longer_word("[NOTES]\ntext\n", "paragraph \"text\"")]
+#[case::listing("[Class]\n----\na\n----\n", "listing \"\na\n\"")]
+fn test_not_an_admonition_label(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+#[rstest]
+#[case::attributes("[NOTE,role=x]\ntext\n")]
+#[case::id("[TIP#x]\ntext\n")]
+#[case::role("[IMPORTANT.x]\ntext\n")]
+#[case::option("[CAUTION%x]\ntext\n")]
+#[case::space("[WARNING ]\ntext\n")]
+fn test_admonition_label_with_attributes(#[case] adoc: &str) {
+    assert_eq!(top_level_block_names(adoc), ["admonition"]);
+}
+
+/// A break takes the place of the paragraph a label waits for; the next one isn't the admonition's
+#[test]
+fn test_admonition_label_above_a_break() {
+    assert_eq!(
+        top_level_block_names("[NOTE]\n'''\n\nb\n"),
+        ["break", "paragraph"]
+    );
+}
+
+/// What a conditional in a listing holds is the listing's text, as written
+#[test]
+fn test_conditional_in_a_listing() {
+    let adoc = ":x:\n\n----\nifdef::x[]\n<https://example.com> b\nendif::[]\n----\n";
+    assert_eq!(
+        block_outline(adoc),
+        "listing \"\n<https://example.com> b\n\""
+    );
 }

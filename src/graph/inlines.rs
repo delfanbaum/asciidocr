@@ -1,6 +1,8 @@
 //! Inline elements: text, formatting, links and line breaks
 
+use super::references::{Documents, other_document, xref_target};
 use core::panic;
+use std::path::PathBuf;
 use std::{
     collections::{HashMap, VecDeque},
     fmt::Display,
@@ -11,7 +13,10 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::Serialize;
 
-use super::{NodeTypes, location::Location, metadata::ElementMetadata, substitutions::CHARREF_MAP};
+use super::{
+    NodeTypes, asg::ReferenceText, location::Location, metadata::ElementMetadata,
+    substitutions::CHARREF_MAP,
+};
 use crate::scanner::{Token, TokenType};
 
 /// Inlines enum containing literals, spans, and references (the latter not implemented)
@@ -57,13 +62,6 @@ impl PartialEq for Inline {
 }
 
 impl Inline {
-    pub(crate) fn push_inline(&mut self, child: Inline) {
-        match self {
-            Inline::InlineSpan(span) => span.inlines.push(child),
-            Inline::InlineRef(iref) => iref.inlines.push(child),
-            _ => panic!("Inlines of type {} do not accept child inlines!", self),
-        }
-    }
     /// Where the inline starts and ends in the source
     pub fn locations(&self) -> Vec<Location> {
         match &self {
@@ -74,29 +72,91 @@ impl Inline {
         }
     }
 
-    pub(crate) fn reconcile_locations(&mut self, other_locs: Vec<Location>) {
-        match self {
-            Inline::InlineSpan(inline) => {
-                inline.location = Location::reconcile(inline.location.clone(), other_locs)
-            }
-            Inline::InlineRef(inline) => {
-                inline.location = Location::reconcile(inline.location.clone(), other_locs)
-            }
-            Inline::InlineLiteral(inline) => {
-                inline.location = Location::reconcile(inline.location.clone(), other_locs)
-            }
-            Inline::InlineBreak(inline) => {
-                inline.location = Location::reconcile(inline.location.clone(), other_locs)
-            }
-        }
-    }
-
     /// Whether this is a macro still waiting for its closing `]`: a footnote, or a link macro
     /// (but not a bare URL, which is also a link)
     pub(crate) fn is_open_macro(&self) -> bool {
         match self {
             Inline::InlineRef(iref) => iref.open,
             Inline::InlineSpan(span) => span.variant == InlineSpanVariant::Footnote && span.open,
+            _ => false,
+        }
+    }
+
+    /// Whether this is a macro still waiting for its `]`, or an open span with one inside
+    pub(crate) fn holds_open_macro(&self) -> bool {
+        self.is_open_macro()
+            || matches!(
+                self,
+                Inline::InlineSpan(span)
+                    if span.open && span.inlines.iter().any(Inline::holds_open_macro)
+            )
+    }
+
+    /// Whether this is a link still taking its text, or an open span with one inside
+    pub(crate) fn holds_open_link(&self) -> bool {
+        match self {
+            Inline::InlineRef(iref) => iref.open,
+            Inline::InlineSpan(span) => {
+                span.open && span.inlines.iter().any(Inline::holds_open_link)
+            }
+            _ => false,
+        }
+    }
+
+    /// The open span that this is, or that is directly inside this link's text, if any
+    pub(crate) fn open_span(&self) -> Option<&InlineSpan> {
+        match self {
+            Inline::InlineSpan(span) if span.open => Some(span),
+            Inline::InlineRef(iref) if iref.open => iref.inlines.last()?.open_span(),
+            _ => None,
+        }
+    }
+
+    /// [`open_span`](Self::open_span), to change it
+    pub(crate) fn open_span_mut(&mut self) -> Option<&mut InlineSpan> {
+        match self {
+            Inline::InlineSpan(span) if span.open => Some(span),
+            Inline::InlineRef(iref) if iref.open => iref.inlines.last_mut()?.open_span_mut(),
+            _ => None,
+        }
+    }
+
+    /// Closes the innermost macro still open here (a link or a footnote, which may be in a span, or
+    /// in each other), at its `]`. Returns whether there was one
+    pub(crate) fn close_open_macro(&mut self, bracket: &Token) -> bool {
+        let is_macro = self.is_open_macro();
+        let (inlines, location) = match self {
+            Inline::InlineSpan(span) if span.open => (&mut span.inlines, &mut span.location),
+            Inline::InlineRef(iref) if iref.open => (&mut iref.inlines, &mut iref.location),
+            _ => return false,
+        };
+        let in_child = inlines
+            .last_mut()
+            .is_some_and(|child| child.close_open_macro(bracket));
+        if in_child || !is_macro {
+            return in_child;
+        }
+        // spans left open inside it are text
+        *inlines = unclosed_to_text(std::mem::take(inlines));
+        *location = Location::reconcile(location.clone(), bracket.locations());
+        match self {
+            Inline::InlineSpan(span) => span.open = false,
+            Inline::InlineRef(iref) => iref.open = false,
+            _ => {}
+        }
+        true
+    }
+
+    /// Whether this is code that is still open and has text in it, or an open span with some inside
+    pub(crate) fn is_in_code_text(&self) -> bool {
+        match self {
+            Inline::InlineSpan(span) if span.open => {
+                (matches!(span.variant, InlineSpanVariant::Code) && !span.inlines.is_empty())
+                    || span.inlines.last().is_some_and(Inline::is_in_code_text)
+            }
+            Inline::InlineRef(iref) if iref.open => {
+                iref.inlines.last().is_some_and(Inline::is_in_code_text)
+            }
             _ => false,
         }
     }
@@ -253,19 +313,6 @@ impl Inline {
         children
     }
 
-    pub(crate) fn consolidate_locations_from_token(&mut self, token: Token) {
-        match self {
-            Inline::InlineLiteral(_) => unreachable!(),
-            Inline::InlineSpan(inline) => {
-                inline.location = Location::reconcile(inline.location.clone(), token.locations())
-            }
-            Inline::InlineBreak(_) => unreachable!(),
-            Inline::InlineRef(inline) => {
-                inline.location = Location::reconcile(inline.location.clone(), token.locations())
-            }
-        }
-    }
-
     pub(crate) fn add_metadata(&mut self, metadata: ElementMetadata) {
         match self {
             Inline::InlineSpan(span) => span.metadata = Some(metadata),
@@ -273,27 +320,90 @@ impl Inline {
         }
     }
 
-    pub(crate) fn close(&mut self) {
-        match self {
-            Inline::InlineSpan(span) => {
-                span.open = false;
-                span.unclosed_children_to_text();
+    /// The ID given to this inline (`[#id]*text*`, or a link's `id=`), or an anchor's (`[[id]]`), if any
+    pub fn id(&self) -> Option<&str> {
+        let metadata = match self {
+            Inline::InlineSpan(span) => span.metadata.as_ref(),
+            Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Anchor => {
+                return Some(&iref.target);
             }
-            _ => panic!("Invalid action: this inline does not take metadata"),
+            Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Link => {
+                iref.metadata.as_ref()
+            }
+            _ => None,
+        }?;
+        metadata.attributes.get("id").map(String::as_str)
+    }
+
+    /// The reference text of an anchor (`[[id,text]]`), if this is one that has it
+    pub(crate) fn reference_text(&self) -> Option<ReferenceText> {
+        let Inline::InlineRef(iref) = self else {
+            return None;
+        };
+        let metadata = iref
+            .metadata
+            .as_ref()
+            .filter(|_| iref.variant == InlineRefVariant::Anchor)?;
+        Some(ReferenceText {
+            id: iref.target.clone(),
+            text: metadata.attributes.get("reftext")?.clone(),
+            line: metadata.line.max(1),
+        })
+    }
+
+    /// The inlines directly inside this one, to change them
+    pub(crate) fn children_mut(&mut self) -> &mut [Inline] {
+        match self {
+            Inline::InlineSpan(span) => &mut span.inlines,
+            Inline::InlineRef(iref) => &mut iref.inlines,
+            Inline::InlineLiteral(_) | Inline::InlineBreak(_) => &mut [],
         }
     }
 
-    pub(crate) fn attempt_xref_standardization(&mut self, id_hash: &HashMap<String, Vec<Inline>>) {
+    /// Does this to each cross reference in this inline (itself included)
+    pub(crate) fn for_each_xref(&mut self, change: &mut impl FnMut(&mut InlineRef)) {
+        for child in self.children_mut() {
+            child.for_each_xref(change);
+        }
+        if let Inline::InlineRef(iref) = self
+            && iref.variant == InlineRefVariant::Xref
+        {
+            change(iref);
+        }
+    }
+
+    /// Gives a cross reference without text the title of what it refers to, and does the same for
+    /// those inside this inline
+    pub(crate) fn attempt_xref_standardization(
+        &mut self,
+        id_hash: &HashMap<String, Vec<Inline>>,
+        documents: &Documents,
+    ) {
+        // (before it takes a title, whose own cross references could lead back here)
+        for child in self.children_mut() {
+            child.attempt_xref_standardization(id_hash, documents);
+        }
         if let Inline::InlineRef(iref) = self
             && matches!(iref.variant, InlineRefVariant::Xref)
         {
+            if let Some((path, id)) = other_document(&iref.target) {
+                if id.is_empty() && id_hash.contains_key(path) {
+                    // `xref:v1.0[]`, an ID that looks like a file's name
+                    iref.target = path.to_string();
+                } else if documents.contains(path, &iref.directory) {
+                    iref.target = id.to_string();
+                } else {
+                    return;
+                }
+            }
             if let Some(ref_text) = id_hash.get(&iref.target) {
                 // an xref's own text (`<<id,text>>`) is kept; the title is for those without one
                 if iref.inlines.is_empty() {
-                    iref.inlines = ref_text.clone()
+                    iref.inlines = without_ids(ref_text)
                 }
             } else {
-                warn!("Unable to find xref: {}", iref.target)
+                let line = iref.first_line();
+                warn!("Line {line}: Unable to find xref: {}", iref.target)
             }
         }
     }
@@ -325,6 +435,34 @@ pub struct InlineSpan {
     markup: String,
 }
 
+/// These inlines, with any that are still open as the text they turned out to be
+fn unclosed_to_text(children: Vec<Inline>) -> Vec<Inline> {
+    let mut inlines: Vec<Inline> = vec![];
+    for mut inline in children {
+        let pieces: VecDeque<Inline> = match &inline {
+            Inline::InlineRef(iref) if iref.open => inline.unclosed_as_text(),
+            // (a footnote waits for its `]`)
+            Inline::InlineSpan(span)
+                if span.open && span.variant != InlineSpanVariant::Footnote =>
+            {
+                inline.unclosed_as_text()
+            }
+            _ => VecDeque::from([inline]),
+        };
+        for piece in pieces {
+            if let (Some(Inline::InlineLiteral(last)), Inline::InlineLiteral(literal)) =
+                (inlines.last_mut(), &piece)
+                && last.can_merge_with(literal)
+            {
+                last.combine_literals(literal.clone());
+            } else {
+                inlines.push(piece);
+            }
+        }
+    }
+    inlines
+}
+
 impl InlineSpan {
     pub(crate) fn new(
         variant: InlineSpanVariant,
@@ -351,6 +489,19 @@ impl InlineSpan {
         span
     }
 
+    /// A span for a style that isn't on a mark, but on text without formatting (`[.role]+text+`)
+    pub(crate) fn new_styled(text: InlineLiteral, style: ElementMetadata) -> Self {
+        let mut span = Self::new(
+            InlineSpanVariant::Mark,
+            InlineSpanForm::Constrained,
+            text.location.clone(),
+        );
+        span.open = false;
+        span.metadata = Some(style);
+        span.inlines.push(Inline::InlineLiteral(text));
+        span
+    }
+
     fn span_from_token(token: Token) -> Self {
         match token.token_type() {
             TokenType::Strong => Self::new(
@@ -364,11 +515,6 @@ impl InlineSpan {
                 token.locations(),
             ),
             TokenType::Monospace => Self::new(
-                InlineSpanVariant::Code,
-                InlineSpanForm::Constrained,
-                token.locations(),
-            ),
-            TokenType::Literal => Self::new(
                 InlineSpanVariant::Code,
                 InlineSpanForm::Constrained,
                 token.locations(),
@@ -400,11 +546,6 @@ impl InlineSpan {
                 token.locations(),
             ),
             TokenType::UnconstrainedMonospace => Self::new(
-                InlineSpanVariant::Code,
-                InlineSpanForm::Unconstrained,
-                token.locations(),
-            ),
-            TokenType::UnconstrainedLiteral => Self::new(
                 InlineSpanVariant::Code,
                 InlineSpanForm::Unconstrained,
                 token.locations(),
@@ -444,12 +585,9 @@ impl InlineSpan {
         }
     }
 
-    /// The span open directly inside this one, if any
+    /// The span open directly inside this one (or inside a link that is), if any
     fn open_child(&self) -> Option<&InlineSpan> {
-        match self.inlines.last() {
-            Some(Inline::InlineSpan(child)) if child.open => Some(child),
-            _ => None,
-        }
+        self.inlines.last().and_then(Inline::open_span)
     }
 
     /// How deeply the open span that `mark` would close is nested (0 for this span), if there
@@ -483,7 +621,7 @@ impl InlineSpan {
         if depth == 0 {
             self.open = false;
             self.unclosed_children_to_text();
-        } else if let Some(Inline::InlineSpan(child)) = self.inlines.last_mut() {
+        } else if let Some(child) = self.inlines.last_mut().and_then(Inline::open_span_mut) {
             child.close_at_depth(depth - 1, mark_locations);
         }
     }
@@ -495,7 +633,7 @@ impl InlineSpan {
         if let Some(Inline::InlineRef(last_ref)) = self.inlines.last_mut()
             && last_ref.open
         {
-            last_ref.inlines.push(inline);
+            last_ref.add_inline(inline);
             return;
         }
         if let Some(Inline::InlineSpan(last_span)) = self.inlines.last_mut() {
@@ -520,43 +658,7 @@ impl InlineSpan {
     /// A span or link macro still open when the span around it closes (`*a _b*`,
     /// `` `see link:x[y` ``) was never closed: its markup and text are text, as in Asciidoctor
     pub(crate) fn unclosed_children_to_text(&mut self) {
-        let mut inlines: Vec<Inline> = vec![];
-        for mut inline in std::mem::take(&mut self.inlines) {
-            let pieces: VecDeque<Inline> = match &inline {
-                Inline::InlineRef(iref) if iref.open => inline.unclosed_as_text(),
-                // (a footnote waits for its `]`)
-                Inline::InlineSpan(span)
-                    if span.open && span.variant != InlineSpanVariant::Footnote =>
-                {
-                    inline.unclosed_as_text()
-                }
-                _ => VecDeque::from([inline]),
-            };
-            for piece in pieces {
-                if let (Some(Inline::InlineLiteral(last)), Inline::InlineLiteral(literal)) =
-                    (inlines.last_mut(), &piece)
-                    && last.can_merge_with(literal)
-                {
-                    last.combine_literals(literal.clone());
-                } else {
-                    inlines.push(piece);
-                }
-            }
-        }
-        self.inlines = inlines;
-    }
-
-    /// Closes the link macro open inside this span (or a span open inside it), at its `]`.
-    /// Returns whether there was one.
-    pub(crate) fn close_open_link(&mut self) -> bool {
-        match self.inlines.last_mut() {
-            Some(Inline::InlineRef(last_ref)) if last_ref.open => {
-                last_ref.open = false;
-                true
-            }
-            Some(Inline::InlineSpan(last_span)) if last_span.open => last_span.close_open_link(),
-            _ => false,
-        }
+        self.inlines = unclosed_to_text(std::mem::take(&mut self.inlines));
     }
 
     // extracts the inlines inside the span, closing any open (dangling) spans that may be
@@ -634,6 +736,10 @@ pub struct InlineRef {
     /// the macro is never closed
     #[serde(skip)]
     markup: String,
+    /// The directory (from the main document's) of the file a cross reference is in, which the
+    /// paths of other documents can be from
+    #[serde(skip)]
+    pub(crate) directory: PathBuf,
 }
 
 impl InlineRef {
@@ -648,21 +754,28 @@ impl InlineRef {
             location,
             open: false,
             markup: String::new(),
+            directory: PathBuf::new(),
         }
     }
 
-    /// An xref (`<<id>>`, or `<<id,text>>`): its target is the ID. One with text of its own is
-    /// open, for the parser to add the text to (see [`xref_text`](Self::xref_text)).
-    pub(crate) fn new_xref_from_token(token: Token) -> Self {
-        let inner = token.text()[2..token.text().len() - 2].to_string();
-        let (target, text) = match inner.split_once(',') {
-            Some((target, text)) => (target.to_string(), Some(text)),
-            None => (inner.clone(), None),
+    /// The line it starts on
+    pub(crate) fn first_line(&self) -> usize {
+        self.location.first().map_or(0, |start| start.line)
+    }
+
+    /// An xref (`<<id>>`, `<<id,text>>` or `xref:id[text]`): its target is the ID, or another
+    /// document's path (see [`references`](super::references)). The parser adds its text
+    pub(crate) fn new_xref_from_token(token: &Token) -> Self {
+        let (written, is_macro) = match token.lexeme.strip_prefix("xref:") {
+            Some(rest) => (rest.split('[').next().unwrap_or(rest), true),
+            None => {
+                let inner = token.lexeme.trim_start_matches('<').trim_end_matches('>');
+                (inner.split(',').next().unwrap_or(inner), false)
+            }
         };
-        InlineRef {
-            open: text.is_some(),
-            ..InlineRef::new(InlineRefVariant::Xref, target, token.locations())
-        }
+        // (a title can go on on the next line)
+        let target = xref_target(&written.replace('\n', " "), is_macro);
+        InlineRef::new(InlineRefVariant::Xref, target, token.locations())
     }
 
     /// The text an xref token gives its reference (`<<id,the text>>`), without the whitespace it
@@ -690,6 +803,84 @@ impl InlineRef {
         }
     }
 
+    /// A link to write to an email address, which it shows
+    pub(crate) fn new_link_from_email_token(token: &Token) -> Self {
+        InlineRef {
+            inlines: vec![Inline::InlineLiteral(InlineLiteral::new_text_from_token(
+                token,
+            ))],
+            ..InlineRef::new(
+                InlineRefVariant::Link,
+                format!("mailto:{}", token.lexeme),
+                token.locations(),
+            )
+        }
+    }
+
+    /// A link that has attributes, open for the parser to add its text to. The `query` goes at the
+    /// end of its target
+    pub(crate) fn new_link_with_attributes(
+        token: &Token,
+        query: Option<String>,
+        metadata: Option<ElementMetadata>,
+    ) -> Self {
+        let markup = token.lexeme.split_inclusive('[').next().unwrap_or_default();
+        let target = markup.trim_end_matches('[');
+        let mut target = target.strip_prefix("link:").unwrap_or(target).to_string();
+        if let Some(query) = query {
+            target.push(if target.contains('?') { '&' } else { '?' });
+            target.push_str(&query);
+        }
+        InlineRef {
+            open: true,
+            metadata,
+            markup: markup.to_string(),
+            ..InlineRef::new(InlineRefVariant::Link, target, token.locations())
+        }
+    }
+
+    /// An anchor: `[[id]]` or `[[id,reference text]]`, or `anchor:id[reference text]`
+    pub(crate) fn new_anchor_from_token(token: Token) -> Self {
+        let markup = token.text();
+        let macro_form = markup.strip_prefix("anchor:");
+        let (id, text) = match macro_form {
+            Some(rest) => rest
+                .strip_suffix(']')
+                .and_then(|rest| rest.split_once('['))
+                .unwrap_or((rest, "")),
+            None => {
+                let inside = markup.trim_start_matches('[').trim_end_matches(']');
+                inside.split_once(',').unwrap_or((inside, ""))
+            }
+        };
+        let text = text.trim().replace("\\]", "]");
+        let metadata = (!text.is_empty()).then(|| ElementMetadata {
+            attributes: HashMap::from([("reftext".to_string(), text)]),
+            inline_metadata: true,
+            location: token.locations(),
+            line: token.line,
+            ..Default::default()
+        });
+        InlineRef {
+            metadata,
+            markup: markup.clone(),
+            ..InlineRef::new(InlineRefVariant::Anchor, id.to_string(), token.locations())
+        }
+    }
+
+    /// What this anchor says about a block, if it is the block's
+    pub(crate) fn into_block_metadata(self) -> ElementMetadata {
+        let line = self.location.first().map_or(1, |start| start.line);
+        let mut metadata = self.metadata.unwrap_or_else(|| ElementMetadata {
+            location: self.location,
+            line,
+            ..Default::default()
+        });
+        metadata.inline_metadata = false;
+        metadata.attributes.insert("id".to_string(), self.target);
+        metadata
+    }
+
     pub(crate) fn new_link_from_token(token: Token) -> Self {
         let target = token.text();
         InlineRef::new(InlineRefVariant::Link, target, token.locations())
@@ -711,33 +902,23 @@ impl InlineRef {
                 location,
                 open: false,
                 markup: String::new(),
+                directory: PathBuf::new(),
             }
         } else {
             InlineRef::new(InlineRefVariant::Image, target, location)
         }
     }
 
-    pub(crate) fn add_text_from_token(&mut self, token: Token) {
-        self.text_from_token(token, false);
-    }
-
-    pub(crate) fn pass_text_from_token(&mut self, token: Token) {
-        self.text_from_token(token, true);
-    }
-
-    fn text_from_token(&mut self, token: Token, pass: bool) {
-        let inline_literal = Inline::InlineLiteral(InlineLiteral::new_text_from_token_pass(&token));
-        if let Some(last_inline) = self.inlines.last_mut() {
-            match last_inline {
-                Inline::InlineSpan(span) => span.add_inline(inline_literal),
-                Inline::InlineLiteral(prior_literal) => match pass {
-                    true => prior_literal.pass_text_from_token(&token),
-                    false => prior_literal.add_text_from_token(&token),
-                },
-                _ => panic!("Can't add text to last token in this context"),
+    /// Adds an inline to the reference's text, inside the span that is open there, if any
+    pub(crate) fn add_inline(&mut self, inline: Inline) {
+        match (self.inlines.last_mut(), &inline) {
+            (Some(Inline::InlineSpan(span)), _) if span.open => span.add_inline(inline),
+            (Some(Inline::InlineLiteral(last)), Inline::InlineLiteral(literal))
+                if last.is_continued_by(literal) =>
+            {
+                last.combine_literals(literal.clone())
             }
-        } else {
-            self.inlines.push(inline_literal)
+            _ => self.inlines.push(inline),
         }
     }
 }
@@ -753,6 +934,8 @@ pub enum InlineRefVariant {
     Xref,
     /// An inline image
     Image,
+    /// A place that cross references can go to (`[[id]]`): its target is the ID
+    Anchor,
 }
 
 /// A run of text
@@ -812,30 +995,16 @@ impl InlineLiteral {
         )
     }
 
-    /// Add text and reconcile location information from a given (text) token
-    pub(crate) fn add_text_from_token(&mut self, token: &Token) {
-        self.text_from_token(token, false);
-    }
-
-    /// Add text and reconcile location information from a given (text) token
-    pub(crate) fn pass_text_from_token(&mut self, token: &Token) {
-        self.text_from_token(token, true);
-    }
-
-    /// Lazy DRY function for the above
-    fn text_from_token(&mut self, token: &Token, pass_through: bool) {
-        match pass_through {
-            true => self.value.push_str(&token.lexeme.clone()),
-            false => self.value.push_str(&token.text()),
-        }
-        self.location = Location::reconcile(self.location.clone(), token.locations());
-    }
-
     /// Whether the other literal's text can simply be appended to this one. Passthrough text only
     /// merges with other passthrough text, because backends output it as is while escaping
     /// everything else.
     pub(crate) fn can_merge_with(&self, other: &InlineLiteral) -> bool {
         matches!(self.name, InlineLiteralName::Raw) == matches!(other.name, InlineLiteralName::Raw)
+    }
+
+    /// Whether the other literal is more of this one's text. Character references stay on their own
+    pub(crate) fn is_continued_by(&self, other: &InlineLiteral) -> bool {
+        self.name == other.name && self.name != InlineLiteralName::Charref
     }
 
     /// Add test from inline literals; should only really be used in reconciling multi-line spans
@@ -949,7 +1118,7 @@ impl InlineLiteral {
 }
 
 /// How a run of text is to be output
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum InlineLiteralName {
@@ -998,6 +1167,71 @@ pub(crate) fn without_footnotes(inlines: &[Inline]) -> Vec<Inline> {
         .collect()
 }
 
+/// Inlines without the IDs in them, for text that is shown a second time (a title in a cross
+/// reference, or in the table of contents), as an ID can only be in one place
+pub(crate) fn without_ids(inlines: &[Inline]) -> Vec<Inline> {
+    let mut without = vec![];
+    for mut inline in inlines.iter().cloned() {
+        match &mut inline {
+            Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Anchor => continue,
+            Inline::InlineSpan(span) => {
+                span.inlines = without_ids(&span.inlines);
+                if let Some(metadata) = &mut span.metadata
+                    && metadata.attributes.remove("id").is_some()
+                    && metadata.roles.is_empty()
+                    && span.variant == InlineSpanVariant::Mark
+                {
+                    // the mark was only there for the ID, so without it this is plain text
+                    without.append(&mut span.inlines);
+                    continue;
+                }
+            }
+            Inline::InlineRef(iref) => {
+                iref.inlines = without_ids(&iref.inlines);
+                if let Some(metadata) = &mut iref.metadata {
+                    metadata.attributes.remove("id");
+                }
+            }
+            _ => {}
+        }
+        without.push(inline);
+    }
+    without
+}
+
+/// Takes the anchor from the end of a title (`Title [[id]]`), with the space before it, if there
+/// is one. (Like Asciidoctor, not one in the macro form, or without a space.)
+pub(crate) fn take_title_anchor(title: &mut Vec<Inline>) -> Option<InlineRef> {
+    let [before @ .., Inline::InlineRef(anchor)] = title.as_mut_slice() else {
+        return None;
+    };
+    if anchor.variant != InlineRefVariant::Anchor || !anchor.markup.starts_with("[[") {
+        return None;
+    }
+    let is_first = before.len() == 1;
+    let Some(Inline::InlineLiteral(text)) = before.last_mut() else {
+        return None;
+    };
+    let trimmed = text.value.trim_end_matches(' ');
+    let spaces = text.value.len() - trimmed.len();
+    if spaces == 0 || (is_first && trimmed.is_empty()) {
+        return None;
+    }
+    text.value = trimmed.to_string();
+    if let Some(end) = text.location.last_mut() {
+        end.col = end.col.saturating_sub(spaces);
+    }
+    let nothing_left = text.value.is_empty();
+    let anchor = title.pop();
+    if nothing_left {
+        title.pop();
+    }
+    match anchor {
+        Some(Inline::InlineRef(anchor)) => Some(anchor),
+        _ => None,
+    }
+}
+
 fn is_footnote(inline: &Inline) -> bool {
     matches!(inline, Inline::InlineSpan(span) if span.variant == InlineSpanVariant::Footnote)
 }
@@ -1025,7 +1259,7 @@ mod tests {
             can_close: true,
             close_only: false,
         };
-        let inline = InlineRef::new_xref_from_token(token);
+        let inline = InlineRef::new_xref_from_token(&token);
         assert_eq!(inline.variant, InlineRefVariant::Xref);
         assert_eq!(inline.target, "foo".to_string());
     }
@@ -1071,7 +1305,8 @@ mod tests {
     #[rstest]
     #[case::nbsp("&nbsp;", " ")]
     #[case::mdash("&mdash;", "—")]
-    #[case::ndash("&ndash;", "—")]
+    #[case::ndash("&ndash;", "–")]
+    #[case::sect("&sect;", "§")]
     #[case::dollar("&dollar;", "$")]
     #[case::amp("&amp;", "&")]
     #[case::gt("&gt;", ">")]

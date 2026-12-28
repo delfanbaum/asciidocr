@@ -1,4 +1,2 @@
-{%- from "block.html" import render_top_block -%}
-{% for block in graph.blocks %}
-    {{ render_top_block(block)}}
-{%- endfor -%}
+{%- from "block.html" import render_top_blocks -%}
+{{ render_top_blocks(graph.blocks, 0) }}

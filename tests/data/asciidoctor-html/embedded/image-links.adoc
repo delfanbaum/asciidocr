@@ -1,0 +1,11 @@
+.A title
+image::a.png[An image,link=https://example.com]
+
+image::a.png[link=b.html,window=_blank]
+
+image::a.png[An image,link="b.html?c=d&e",window=_blank,opts=nofollow]
+
+[link=b.html]
+image::a.png[]
+
+In text, image:a.png[An image,link=b.html] and image:a.png[link=b.html,window=_blank].

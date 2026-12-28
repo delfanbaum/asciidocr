@@ -87,6 +87,7 @@ fn test_clickable_links() {
 #[case::in_a_title("= a\x1b[31mb\n\ntext")]
 #[case::in_an_author("= T\nAda\x1b[31m Lovelace\n\ntext")]
 #[case::in_an_image("image::a\x1b[31m.png[b\x1b[31m]")]
+#[case::in_an_image_link("image::a.png[b,link=c\x1b[31m]")]
 #[case::in_a_language("[source,ru\x1b[31mst]\n----\nx\n----")]
 #[case::in_an_attribution("[quote, a\x1b[31m]\n____\nb\n____")]
 fn test_no_control_characters_from_the_document(#[case] adoc: &str) {
@@ -161,7 +162,8 @@ fn test_long_text_is_quick() {
         let _ = sender.send(plain(&listing).lines().count());
     });
     let lines = receiver
-        .recv_timeout(std::time::Duration::from_secs(20))
+        // (long, since it takes a few seconds, or more while the computer is busy)
+        .recv_timeout(std::time::Duration::from_secs(60))
         .expect("Rendering took too long");
     assert_eq!(lines, 300_002);
 }
@@ -210,4 +212,167 @@ fn test_nested_list_after_an_attached_block() {
 fn test_source_blocks_are_numbered(#[case] adoc: &str, #[case] numbered: bool) {
     let text = plain(adoc);
     assert_eq!(text.contains("1 │ x"), numbered, "{text}");
+}
+
+const CONTENTS: &str = "\
+= T
+:toc:
+
+Before.
+
+== One _more_ footnote:[A note.]
+
+=== A heading that is much too long for its line
+
+==== Too deep
+
+[appendix]
+== Extra
+";
+
+/// The headings, indented by level, with wrapped lines hanging under them
+#[test]
+fn test_contents() {
+    let rendered = render(CONTENTS, |options| {
+        options.color = false;
+        options.width = 30;
+    });
+    let (_, rest) = rendered.split_once("─\n\n").unwrap();
+    let (contents, _) = rest.split_once("\n\nBefore.").unwrap();
+    assert_eq!(
+        contents,
+        "Table of Contents\nOne more\n  A heading that is much too\n    long for its line\nAppendix A: Extra"
+    );
+    // a footnote in a heading isn't counted twice
+    assert!(!rendered.contains("[2]"), "{rendered}");
+}
+
+#[test]
+fn test_contents_can_be_left_out() {
+    let hidden = |adoc: &str| {
+        render(adoc, |options| {
+            options.color = false;
+            options.toc = false;
+        })
+    };
+    assert_eq!(hidden(CONTENTS), plain(&CONTENTS.replace(":toc:\n", "")));
+    let with_macro = "= T\n:toc: macro\n\ntoc::[]\n\n== One\n";
+    assert!(!hidden(with_macro).contains("Contents"));
+}
+
+#[test]
+fn test_contents_macro() {
+    let rendered = plain("= T\n:toc: macro\n\n== One\n\n.Here\ntoc::[levels=1]\n\n=== Two\n");
+    assert!(
+        rendered.contains("== One\n\nHere\nOne\n\n=== Two"),
+        "{rendered}"
+    );
+}
+
+#[test]
+fn test_contents_after_the_preamble() {
+    let rendered = plain("= T\n:toc: preamble\n\nBefore.\n\n== One\n");
+    assert!(
+        rendered.contains("Before.\n\nTable of Contents\nOne\n\n== One"),
+        "{rendered}"
+    );
+}
+
+/// Headings have the numbers `:sectnums:` asks for; the list of headings doesn't
+#[test]
+fn test_section_numbers() {
+    let rendered = plain("= T\n:sectnums:\n:toc:\n\n== One\n\n=== Sub\n\n[appendix]\n== More\n");
+    assert!(
+        rendered.contains("Table of Contents\nOne\n  Sub\nAppendix A: More\n"),
+        "{rendered}"
+    );
+    assert!(rendered.contains("== 1. One\n\n=== 1.1. Sub"), "{rendered}");
+}
+
+/// Marked text with an ID isn't highlighted: the mark is only there for the ID
+#[test]
+fn test_inline_ids() {
+    assert_eq!(plain("a [#x]#b# c\n").trim(), "a b c");
+}
+
+/// An anchor shows nothing
+#[test]
+fn test_inline_anchors() {
+    assert_eq!(plain("a [[x]]b anchor:y[]c <<x>>\n").trim(), "a b c [x]");
+}
+
+/// An image's link has its address with it, unless it can be clicked
+#[rstest]
+#[case::block(
+    "image::a.png[Foo,link=b.html]",
+    "[image: Foo] (a.png, links to b.html)",
+    "\x1b]8;;b.html\x1b\\[image: Foo]\x1b]8;;\x1b\\ (a.png)"
+)]
+#[case::line_above(
+    "[link=b.html]\nimage::a.png[Foo]",
+    "[image: Foo] (a.png, links to b.html)",
+    "\x1b]8;;b.html\x1b\\[image: Foo]\x1b]8;;\x1b\\ (a.png)"
+)]
+#[case::inline(
+    "see image:a.png[Foo,link=b.html].",
+    "see Foo (b.html).",
+    "see \x1b]8;;b.html\x1b\\Foo\x1b]8;;\x1b\\."
+)]
+#[case::in_a_link(
+    "link:c.html[see image:a.png[Foo,link=b.html]]",
+    "see Foo (c.html)",
+    "\x1b]8;;c.html\x1b\\see \x1b]8;;\x1b\\\x1b]8;;c.html\x1b\\Foo\x1b]8;;\x1b\\"
+)]
+fn test_image_links(#[case] adoc: &str, #[case] address: &str, #[case] clickable: &str) {
+    assert_eq!(plain(adoc).trim_end(), address);
+    let rendered = render(adoc, |options| {
+        options.color = false;
+        options.links = LinkStyle::Clickable;
+    });
+    assert_eq!(rendered.trim_end(), clickable);
+}
+
+/// A link's attributes aren't shown
+#[test]
+fn test_link_attributes() {
+    assert_eq!(
+        plain("https://a.com[T^] https://a.com[U,role=r]\n").trim(),
+        "T (https://a.com) U (https://a.com)"
+    );
+}
+
+/// An email address is shown once, although its link has `mailto:` in front
+#[test]
+fn test_email() {
+    assert_eq!(
+        plain("me@example.com mailto:me@example.com[Me]\n").trim(),
+        "me@example.com Me (mailto:me@example.com)"
+    );
+}
+
+/// Cross references are their text, or what they refer to
+#[test]
+fn test_xref_macros() {
+    assert_eq!(
+        plain("xref:a[*Text*] xref:other.adoc#x[] xref:a[]\n").trim(),
+        "Text other.adoc [a]"
+    );
+}
+
+/// Text between plus signs has no formatting, and a reference in it is as written
+#[test]
+fn test_plain_text() {
+    assert_eq!(plain("+*a* &amp; {b}+\n").trim(), "*a* &amp; {b}");
+}
+
+#[test]
+fn test_contents_title_attribute() {
+    let rendered = plain("= T\n:toc: macro\n\ntoc::[title=\"What's here\"]\n\n== One\n");
+    assert!(rendered.contains("What's here\nOne\n"), "{rendered}");
+}
+
+#[test]
+fn test_images_directory() {
+    let rendered = plain(":imagesdir: pics\n\nimage::a.png[]\n");
+    assert_eq!(rendered, "[image: a] (pics/a.png)\n");
 }

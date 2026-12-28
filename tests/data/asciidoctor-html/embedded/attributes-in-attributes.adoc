@@ -1,0 +1,10 @@
+:base: example
+:docs: {base} docs
+:My_Name: Joe
+:early: {later}
+:later: set
+:first: one
+:both: {first} {first}
+:first: two
+
+Docs: {docs}. Name: {my_name} or {My_Name}. Early: {early}. Both: {both}.

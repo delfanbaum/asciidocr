@@ -9,6 +9,7 @@
 use serde::Serialize;
 
 pub mod asg;
+pub(crate) mod attributes;
 pub mod blocks;
 pub mod header;
 pub(crate) mod ids;
@@ -16,8 +17,11 @@ pub mod inlines;
 pub mod lists;
 pub mod location;
 pub mod metadata;
+pub(crate) mod passthrough;
+pub(crate) mod references;
 pub mod sections;
 pub(crate) mod substitutions;
+pub(crate) mod toc;
 mod word_count;
 
 /// The `type` of a node in the ASG

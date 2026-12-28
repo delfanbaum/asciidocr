@@ -1,6 +1,7 @@
 //! What the HTML backends share: rendering their templates, escaping and section IDs
 
 use crate::graph::inlines::without_footnotes;
+use crate::graph::references::{converted_path, other_document};
 use jiff::ZonedDateTime;
 use log::warn;
 use minijinja::{AutoEscape, Environment, Value, context, value::Serde};
@@ -12,6 +13,7 @@ use std::sync::Mutex;
 use crate::errors::ConversionError;
 use crate::graph::asg::{Asg, Doctype};
 use crate::graph::blocks::Block;
+use crate::graph::toc::{Toc, parse_levels};
 
 /// Escapes the characters that would otherwise be read as markup when placed in HTML text.
 /// Quotation marks are left alone, as in Asciidoctor's output. Like Asciidoctor, an ampersand that
@@ -107,10 +109,44 @@ pub(super) fn location_key_of(block: &Value) -> Option<String> {
     Some(location_key(line, col, &files))
 }
 
+/// The `rel` of a link with these attributes, if it needs one: a page in a new window
+/// (`window=_blank`) doesn't get to control this one, and search engines can be asked not to
+/// follow it (`opts=nofollow`)
+fn link_rel(metadata: &Value) -> Option<String> {
+    let attribute = |name: &str| {
+        let value = metadata.get_attr("attributes").ok()?.get_attr(name).ok()?;
+        value.as_str().map(str::to_string)
+    };
+    let mut options: Vec<String> = ["opts", "options"]
+        .iter()
+        .filter_map(|name| attribute(name))
+        .flat_map(|list| list.split(',').map(str::to_string).collect::<Vec<_>>())
+        .collect();
+    if let Ok(listed) = metadata.get_attr("options")
+        && let Ok(listed) = listed.try_iter()
+    {
+        options.extend(listed.map(|option| option.to_string()));
+    }
+    let has = |name: &str| options.iter().any(|option| option.trim() == name);
+    let window = attribute("window");
+    let noopener = window.as_deref() == Some("_blank") || (window.is_some() && has("noopener"));
+    let rel: Vec<&str> = [("nofollow", has("nofollow")), ("noopener", noopener)]
+        .into_iter()
+        .filter_map(|(name, applies)| applies.then_some(name))
+        .collect();
+    (!rel.is_empty()).then(|| rel.join(" "))
+}
+
 /// What is left of some HTML without its tags, for places that can only hold text
 fn strip_tags(html: &str) -> String {
     static TAG: Lazy<Regex> = Lazy::new(|| Regex::new(r"<[^>]*>").unwrap());
     TAG.replace_all(html, "").trim().to_string()
+}
+
+/// What is left of some HTML without its links and anchors, for text that is in a link itself
+fn drop_anchors(html: &str) -> String {
+    static ANCHOR: Lazy<Regex> = Lazy::new(|| Regex::new(r"<(?:a\b[^>]*|/a)>").unwrap());
+    ANCHOR.replace_all(html, "").into_owned()
 }
 
 /// Asciidoctor's fallback alt text for an image: the file name without folders or (only the
@@ -155,6 +191,19 @@ pub(super) fn render(
         *count += 1;
         Some(id)
     });
+    env.add_function("link_rel", |metadata: Value| link_rel(&metadata));
+    // where a cross reference goes: an ID, or another document, which would be HTML too
+    env.add_function("xref_address", |target: String| {
+        match other_document(&target) {
+            Some((path, "")) => converted_path(path, "html"),
+            Some((path, id)) => format!("{}#{id}", converted_path(path, "html")),
+            None => format!("#{target}"),
+        }
+    });
+    // the other document a cross reference goes to, or none
+    env.add_function("xref_document", |target: String| -> Option<String> {
+        other_document(&target).map(|(path, _)| converted_path(path, "html"))
+    });
     env.add_function("open_block_style", |block: Value| -> Option<String> {
         open_block_style(&block)
     });
@@ -163,7 +212,24 @@ pub(super) fn render(
     // attribute values themselves
     env.add_filter("escape_text", |text: String| escape_text(&text));
     env.add_filter("escape_attr", |text: String| escape_attr(&text));
+    // (minijinja's own `trim` does both ends)
+    env.add_filter("trim_end_spaces", |text: String| {
+        text.trim_end_matches(' ').to_string()
+    });
     env.add_filter("strip_tags", |html: String| strip_tags(&html));
+    env.add_filter("drop_anchors", |html: String| drop_anchors(&html));
+    // the document's table of contents, or none
+    let toc = Toc::of(graph);
+    env.add_function("toc", move || Serde(toc.clone()));
+    // how deep a `toc::[levels=...]` macro goes
+    env.add_function("toc_levels", |levels: String| parse_levels(&levels));
+    // how many blocks come before the first section
+    let leading = graph
+        .blocks
+        .iter()
+        .position(|block| matches!(block, Block::Section(_)))
+        .unwrap_or(graph.blocks.len());
+    env.add_function("leading_blocks", move || leading);
     // what the backend's own templates need
     add_helpers(&mut env);
     for &(name, template) in templates {

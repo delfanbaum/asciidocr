@@ -87,7 +87,7 @@ fn test_xref_to_generated_id_does_not_warn() {
 }
 
 /// A `= Title` after content is kept, and reported; so are attributes above the document title,
-/// which are ignored
+/// which are ignored, and what isn't an attribute in a link that has some
 #[rstest]
 #[case::level_zero_section(
     "text\n\n= One\n",
@@ -96,6 +96,14 @@ fn test_xref_to_generated_id_does_not_warn() {
 #[case::attributes_above_title(
     "[[top]]\n= Title\n",
     "Line 2: Attributes above the document title are not supported"
+)]
+#[case::link_text_with_an_equals_sign(
+    "a\nhttps://x.com[E=mc2]\n",
+    "Line 2: Ignoring \"E=mc2\" in a link's attributes (if it is part of the text, put the text in quotes)"
+)]
+#[case::link_text_with_a_comma(
+    "https://x.com[a, b,role=r]\n",
+    "Line 1: Ignoring \"b\" in a link's attributes"
 )]
 fn test_title_problems_warn(#[case] adoc: &str, #[case] expected: &str) {
     let mut logger = logger();
@@ -124,7 +132,10 @@ fn test_title_problems_warn(#[case] adoc: &str, #[case] expected: &str) {
     "x\n\n:leveloffset: -1\n\n== A\n",
     "Line 5: Level 0 headings are only allowed at the top of a document"
 )]
-#[case::toc("x\n\ntoc::[]\n", "Line 3: The toc:: block macro is not supported")]
+#[case::toc(
+    "x\n\ntoc::[]\n",
+    "Line 3: The toc:: block macro does nothing without \":toc: macro\" in the document header"
+)]
 #[case::audio("audio::a.mp3[]\n", "Line 1: The audio:: block macro is not supported")]
 #[case::video(
     "video::https://example.com/v[width=1]\n",
@@ -275,6 +286,10 @@ fn test_docx_footnotes_do_not_warn() {
 #[case::leaf("----\ntext\n", "Line 1: Delimited block is never closed")]
 #[case::comment("////\ntext\n", "Line 1: Delimited block is never closed")]
 #[case::leaf_inside("====\n----\ntext\n", "Line 2: Delimited block is never closed")]
+#[case::parent_inside(
+    "****\n====\ntext\n****\n",
+    "Line 2: Delimited block is never closed; it ends with the block around it"
+)]
 fn test_unclosed_blocks_warn(#[case] adoc: &str, #[case] expected: &str) {
     let mut logger = logger();
     common::parsed_asg(adoc);
@@ -376,4 +391,191 @@ fn test_empty_part_warns() {
             "Line 12: A part must have at least one section"
         ]
     );
+}
+
+/// Conditional directives that don't do what they say are reported
+#[rstest]
+#[case::unclosed(
+    "ifdef::a[]\nx\n",
+    "Line 1: ifdef::a[] is never closed; it runs to the end of the file"
+)]
+#[case::stray(
+    "a\n\nendif::[]\n",
+    "Line 3: endif::[] doesn't end a conditional; ignoring it"
+)]
+#[case::mismatched(
+    "ifndef::a[]\nx\nendif::b[]\nendif::a[]\n",
+    "Line 3: endif::b[] doesn't end a conditional; ignoring it"
+)]
+#[case::no_name(
+    "ifdef::[]\nx\n",
+    "Line 1: ifdef::[] isn't a valid directive; ignoring it"
+)]
+#[case::ifeval(
+    "ifeval::[1 == 2]\nx\nendif::[]\n",
+    "Line 1: ifeval isn't supported; keeping the text it holds"
+)]
+fn test_conditionals_warn(#[case] adoc: &str, #[case] expected: &str) {
+    let mut logger = logger();
+    common::parsed_asg(adoc);
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        if record.level() == log::Level::Warn {
+            warnings.push(record.args().to_owned());
+        }
+    }
+    assert_eq!(warnings, [expected]);
+}
+
+/// Images are looked for in `:imagesdir:`, from the document's directory, and not if it's a URL
+#[test]
+fn test_missing_images_with_an_images_directory() {
+    let mut logger = logger();
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    for folder in ["images", "chapters"] {
+        std::fs::create_dir(dir.path().join(folder)).expect("Unable to make a directory");
+    }
+    std::fs::write(dir.path().join("images/a.png"), "").expect("Unable to write a file");
+    std::fs::write(
+        dir.path().join("chapters/one.adoc"),
+        "image::a.png[]\n\nimage::missing.png[]\n",
+    )
+    .expect("Unable to write a file");
+    let adoc = ":imagesdir: images\n\ninclude::chapters/one.adoc[]\n\n\
+                :imagesdir: https://example.com\n\nimage::b.png[] \n";
+    Parser::new(dir.path().join("main.adoc"))
+        .parse(Scanner::new(adoc))
+        .expect("Failed to parse document");
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        if record.args().contains("Unable to resolve target") {
+            warnings.push(record.args().to_owned());
+        }
+    }
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("images/missing.png"), "{warnings:?}");
+}
+
+/// An included file's images are looked for from the main document's directory, where the output
+/// has them, and not from the included file's
+#[test]
+fn test_missing_images_in_an_included_file() {
+    let mut logger = logger();
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    std::fs::create_dir(dir.path().join("chapters")).expect("Unable to make a directory");
+    for image in ["book.png", "chapters/chapter.png"] {
+        std::fs::write(dir.path().join(image), "").expect("Unable to write a file");
+    }
+    std::fs::write(
+        dir.path().join("chapters/one.adoc"),
+        "image::book.png[]\n\nimage::chapter.png[]\n\nAn image:book.png[] and image:chapter.png[]\n",
+    )
+    .expect("Unable to write a file");
+    Parser::new(dir.path().join("main.adoc"))
+        .parse(Scanner::new("include::chapters/one.adoc[]\n"))
+        .expect("Failed to parse document");
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        if record.args().contains("Unable to resolve target") {
+            warnings.push(record.args().to_owned());
+        }
+    }
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(
+        warnings.iter().all(|w| w.contains("\"chapter.png\"")),
+        "{warnings:?}"
+    );
+}
+
+/// Attributes that each repeat the last one's value can't fill the memory
+#[test]
+fn test_attribute_values_have_a_limit() {
+    let mut logger = logger();
+    let mut adoc = String::from(":a0: éééééééééé\n");
+    for level in 1..=8 {
+        let references = format!("{{a{}}}", level - 1).repeat(10);
+        adoc.push_str(&format!(":a{level}: {references}\n"));
+    }
+    adoc.push_str("\n{a8}\n");
+    let text = common::parsed_text(&adoc);
+    assert!(
+        text.starts_with("ééé") && text.len() <= 4096,
+        "{}",
+        text.len()
+    );
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w == "Line 4: Attribute value is too long; keeping its first 4096 bytes"),
+        "{warnings:?}"
+    );
+}
+
+/// A value that is that long as it's written is kept
+#[test]
+fn test_long_attribute_values_are_kept() {
+    let value = "a".repeat(5000);
+    let text = common::parsed_text(&format!(":long: {value}\n\n{{long}}\n"));
+    assert_eq!(text, value);
+}
+
+#[test]
+fn test_conditionals_nested_too_deeply_warn() {
+    let mut logger = logger();
+    let depth = 200;
+    let adoc = format!(
+        ":x:\n\n{}deep\n{}",
+        "ifdef::x[]\n".repeat(depth),
+        "endif::[]\n".repeat(depth)
+    );
+    common::parsed_asg_with_timeout(&adoc);
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .map(|record| record.args().to_owned())
+        .collect();
+    let expected = "ifdef::x[] is nested too deeply; leaving out the text it holds";
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.starts_with("Line ") && w.ends_with(expected)),
+        "{warnings:?}"
+    );
+}
+
+/// A reference to something that isn't there is reported with its line
+#[rstest]
+#[case::attribute("a\nb {nope}\n", "Line 2: Missing document attribute: nope")]
+#[case::attribute_in_a_target(
+    "a\n\nlink:{nope}/x[b]\n",
+    "Line 3: Missing document attribute: nope"
+)]
+#[case::attribute_in_reference_text(
+    "a\n\n[#x,reftext={nope} b]\nc\n\n<<x>>\n",
+    "Line 3: Missing document attribute: nope"
+)]
+#[case::cross_reference("a\n\nb\nc *<<nope>>*\n", "Line 4: Unable to find xref: nope")]
+#[case::title("a\n\n<<No title>>\n", "Line 3: Unable to find xref: No title")]
+fn test_missing_references_have_a_line(#[case] adoc: &str, #[case] expected: &str) {
+    let mut logger = logger();
+    common::parsed_asg(adoc);
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert!(warnings.iter().any(|w| w == expected), "{warnings:?}");
+}
+
+/// Braces that can't hold an attribute's name are only braces
+#[rstest]
+#[case::empty("`println!(\"{}\")` {}\n")]
+#[case::hyphens("{-} {--x}\n")]
+fn test_braces_without_a_name_do_not_warn(#[case] adoc: &str) {
+    let mut logger = logger();
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(
+        html.contains(adoc.trim().rsplit(' ').next().unwrap()),
+        "{html}"
+    );
+    assert!(!std::iter::from_fn(|| logger.pop()).any(|record| record.args().contains("attribute")));
 }

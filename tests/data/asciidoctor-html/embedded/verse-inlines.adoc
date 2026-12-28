@@ -1,0 +1,12 @@
+:url: https://example.com
+
+[verse]
+See https://example.com[a,role=x] and {url}[b]
+or +++<b>c</b>+++, me@example.com, *d* and [[e]]f
+
+[verse]
+____
+See https://example.com[a,role=x] and {url}[b]
+
+or +++<b>c</b>+++, me@example.com, *d* and [[g]]h
+____

@@ -1,0 +1,11 @@
+Right a => b, a=>b, a -> b; left a <= b, a <- b; both a <=> b, and long a ==> b.
+
+=> At the start, *in => bold*, https://example.com[in => a link], and at the end =>
+
+* => In a list
+
+----
+a => b
+----
+
+== A => B

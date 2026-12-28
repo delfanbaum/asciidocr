@@ -54,13 +54,14 @@ pub fn render_asciidoctor_html_embedded(graph: &Asg) -> Result<String, Conversio
 struct SectionPlace {
     /// its [`SectionKind`](crate::graph::sections::SectionKind), in lowercase
     kind: String,
-    /// an appendix's label
+    /// an appendix's label, or a number
     caption: Option<String>,
 }
 
-/// Every section's kind and label, by where the section starts
-fn sections_by_location(graph: &Asg) -> HashMap<String, SectionPlace> {
-    fn collect(block: &Block, sections: &mut HashMap<String, SectionPlace>) {
+/// Every section's kind and label, by where the section starts. A file that is included twice has
+/// two sections in one place, so each place has them in document order
+fn sections_by_location(graph: &Asg) -> HashMap<String, Vec<SectionPlace>> {
+    fn collect(block: &Block, sections: &mut HashMap<String, Vec<SectionPlace>>) {
         if let Block::Section(section) = block
             && let Some(start) = block.locations().first()
         {
@@ -68,7 +69,8 @@ fn sections_by_location(graph: &Asg) -> HashMap<String, SectionPlace> {
                 kind: format!("{:?}", section.kind).to_lowercase(),
                 caption: section.caption().map(str::to_string),
             };
-            sections.insert(location_key(start.line, start.col, &start.file), place);
+            let key = location_key(start.line, start.col, &start.file);
+            sections.entry(key).or_default().push(place);
         }
         for child in block.child_blocks() {
             collect(child, sections);
@@ -91,10 +93,24 @@ fn add_helpers(env: &mut Environment<'static>, graph: &Asg) {
     let sections = Arc::new(sections_by_location(graph));
     let kinds = Arc::clone(&sections);
     env.add_function("section_kind", move |section: Value| -> Option<String> {
-        Some(kinds.get(&location_key_of(&section)?)?.kind.clone())
+        Some(
+            kinds
+                .get(&location_key_of(&section)?)?
+                .first()?
+                .kind
+                .clone(),
+        )
     });
+    // templates ask once for each section, in document order
+    let asked: Mutex<HashMap<String, usize>> = Mutex::default();
     env.add_function("section_caption", move |section: Value| -> Option<String> {
-        sections.get(&location_key_of(&section)?)?.caption.clone()
+        let key = location_key_of(&section)?;
+        let places = sections.get(&key)?;
+        let mut asked = asked.lock().ok()?;
+        let count = asked.entry(key).or_default();
+        let caption = places[*count % places.len()].caption.clone();
+        *count += 1;
+        caption
     });
     // Asciidoctor numbers captioned blocks by kind ("Figure 1.", "Figure 2.", ...); the templates
     // ask for the next number as they go

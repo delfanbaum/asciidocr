@@ -1,5 +1,6 @@
 pub mod common;
 
+use common::html::{assert_html_eq, select};
 use common::{
     assert_rendered_asciidoctor_embedded_matches_expected,
     assert_rendered_asciidoctor_html_matches_expected, render_asciidoctor_embedded_from_str,
@@ -16,6 +17,8 @@ use rstest::rstest;
 #[case::open("asciidoctor-html/blocks-open")]
 #[case::header_details("asciidoctor-html/header-details")]
 #[case::book("asciidoctor-html/book")]
+#[case::toc_left("asciidoctor-html/toc-left")]
+#[case::toc_book("asciidoctor-html/toc-book")]
 fn test_full_documents(#[case] fn_pattern: &str) {
     let adoc_fn = format!("{}.adoc", fn_pattern);
     let html_fn = format!("{}.html", fn_pattern);
@@ -58,6 +61,47 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::unclosed_blocks("asciidoctor-html/embedded/unclosed-blocks")]
 #[case::admonition_attributes("asciidoctor-html/embedded/admonition-attributes")]
 #[case::reference_text("asciidoctor-html/embedded/reference-text")]
+#[case::toc("asciidoctor-html/embedded/toc")]
+#[case::toc_preamble("asciidoctor-html/embedded/toc-preamble")]
+#[case::toc_macro("asciidoctor-html/embedded/toc-macro")]
+#[case::passthrough_substitutions("asciidoctor-html/embedded/passthrough-substitutions")]
+#[case::references_by_title("asciidoctor-html/embedded/references-by-title")]
+#[case::backslash_escapes("asciidoctor-html/embedded/backslash-escapes")]
+#[case::reference_text_markup("asciidoctor-html/embedded/reference-text-markup")]
+#[case::verse_inlines("asciidoctor-html/embedded/verse-inlines")]
+#[case::cell_separators_in_macros("asciidoctor-html/embedded/cell-separators-in-macros")]
+#[case::table_implicit_headers("asciidoctor-html/embedded/table-implicit-headers")]
+#[case::text_before_line_breaks("asciidoctor-html/embedded/text-before-line-breaks")]
+#[case::formatting_in_link_text("asciidoctor-html/embedded/formatting-in-link-text")]
+#[case::inlines_in_formatting("asciidoctor-html/embedded/inlines-in-formatting")]
+#[case::continued_attributes("asciidoctor-html/embedded/continued-attributes")]
+#[case::angle_bracket_urls("asciidoctor-html/embedded/angle-bracket-urls")]
+#[case::plus_signs("asciidoctor-html/embedded/plus-signs")]
+#[case::xref_macro("asciidoctor-html/embedded/xref-macro")]
+#[case::imagesdir("asciidoctor-html/embedded/imagesdir")]
+#[case::links_in_attributes("asciidoctor-html/embedded/links-in-attributes")]
+#[case::attributes_in_targets("asciidoctor-html/embedded/attributes-in-targets")]
+#[case::attributes_in_attributes("asciidoctor-html/embedded/attributes-in-attributes")]
+#[case::email("asciidoctor-html/embedded/email")]
+#[case::pass_paragraph("asciidoctor-html/embedded/pass-paragraph")]
+#[case::inline_passthroughs("asciidoctor-html/embedded/inline-passthroughs")]
+#[case::built_in_attributes("asciidoctor-html/embedded/built-in-attributes")]
+#[case::arrows("asciidoctor-html/embedded/arrows")]
+#[case::image_links("asciidoctor-html/embedded/image-links")]
+#[case::link_attributes("asciidoctor-html/embedded/link-attributes")]
+#[case::inline_anchors("asciidoctor-html/embedded/inline-anchors")]
+#[case::inline_ids("asciidoctor-html/embedded/inline-ids")]
+#[case::xrefs_inside_markup("asciidoctor-html/embedded/xrefs-inside-markup")]
+#[case::reset_attributes("asciidoctor-html/embedded/reset-attributes")]
+#[case::section_numbers_book("asciidoctor-html/embedded/section-numbers-book")]
+#[case::section_numbers("asciidoctor-html/embedded/section-numbers")]
+#[case::conditionals("asciidoctor-html/embedded/conditionals")]
+#[case::unset_attributes("asciidoctor-html/embedded/unset-attributes")]
+#[case::curly_quotes("asciidoctor-html/embedded/curly-quotes")]
+#[case::escaped_bracket("asciidoctor-html/embedded/escaped-bracket")]
+#[case::accented_letters("asciidoctor-html/embedded/accented-letters")]
+#[case::long_delimiters("asciidoctor-html/embedded/long-delimiters")]
+#[case::break_attributes("asciidoctor-html/embedded/break-attributes")]
 #[case::hyphenated_marks("asciidoctor-html/embedded/hyphenated-marks")]
 #[case::attribute_shorthand("asciidoctor-html/embedded/attribute-shorthand")]
 #[case::book_structure("asciidoctor-html/embedded/book-structure")]
@@ -180,5 +224,147 @@ fn test_footnote_in_the_document_title() {
 #[case::literal("[,sh]\n....\nx\n....\n", "<pre>x</pre>")]
 fn test_source_blocks(#[case] adoc: &str, #[case] expected: &str) {
     let html = render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}
+
+/// Footnotes stay with their headings: they aren't repeated (or counted twice) in the contents
+#[test]
+fn test_toc_leaves_out_footnotes() {
+    let html = render_asciidoctor_embedded_from_str("= T\n:toc:\n\n== One footnote:[A note.]\n");
+    assert_eq!(html.matches("View footnote.").count(), 1);
+    assert!(
+        html.contains("<li><a href=\"#_one\">One</a></li>"),
+        "{html}"
+    );
+}
+
+/// Nothing asks for a table of contents, or there is nothing to put in one
+#[rstest]
+#[case::macro_without_attribute("= T\n\ntoc::[]\n\n== One\n")]
+#[case::macro_with_automatic_toc_off("= T\n:toc: macro\n:toc!:\n\ntoc::[]\n\n== One\n")]
+#[case::attribute_in_the_body("= T\n\nText.\n\n:toc:\n\ntoc::[]\n\n== One\n")]
+#[case::no_sections("= T\n:toc:\n\nText.\n")]
+fn test_no_toc(#[case] adoc: &str) {
+    let html = render_asciidoctor_from_str(adoc);
+    assert!(!html.contains("toctitle"), "{html}");
+}
+
+/// A file that is included twice has its sections numbered twice
+#[test]
+fn test_section_numbers_in_repeated_includes() {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    std::fs::write(dir.path().join("a.adoc"), "== A\n\n=== B\n").expect("Unable to write a file");
+    let graph = asciidocr::parser::Parser::new(dir.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new(
+            ":sectnums:\n\ninclude::a.adoc[]\n\ninclude::a.adoc[]\n",
+        ))
+        .expect("Failed to parse document");
+    let html = asciidocr::backends::asciidoctor::render_asciidoctor_html_embedded(&graph)
+        .expect("Unable to render");
+    for heading in [">1. A<", ">1.1. B<", ">2. A<", ">2.1. B<"] {
+        assert!(html.contains(heading), "{heading}: {html}");
+    }
+}
+
+/// A title with an ID in it is shown again without the ID, which can only be in one place
+/// (Asciidoctor repeats it), and as plain text if the mark was only there for the ID
+#[test]
+fn test_ids_in_titles_are_not_repeated() {
+    let html = render_asciidoctor_embedded_from_str("== A [#x]#b# [.r#y]*c*\n\n<<_a_b_c>>\n");
+    assert_eq!(html.matches(r#"id="x""#).count(), 1, "{html}");
+    assert_eq!(html.matches(r#"id="y""#).count(), 1, "{html}");
+    assert!(
+        html.contains(r##"<a href="#_a_b_c">A b <strong class="r">c</strong></a>"##),
+        "{html}"
+    );
+}
+
+/// A role on text in a heading doesn't end the heading
+#[test]
+fn test_role_in_a_heading() {
+    let html = render_asciidoctor_embedded_from_str("== A [.r]*b*\n\nc\n");
+    assert!(
+        html.contains(r#"<h2 id="_a_b">A <strong class="r">b</strong></h2>"#),
+        "{html}"
+    );
+}
+
+/// An anchor on a line of its own in a table cell is part of the cell's text, as in Asciidoctor,
+/// rather than the next block's
+#[test]
+fn test_anchor_line_in_a_table_cell() {
+    let html = render_asciidoctor_embedded_from_str("|===\n|a\n[[x]]\n|b\n|===\n");
+    assert!(html.contains("a\n<a id=\"x\"></a></p></td>"), "{html}");
+}
+
+/// The attributes that say where the contents go, other than `:toc:` itself
+#[rstest]
+#[case::left(":toc-position: left", "article toc2 toc-left")]
+#[case::right(":toc-position: right", "article toc2 toc-right")]
+fn test_toc_position(#[case] attribute: &str, #[case] class: &str) {
+    let html = render_asciidoctor_from_str(&format!("= T\n:toc:\n{attribute}\n\n== A\n"));
+    assert!(
+        html.contains(&format!("<body class=\"{class}\">")),
+        "{html}"
+    );
+}
+
+/// `:numbered:` is an older name for `:sectnums:`, also to turn it off
+#[rstest]
+#[case::after(":numbered!:")]
+#[case::before(":!numbered:")]
+fn test_numbered_can_be_turned_off(#[case] entry: &str) {
+    let adoc = format!("= T\n:sectnums:\n\n== A\n\n{entry}\n\n== B\n");
+    let html = render_asciidoctor_embedded_from_str(&adoc);
+    assert!(
+        html.contains(">1. A</h2>") && html.contains(">B</h2>"),
+        "{html}"
+    );
+}
+
+/// A page opened in a new window by name can only be kept from the one it came from on request
+#[rstest]
+#[case::named("window=w", "target=\"w\"")]
+#[case::named_with_option("window=w,opts=noopener", "target=\"w\" rel=\"noopener\"")]
+#[case::blank("window=_blank", "target=\"_blank\" rel=\"noopener\"")]
+fn test_link_windows(#[case] attributes: &str, #[case] expected: &str) {
+    let html =
+        render_asciidoctor_embedded_from_str(&format!("https://example.com[a,{attributes}]\n"));
+    let link = format!("<a href=\"https://example.com\" {expected}>a</a>");
+    assert!(html.contains(&link), "{html}");
+}
+
+/// An email address is a link in a document's title, too, where it doesn't end the title
+#[test]
+fn test_email_in_the_title() {
+    let html = render_asciidoctor_from_str("= T me@example.com x\n\nb\n");
+    assert_html_eq(
+        &select(&html, "h1"),
+        "<h1>T <a href=\"mailto:me@example.com\">me@example.com</a> x</h1>",
+    );
+}
+
+/// `:revnumber:` and the like win over the revision line, or stand in for one
+#[rstest]
+#[case::no_line(":revnumber: 3", "<span id=\"revnumber\">version 3</span>")]
+#[case::over_the_line(
+    "A B\nv1, May\n:revnumber: 3",
+    "<span id=\"revnumber\">version 3,</span>\n<span id=\"revdate\">May</span>"
+)]
+#[case::unset("A B\nv1, May\n:revdate!:", "<span id=\"revnumber\">version 1</span>")]
+fn test_revision_attributes(#[case] header: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_from_str(&format!("= T\n{header}\n\nx\n"));
+    assert_html_eq(&select(&html, "#revnumber, #revdate, #revremark"), expected);
+}
+
+/// Attribute references work in every kind of attribute list
+#[rstest]
+#[case::admonition(
+    "[NOTE#{x},role={x}]\ntext\n",
+    "<div id=\"y\" class=\"admonitionblock note y\">"
+)]
+#[case::contents("toc::[title={x}]\n\n== A\n", "class=\"title\">y</div>")]
+fn test_attributes_in_attribute_lists(#[case] body: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_embedded_from_str(&format!("= T\n:toc: macro\n:x: y\n\n{body}"));
     assert!(html.contains(expected), "{html}");
 }

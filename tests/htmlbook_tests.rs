@@ -791,3 +791,140 @@ fn test_empty_positional_alt_is_kept() {
     let html = render_htmlbook_embedded_from_str("image::a.png[\"\",100]\n");
     assert!(html.contains("alt=\"\""), "{html}");
 }
+
+const TOC_BOOK: &str = "\
+= T
+:doctype: book
+:toc:
+
+Text.
+
+= Part
+
+== One & _two_ footnote:[A note.]
+
+=== Deep
+
+==== Too deep
+
+[appendix]
+= Extra https://example.com[link]
+";
+
+/// The contents come after a book's title page, and before all else
+#[test]
+fn test_toc() {
+    let html = render_htmlbook_from_str(TOC_BOOK);
+    assert_html_eq(
+        &select(&html, "[data-type=titlepage] + nav"),
+        r##"<nav data-type="toc"><h1>Table of Contents</h1><ol>
+        <li><a href="#_part">Part</a><ol><li><a href="#_one_two">One &amp; <em>two</em></a><ol>
+        <li><a href="#_deep">Deep</a></li></ol></li></ol></li>
+        <li><a href="#_extra_link">Extra link</a></li></ol></nav>"##,
+    );
+}
+
+#[rstest]
+#[case::article(":toc:", "header + nav + p")]
+#[case::preamble(":toc: preamble", "p + nav + section")]
+#[case::book_preamble(
+    ":doctype: book\n:toc: preamble",
+    "[data-type=titlepage] + nav + section"
+)]
+#[case::macro_ahead_of_chapters(
+    ":doctype: book\n:toc: macro\n\ntoc::[]",
+    "[data-type=titlepage] + nav + section"
+)]
+fn test_toc_placement(#[case] header: &str, #[case] selector: &str) {
+    let html = render_htmlbook_from_str(&format!("= T\n{header}\n\nText.\n\n== One\n"));
+    assert!(!select(&html, selector).is_empty(), "{html}");
+    assert_eq!(html.matches("<nav").count(), 1, "{html}");
+}
+
+#[test]
+fn test_toc_macro() {
+    let html = render_htmlbook_embedded_from_str(
+        "= T\n:toc: macro\n\n.Here\n[#x.y]\ntoc::[levels=1]\n\n== One\n\n=== Two\n",
+    );
+    assert_html_eq(
+        &select(&html, "nav"),
+        r##"<nav data-type="toc" id="x" class="y"><h1>Here</h1><ol>
+        <li><a href="#_one">One</a></li></ol></nav>"##,
+    );
+}
+
+/// Section numbers, like appendixes' letters, are left to HTMLBook's stylesheets
+#[test]
+fn test_section_numbers_are_the_stylesheets() {
+    let html = render_htmlbook_embedded_from_str(":sectnums:\n\n== One\n");
+    assert_html_eq(&select(&html, "h1"), "<h1>One</h1>");
+}
+
+/// Inline text can have an ID
+#[test]
+fn test_inline_ids() {
+    let html = render_htmlbook_embedded_from_str("[#a]*b* [.r#c]#d# <<a>>\n");
+    assert_html_eq(
+        &select(&html, "p"),
+        r##"<p><strong id="a">b</strong> <span class="r" id="c">d</span> <a data-type="xref" href="#a">#a</a></p>"##,
+    );
+}
+
+/// Anchors in text are kept, and one that ends a title is the section's ID
+#[test]
+fn test_inline_anchors() {
+    let html = render_htmlbook_embedded_from_str("== A [[x]]\n\nb [[y,Text]]c <<x>> <<y>>\n");
+    assert_html_eq(
+        &select(&html, "section"),
+        r##"<section data-type="sect1" id="x"><h1>A</h1><p>b <a id="y"></a>c
+        <a data-type="xref" href="#x">A</a> <a data-type="xref" href="#y">Text</a></p></section>"##,
+    );
+}
+
+/// A link's attributes are HTML attributes, not part of its text
+#[test]
+fn test_link_attributes() {
+    let html = render_htmlbook_embedded_from_str(
+        "https://a.com[*T*^] https://a.com[T,role=\"r s\",id=x,title=\"a \\\"b\\\"\",opts=nofollow]\n",
+    );
+    assert_html_eq(
+        &select(&html, "a"),
+        r#"<a href="https://a.com" target="_blank" rel="noopener"><strong>T</strong></a>
+        <a class="r s" id="x" href="https://a.com" title="a &quot;b&quot;" rel="nofollow">T</a>"#,
+    );
+}
+
+/// An image with a `link=` is in a link, which HTMLBook's schema only allows in a figure inside
+/// something else
+#[test]
+fn test_image_links() {
+    let html = render_htmlbook_embedded_from_str(
+        "image::a.png[A,link=b.html,window=_blank]\n\nc image:a.png[A,link=b.html] d\n",
+    );
+    assert_html_eq(
+        &select(&html, "figure"),
+        r#"<figure><div><a href="b.html" target="_blank" rel="noopener"><img src="a.png" alt="A"/></a></div>
+        <figcaption></figcaption></figure>"#,
+    );
+    assert_html_eq(
+        &select(&html, "p"),
+        r#"<p>c <a href="b.html"><img src="a.png" alt="A"/></a> d</p>"#,
+    );
+}
+
+/// A `mailto:` macro can have a subject and a message, which are part of its address. (Asciidoctor
+/// writes their spaces as `+`, which mail programs show.) An address in a link's text isn't a
+/// link of its own
+#[test]
+fn test_email() {
+    let html = render_htmlbook_embedded_from_str(
+        "mailto:me@example.com[Me,\"Hi, S&T\",A message] mailto:me@example.com?cc=a@b.co[Me,Hi]\n\
+         https://a.com[write to me@example.com now]\n",
+    );
+    assert_html_eq(
+        &select(&html, "p"),
+        r#"<p><a href="mailto:me@example.com?subject=Hi%2C%20S%26T&amp;body=A%20message">Me</a>
+        <a href="mailto:me@example.com?cc=a@b.co&amp;subject=Hi">Me</a>
+        <a href="https://a.com">write to me@example.com now</a></p>"#,
+    );
+}

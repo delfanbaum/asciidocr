@@ -1,5 +1,8 @@
 //! The Scanner scans the asciidoc string into Tokens, which is then consumed by the Parser.
 
+pub(crate) mod conditionals;
+mod escapes;
+pub(crate) mod link_text;
 mod tokens;
 
 use core::str;
@@ -8,9 +11,14 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use std::borrow::Cow;
 pub use tokens::Token;
-pub(crate) use tokens::TokenType;
+pub(crate) use tokens::{TokenKind, TokenType};
+
+use conditionals::{Conditional, is_escaped_directive};
+use escapes::Escape;
 
 use crate::errors::ScannerError;
+use crate::graph::passthrough::Passthrough;
+use crate::graph::references::can_be_target;
 
 /// Windows line endings are line endings: `\r\n` becomes `\n` (the text is only copied when it
 /// has any)
@@ -37,9 +45,17 @@ pub struct Scanner<'a> {
     /// the length of the open table's delimiter (`|===`, or longer): between a table's
     /// delimiters, every `|` starts a cell
     table_delimiter: Option<usize>,
-    /// the delimited verbatim or comment block being scanned, if any, whose `|===` lines are
-    /// only text
-    verbatim: Option<TokenType>,
+    /// the delimited verbatim or comment block being scanned, if any, and the length of its
+    /// delimiter: its `|===` lines are only text
+    verbatim: Option<(TokenType, usize)>,
+    /// where the closing marks are of the curly quotes (``"`text`"`` and ``'`text`'``) that are open
+    double_quote_end: Option<usize>,
+    single_quote_end: Option<usize>,
+    /// where the marks are that would close the markup that a backslash made text, and how long they
+    /// are
+    escaped_marks: Vec<(usize, usize)>,
+    /// whether conditional directives are only text
+    ignores_conditionals: bool,
 }
 
 impl Iterator for Scanner<'_> {
@@ -59,6 +75,59 @@ impl Iterator for Scanner<'_> {
     }
 }
 
+/// The length of the email address that this starts with, if it does
+pub(crate) fn email_address_length(text: &str) -> Option<usize> {
+    // (a `_` after it may close formatting)
+    static DOMAIN: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"^[\p{Alphabetic}\d][\w.\-]*\.[a-zA-Z]{2,5}(?:\b|_)").unwrap());
+    if !text.starts_with(char::is_alphanumeric) {
+        return None;
+    }
+    let name =
+        text.find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-' | '%' | '+')))?;
+    let after = text[name..].strip_prefix('@')?;
+    let domain = DOMAIN.find(after)?.as_str().trim_end_matches('_');
+    let in_word = after[domain.len()..]
+        .trim_start_matches('_')
+        .starts_with(char::is_alphanumeric);
+    (!in_word).then_some(name + 1 + domain.len())
+}
+
+/// The length of what could be an email address with attributes' values in it (`{name}@example.com`),
+/// if this starts with one. Only the parser knows what is in the attributes
+fn address_with_attributes_length(text: &str) -> Option<usize> {
+    // the length of this part of an address, and whether it has a reference in it
+    let part = |text: &str, others: &[char]| {
+        let mut length = 0;
+        let mut has_reference = false;
+        while let Some(c) = text[length..].chars().next() {
+            if c.is_alphanumeric() || (length > 0 && others.contains(&c)) {
+                length += c.len_utf8();
+            } else if let Some(reference) = attribute_reference_length(&text[length..]) {
+                length += reference;
+                has_reference = true;
+            } else {
+                break;
+            }
+        }
+        (length, has_reference)
+    };
+    let (name, in_name) = part(text, &['_', '.', '-', '%', '+']);
+    let after = text[name..].strip_prefix('@').filter(|_| name > 0)?;
+    let (domain, in_domain) = part(after, &['_', '.', '-']);
+    let domain = after[..domain].trim_end_matches(['_', '.', '-']);
+    ((in_name || in_domain) && !domain.is_empty()).then_some(name + 1 + domain.len())
+}
+
+/// The length of the attribute reference (`{name}`) that this starts with, if it does
+fn attribute_reference_length(text: &str) -> Option<usize> {
+    let inside = text
+        .strip_prefix('{')
+        .filter(|rest| rest.starts_with(is_in_word))?;
+    let name = inside.find(|c| !(is_in_word(c) || c == '-'))?;
+    inside[name..].starts_with('}').then_some(name + 2)
+}
+
 /// A table cell specifier and the `|` after it: a span or repeat (`2+`, `.3+`, `2*`),
 /// alignment (`^`, `.>`) and a style (`h`, `a`, ...), at least one of them
 static RE_CELL_SPECIFIER: Lazy<Regex> = Lazy::new(|| {
@@ -67,6 +136,12 @@ static RE_CELL_SPECIFIER: Lazy<Regex> = Lazy::new(|| {
     )
     .unwrap()
 });
+
+/// Whether a character is part of a word: a letter (or an accent that combines with one), a digit
+/// or `_`
+fn is_in_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || matches!(c, '\u{300}'..='\u{36f}')
+}
 
 impl<'a> Scanner<'a> {
     /// A scanner over a document's source. Pass it to
@@ -82,6 +157,10 @@ impl<'a> Scanner<'a> {
             expecting_tag_end: false,
             table_delimiter: None,
             verbatim: None,
+            double_quote_end: None,
+            single_quote_end: None,
+            escaped_marks: vec![],
+            ignores_conditionals: false,
             file_stack: vec![],
         }
     }
@@ -97,8 +176,34 @@ impl<'a> Scanner<'a> {
             expecting_tag_end: false,
             table_delimiter: None,
             verbatim: None,
+            double_quote_end: None,
+            single_quote_end: None,
+            escaped_marks: vec![],
+            ignores_conditionals: false,
             file_stack,
         }
+    }
+
+    /// A scanner over text from inside a line (a table cell's, say)
+    pub(crate) fn new_fragment(source: &'a str) -> Self {
+        let mut scanner = Self::new(source);
+        scanner.ignore_conditionals();
+        scanner
+    }
+
+    /// Takes conditional directives for text
+    pub(crate) fn ignore_conditionals(&mut self) {
+        self.ignores_conditionals = true;
+    }
+
+    /// Numbers the lines from this one, for text from further down a file
+    pub(crate) fn start_at_line(&mut self, line: usize) {
+        self.line = line;
+    }
+
+    /// Starts scanning as inside a verbatim block with this kind of delimiter, of this length
+    pub(crate) fn set_verbatim(&mut self, delimiter: Option<(TokenType, usize)>) {
+        self.verbatim = delimiter;
     }
 
     /// Starts scanning as inside a table with a delimiter of this length, or outside one (an
@@ -111,12 +216,12 @@ impl<'a> Scanner<'a> {
         self.table_delimiter.is_some()
     }
 
-    fn track_verbatim_block(&mut self, delimiter: TokenType) {
+    fn track_verbatim_block(&mut self, delimiter: TokenType, length: usize) {
         // in a table, delimiters are text
         if self.in_table() {
             return;
         }
-        if self.verbatim == Some(delimiter) {
+        if self.verbatim == Some((delimiter, length)) {
             self.verbatim = None;
         } else if self.verbatim.is_none()
             && matches!(
@@ -127,7 +232,7 @@ impl<'a> Scanner<'a> {
                     | TokenType::CommentBlock
             )
         {
-            self.verbatim = Some(delimiter);
+            self.verbatim = Some((delimiter, length));
         }
     }
 
@@ -148,7 +253,39 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    /// A conditional directive, with the lines it holds, or an escaped one, which is text. (In a
+    /// comment block, neither is anything.)
+    fn conditional(&mut self) -> Option<Result<Token, ScannerError>> {
+        if self.ignores_conditionals
+            || !self.starts_new_line()
+            || !matches!(self.source.as_bytes()[self.start], b'i' | b'e' | b'\\')
+            || matches!(self.verbatim, Some((TokenType::CommentBlock, _)))
+        {
+            return None;
+        }
+        let rest = &self.source[self.start..];
+        if let Some(conditional) = Conditional::at_start(rest) {
+            let length = conditional.length;
+            let newlines = rest[..length].matches('\n').count();
+            self.current += length;
+            return Some(self.add_token(TokenType::Conditional, false, newlines));
+        }
+        let line = rest.split('\n').next()?;
+        if !is_escaped_directive(line) {
+            return None;
+        }
+        let length = line.len();
+        // without the backslash
+        self.start += 1;
+        self.startcol += 1;
+        self.current += length;
+        Some(self.add_token(TokenType::Text, true, 0))
+    }
+
     fn scan_token(&mut self) -> Result<Token, ScannerError> {
+        if let Some(conditional) = self.conditional() {
+            return conditional;
+        }
         self.skip_cell_specifier();
         let c = self.source.as_bytes()[self.current] as char;
         self.current += 1; // this instead of the "advance" function in "Crafting Interpreters"
@@ -161,6 +298,18 @@ impl<'a> Scanner<'a> {
             return self.add_list_item(token_type, marker_len);
         }
 
+        if let Some(mark) = self.add_escaped_mark() {
+            return mark;
+        }
+        if let Some(length) = self.email_length(self.start) {
+            self.current = self.start + length;
+            return self.add_token(TokenType::Email, true, 0);
+        }
+        if let Some(length) = self.xref_macro_length(self.start) {
+            self.current = self.start + length;
+            return self.add_token_over_lines(TokenType::CrossReference);
+        }
+
         match c {
             '\n' => self.add_token(TokenType::NewLineChar, false, 1),
             '\'' => {
@@ -169,7 +318,8 @@ impl<'a> Scanner<'a> {
                 } else if self.starts_repeated_char_line(c, 3) {
                     self.current += 2;
                     self.add_token(TokenType::ThematicBreak, false, 0)
-                } else if ['\0', ' ', '\n'].contains(&self.peek_back()) && self.peek() == '`' {
+                } else if let Some(end) = self.curly_quote_end(c, self.single_quote_end) {
+                    self.single_quote_end = Some(end);
                     self.current += 1;
                     self.add_token(TokenType::OpenSingleQuote, true, 0)
                 } else if ["s ", "s\n"].contains(&self.peeks_ahead(2))
@@ -190,11 +340,20 @@ impl<'a> Scanner<'a> {
                 } else if self.starts_repeated_char_line(c, 3) {
                     self.current += 2;
                     self.add_token(TokenType::PageBreak, false, 0)
-                } else if ['-', '='].contains(&self.peek()) {
+                } else if self.peek() == '-'
+                    || (self.peek() == '=' && !self.starts_right_arrow(self.current))
+                {
                     self.current += 1;
                     self.add_token(TokenType::CharRef, false, 0)
                 } else if self.peek() == '<' {
                     self.add_cross_reference()
+                } else if let Some(length) = self.bracketed_url_length() {
+                    self.current = self.start + length;
+                    let mut token = self.add_token(TokenType::Hyperlink, true, 0)?;
+                    let url = token.lexeme[1..length - 1].to_string();
+                    token.lexeme = url.clone();
+                    token.literal = Some(url);
+                    Ok(token)
                 } else if self.starts_new_line() && self.starts_code_callout_list_item() {
                     self.current += 1; // consume the space char
                     self.add_token(TokenType::CodeCalloutListItem, true, 0)
@@ -209,10 +368,10 @@ impl<'a> Scanner<'a> {
             '+' | '*' | '-' | '_' | '/' | '=' | '.' => {
                 if self.starts_end_tag_line() {
                     self.add_tag()
-                } else if self.starts_new_line() && self.starts_delimiter_line(c, 4) {
-                    self.current += 3; // the remaining repeated chars
+                } else if let Some(length) = self.block_delimiter_length(c) {
+                    self.current += length - 1; // the remaining repeated chars
                     let delimiter = TokenType::block_from_char(c)?;
-                    self.track_verbatim_block(delimiter);
+                    self.track_verbatim_block(delimiter, length);
                     self.add_delimiter(delimiter)
                 } else {
                     match c {
@@ -272,12 +431,14 @@ impl<'a> Scanner<'a> {
                                 self.add_token(TokenType::BlockContinuation, false, 0)
                             } else if self.peek_back() == ' ' && ends_line {
                                 self.add_token(TokenType::LineContinuation, false, 0)
+                            } else if let Some(length) = self
+                                .inline_passthrough_length()
+                                .or_else(|| self.plain_text_length())
+                            {
+                                self.current = self.start + length;
+                                self.add_token_over_lines(TokenType::InlinePassthrough)
                             } else {
-                                self.handle_inline_formatting(
-                                    c,
-                                    TokenType::Literal,
-                                    TokenType::UnconstrainedLiteral,
-                                )
+                                self.add_text_until_next_markup()
                             }
                         }
                         '_' => self.handle_inline_formatting(
@@ -306,16 +467,21 @@ impl<'a> Scanner<'a> {
                 // block anchor, role, quote, verse, source, etc. TK add for generic options
                 if self.starts_new_line() && self.peek() == '[' {
                     self.add_block_anchor()
+                } else if let Some(length) = self.inline_anchor_length(self.start) {
+                    self.add_inline_anchor(length)
                 } else if self.starts_attribution_line() {
-                    match self.source.as_bytes()[self.start + 1] as char {
-                        'N' => self.add_token(TokenType::NotePara, true, 0),
-                        'T' => self.add_token(TokenType::TipPara, true, 0),
-                        'I' => self.add_token(TokenType::ImportantPara, true, 0),
-                        'C' => self.add_token(TokenType::CautionPara, true, 0),
-                        'W' => self.add_token(TokenType::WarningPara, true, 0),
-                        _ => self.add_token(TokenType::ElementAttributes, true, 0),
-                    }
-                } else if self.peek() == '.' {
+                    let line = &self.source[self.start + 1..self.current];
+                    let label = line.split([']', ',', '#', '.', '%']).next();
+                    let token_type = match label.unwrap_or_default().trim() {
+                        "NOTE" => TokenType::NotePara,
+                        "TIP" => TokenType::TipPara,
+                        "IMPORTANT" => TokenType::ImportantPara,
+                        "CAUTION" => TokenType::CautionPara,
+                        "WARNING" => TokenType::WarningPara,
+                        _ => TokenType::ElementAttributes,
+                    };
+                    self.add_token(token_type, true, 0)
+                } else if self.starts_inline_style() {
                     self.add_inline_style()
                 } else {
                     self.add_text_until_next_markup()
@@ -323,16 +489,17 @@ impl<'a> Scanner<'a> {
             }
 
             '`' => {
-                if ["' ", "'\n"].contains(&self.peeks_ahead(2))
-                    || (self.peeks_ahead(2) == "\0" && self.peek() == '\'')
-                {
+                if self.single_quote_end == Some(self.start) {
                     self.current += 1;
                     self.add_token(TokenType::CloseSingleQuote, true, 0)
-                } else if ["\" ", "\"\n"].contains(&self.peeks_ahead(2))
-                    || (self.peeks_ahead(2) == "\0" && self.peek() == '\"')
-                {
+                } else if self.double_quote_end == Some(self.start) {
                     self.current += 1;
                     self.add_token(TokenType::CloseDoubleQuote, true, 0)
+                } else if [self.double_quote_end, self.single_quote_end]
+                    .contains(&Some(self.start + 1))
+                {
+                    // the next backtick is the quote's, so this one isn't half of a pair
+                    self.add_token(TokenType::Monospace, false, 0)
                 } else {
                     self.handle_inline_formatting(
                         c,
@@ -352,11 +519,7 @@ impl<'a> Scanner<'a> {
             }
             ':' => {
                 if self.starts_new_line() && self.starts_attr() {
-                    while self.peek() != '\n' && !self.is_at_end() {
-                        // TK line continuation
-                        self.current += 1
-                    }
-                    self.add_token(TokenType::Attribute, false, 0)
+                    self.add_attribute_entry()
                 } else if let Some(token) = self.description_list_marker(b':', 4) {
                     token
                 } else {
@@ -379,7 +542,12 @@ impl<'a> Scanner<'a> {
             }
             'f' => {
                 // guard against indexing out of range
-                if self.peeks_ahead(9) == "ootnote:[" {
+                // (one that never closes is text)
+                let closes = |rest: &str| {
+                    let paragraph = rest.split("\n\n").next();
+                    paragraph.is_some_and(|text| text.contains(']'))
+                };
+                if self.peeks_ahead(9) == "ootnote:[" && closes(&self.source[self.start..]) {
                     self.current += 9;
                     self.add_token(TokenType::FootnoteMacro, false, 0)
                 } else {
@@ -390,16 +558,23 @@ impl<'a> Scanner<'a> {
                 if self.peeks_ahead(5) == "ass:[" {
                     self.current += 5;
                     self.add_token(TokenType::PassthroughInlineMacro, false, 0)
+                } else if let Some(length) = self.pass_macro_length() {
+                    self.current = self.start + length;
+                    self.add_token_over_lines(TokenType::InlinePassthrough)
                 } else {
                     self.add_text_until_next_markup()
                 }
             }
-            'l' if self.starts_link_macro(self.start) => {
-                // `link:` and the target, through the `[`
+            'a' if self.inline_anchor_length(self.start).is_some() => {
+                let length = self.inline_anchor_length(self.start).unwrap_or_default();
+                self.add_inline_anchor(length)
+            }
+            'l' | 'm' if self.starts_link_macro(self.start) => {
+                // `link:` (or `mailto:`) and the target, through the `[`
                 self.current = self.source[self.current..]
                     .find('[')
                     .map_or(self.source.len(), |idx| self.current + idx + 1);
-                self.add_token(TokenType::LinkMacro, true, 0)
+                self.add_link_macro()
             }
             'h' => {
                 if self.peeks_ahead(3) == "ttp" {
@@ -424,7 +599,9 @@ impl<'a> Scanner<'a> {
                 }
             }
             't' => {
-                if self.peeks_ahead(4) == "ag::" {
+                if self.starts_new_line() && self.peeks_ahead(5) == "oc::[" {
+                    self.add_toc()
+                } else if self.peeks_ahead(4) == "ag::" {
                     self.add_tag()
                 } else {
                     self.add_text_until_next_markup()
@@ -477,6 +654,36 @@ impl<'a> Scanner<'a> {
                     self.add_text_until_next_markup()
                 }
             }
+            // an escaped bracket, which doesn't close a macro; its backslash goes if it's in one
+            '\\' if self.inline_anchor_length(self.current).is_some() => {
+                // an escaped anchor is text, without the backslash (which code keeps)
+                let length = self.inline_anchor_length(self.current).unwrap_or_default();
+                self.current += length;
+                let mut token = self.add_token(TokenType::Text, true, 0)?;
+                if self.verbatim.is_none() {
+                    token.literal = Some(token.lexeme[1..].to_string());
+                }
+                Ok(token)
+            }
+            '\\' if self.starts_escaped_reference(self.start) => {
+                // so is an escaped attribute reference
+                self.current += 1;
+                let mut token = self.add_token(TokenType::Text, true, 0)?;
+                if self.verbatim.is_none() {
+                    token.literal = Some("{".to_string());
+                }
+                Ok(token)
+            }
+            '\\' => {
+                if let Some(escape) = self.escape_at(self.start) {
+                    self.add_escaped_text(escape)
+                } else if self.peek() == ']' {
+                    self.current += 1;
+                    self.add_token(TokenType::Text, true, 0)
+                } else {
+                    self.add_text_until_next_markup()
+                }
+            }
             // Assume that these are macro closes; the parser can always reject it
             ']' => self.add_token(TokenType::InlineMacroClose, true, 0),
             // & chars followed by some number of characters ending with ";" should be considered
@@ -495,11 +702,14 @@ impl<'a> Scanner<'a> {
             }
             '{' => {
                 if self.starts_attribute_reference() {
-                    while (self.peek().is_alphanumeric() || self.peek() == '-') && !self.is_at_end()
-                    {
+                    while (is_in_word(self.peek()) || self.peek() == '-') && !self.is_at_end() {
                         self.current += 1
                     }
                     self.current += 1; // add the "}" at the end
+                    if let Some(length) = self.attribute_link_length() {
+                        self.current += length;
+                        return self.add_token_over_lines(TokenType::AttributeLink);
+                    }
                     self.add_token(TokenType::AttributeReference, false, 0)
                 } else {
                     self.add_text_until_next_markup()
@@ -535,7 +745,8 @@ impl<'a> Scanner<'a> {
                 }
             }
             '\"' => {
-                if ['\0', ' ', '\n'].contains(&self.peek_back()) && self.peek() == '`' {
+                if let Some(end) = self.curly_quote_end(c, self.double_quote_end) {
+                    self.double_quote_end = Some(end);
                     self.current += 1;
                     self.add_token(TokenType::OpenDoubleQuote, true, 0)
                 } else {
@@ -716,16 +927,31 @@ impl<'a> Scanner<'a> {
         self.add_token(TokenType::BlockImageMacro, true, 0)
     }
 
+    /// Adds a table of contents macro, which has its line to itself (trailing spaces aside)
+    fn add_toc(&mut self) -> Result<Token, ScannerError> {
+        let line = self.source[self.current..]
+            .split('\n')
+            .next()
+            .unwrap_or_default();
+        if !line.trim_end().ends_with(']') {
+            return self.add_text_until_next_markup();
+        }
+        self.current += line.len();
+        self.add_token(TokenType::TocMacro, true, 0)
+    }
+
     /// Adds the block image, consuming the target as well as any attributes
     fn add_inline_image(&mut self) -> Result<Token, ScannerError> {
         // a macro whose brackets don't close on its line is just text
-        if !self.closes_on_this_line("]") {
+        let rest = self.source.as_bytes()[self.current..].iter();
+        let closing = rest
+            .take_while(|b| **b != b'\n')
+            .zip(&self.source.as_bytes()[self.current - 1..])
+            .position(|(b, before)| *b == b']' && *before != b'\\');
+        let Some(closing) = closing else {
             return self.add_text_until_next_markup();
-        }
-        while self.peek() != ']' {
-            self.current += 1
-        }
-        self.current += 1; // consume the ']' char
+        };
+        self.current += closing + 1; // through the ']' char
         self.add_token(TokenType::InlineImageMacro, true, 0)
     }
 
@@ -797,7 +1023,7 @@ impl<'a> Scanner<'a> {
         // it's an attribute-styled link
         if self.peek() == '[' {
             self.current += 1; // consume the '[' char
-            return self.add_token(TokenType::LinkMacro, true, 0);
+            return self.add_link_macro();
         }
         let trailing = self.source[self.start..self.current]
             .chars()
@@ -812,6 +1038,222 @@ impl<'a> Scanner<'a> {
         // (the trailing characters are ASCII, so their count is their length in bytes)
         self.current -= trailing.min(self.current - self.start - 1);
         self.add_token(TokenType::Hyperlink, true, 0)
+    }
+
+    /// The length of the URL in angle brackets (`<https://example.com>`) that starts here, if one
+    /// does. The brackets aren't part of the text
+    fn bracketed_url_length(&self) -> Option<usize> {
+        let inside = self.source[self.start..].strip_prefix('<')?;
+        let is_url = inside.starts_with("https://") || inside.starts_with("http://");
+        if self.verbatim.is_some() || !is_url || self.source[..self.start].ends_with('\\') {
+            return None;
+        }
+        let end = inside.find(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '<' | '>'))?;
+        let has_address = !inside[..end].ends_with("://");
+        (inside[end..].starts_with('>') && has_address).then_some(end + 2)
+    }
+
+    /// Adds an attribute entry, with the lines its value goes on to after a ` \\`
+    fn add_attribute_entry(&mut self) -> Result<Token, ScannerError> {
+        loop {
+            let rest = &self.source[self.current..];
+            let line = rest.split('\n').next().unwrap_or_default();
+            self.current += line.len();
+            let next = rest[line.len()..].strip_prefix('\n');
+            let next = next.and_then(|next| next.split('\n').next());
+            // (in a listing it is text, whose lines are their own)
+            if self.verbatim.is_some()
+                || !line.ends_with(" \\")
+                || next.is_none_or(|next| next.trim().is_empty())
+            {
+                break;
+            }
+            self.current += 1;
+        }
+        let mut token = self.add_token_over_lines(TokenType::Attribute)?;
+        token.literal = None;
+        Ok(token)
+    }
+
+    /// Adds a link with brackets, up to and including the `[`: its text and the `]` are the tokens
+    /// that follow. One that has attributes as well is a single token, to its `]`
+    fn add_link_macro(&mut self) -> Result<Token, ScannerError> {
+        let Some(length) = self.link_attributes_length() else {
+            return self.add_token(TokenType::LinkMacro, true, 0);
+        };
+        self.current += length + 1;
+        self.add_token_over_lines(TokenType::LinkMacroWithAttributes)
+    }
+
+    /// Adds a token for a whole macro, which may run over more than one line
+    fn add_token_over_lines(&mut self, token_type: TokenType) -> Result<Token, ScannerError> {
+        let lexeme = &self.source[self.start..self.current];
+        let newlines = lexeme.matches('\n').count();
+        let last_line = lexeme.rsplit('\n').next().map_or(0, str::len);
+        let token = self.add_token(token_type, true, newlines)?;
+        if newlines > 0 {
+            self.startcol = last_line + 1;
+        }
+        Ok(token)
+    }
+
+    /// The length of the inline passthrough (`+++<b>text</b>+++`) that starts at this token, if
+    /// one does. It can run over lines, but not past the end of the paragraph
+    fn inline_passthrough_length(&self) -> Option<usize> {
+        let text = self.source[self.start..].strip_prefix("+++")?;
+        if self.verbatim.is_some() || self.peek_back() == '\\' {
+            return None;
+        }
+        let length = text.find("+++")?;
+        self.fits_in_paragraph(&text[..length])
+            .then_some(length + 6)
+    }
+
+    /// The length of the passthrough with substitutions (`pass:q[*text*]`) that starts at this
+    /// token, if one does
+    fn pass_macro_length(&self) -> Option<usize> {
+        let rest = self.source[self.start..].strip_prefix("pass:")?;
+        let names = &rest[..rest.find('[')?];
+        if self.verbatim.is_some() || Passthrough::from_names(names).is_none() {
+            return None;
+        }
+        let inside = &rest[names.len() + 1..];
+        let paragraph = inside.split("\n\n").next().unwrap_or_default();
+        let length = link_text::closing_bracket(paragraph)?;
+        self.fits_in_paragraph(&inside[..length])
+            .then_some("pass:[]".len() + names.len() + length)
+    }
+
+    /// The length of the text between plus signs (`+*text*+`, or `++*text*++`, which can be inside
+    /// a word) that starts at this token, if there is any. It is output without formatting
+    fn plain_text_length(&self) -> Option<usize> {
+        let before = self.source[..self.start].chars().next_back();
+        if self.verbatim.is_some() || before == Some('\\') {
+            return None;
+        }
+        let rest = &self.source[self.start..];
+        let paragraph = rest.split("\n\n").next().unwrap_or_default();
+        if let Some(text) = paragraph.strip_prefix("++")
+            && let Some(length) = text.find("++").filter(|length| *length > 0)
+        {
+            return self
+                .fits_in_paragraph(&text[..length])
+                .then_some(length + 4);
+        }
+        // like other marks, single ones aren't inside words, or beside spaces
+        if before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '+' | ';' | ':')) {
+            return None;
+        }
+        let text = paragraph.strip_prefix('+')?;
+        if text.starts_with(|c: char| c.is_whitespace() || c == '+') {
+            return None;
+        }
+        // (in code, the marks are just inside the code's own)
+        let in_code = before == Some('`');
+        let (length, _) = text.match_indices('+').find(|(at, _)| {
+            let after = text[at + 1..].chars().next();
+            !text[..*at].ends_with(char::is_whitespace)
+                && !after.is_some_and(char::is_alphanumeric)
+                && (!in_code || after == Some('`'))
+        })?;
+        if in_code && text[..length].contains('`') {
+            return None;
+        }
+        self.fits_in_paragraph(&text[..length])
+            .then_some(length + 2)
+    }
+
+    /// Whether the text between two marks doesn't have the end of the paragraph (or the cell) in it
+    fn fits_in_paragraph(&self, inside: &str) -> bool {
+        let ends_paragraph = |line: &str| {
+            let line = line.trim_end();
+            let first = line.chars().next();
+            line.is_empty()
+                || line == "--"
+                || line.starts_with("|===")
+                || line.starts_with("include::")
+                || (line.len() >= 4
+                    && first.is_some_and(|c| "-=.*_+/".contains(c) && line.chars().all(|d| d == c)))
+        };
+        let mut lines = inside.split('\n').skip(1).peekable();
+        while let Some(line) = lines.next() {
+            // (the last piece isn't a whole line: the closing mark follows it)
+            if lines.peek().is_some() && ends_paragraph(line) {
+                return false;
+            }
+        }
+        // (a cell ends at its separator, whatever is around it)
+        !self.in_table() || !inside.contains('|')
+    }
+
+    /// The length of what is between a macro's brackets, whose `[` is just before `at`, if it can be
+    /// the macro's text. It can run over lines, but not past the end of the paragraph or the cell
+    fn bracketed_length(&self, at: usize) -> Option<usize> {
+        if self.verbatim.is_some() {
+            return None;
+        }
+        let rest = &self.source[at..];
+        let paragraph = rest.split("\n\n").next().unwrap_or_default();
+        let length = link_text::closing_bracket(paragraph)?;
+        let inside = &paragraph[..length];
+        self.is_text_of_macro(inside).then_some(length)
+    }
+
+    /// Whether this can be the text of a macro, given the lines and the cell it is in
+    fn is_text_of_macro(&self, inside: &str) -> bool {
+        // a line that could be markup for a block, or an include, isn't the macro's
+        let is_text = |line: &str| {
+            line.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '"' | '\'' | '('))
+                && !line.contains("::")
+        };
+        // (a heading or a block's title is only one line)
+        let line = self.source[..self.start].rsplit('\n').next();
+        let line = line.unwrap_or_default();
+        let is_one_line = line.trim_start_matches('=').starts_with(' ') && line.starts_with('=')
+            || line.starts_with('.') && !line.starts_with("..") && !line.starts_with(". ");
+        let mut lines = inside.split('\n').skip(1).peekable();
+        !(is_one_line && lines.peek().is_some())
+            && lines.all(is_text)
+            // (a cell ends at its separator, whatever is around it)
+            && (!self.in_table() || !inside.contains('|'))
+    }
+
+    /// The length of the cross reference macro (`xref:id[text]`) that starts here, if one does
+    fn xref_macro_length(&self, at: usize) -> Option<usize> {
+        let target = self.source.get(at..)?.strip_prefix("xref:")?;
+        if self.source[..at].ends_with('\\')
+            || !target.starts_with(|c| is_in_word(c) || "#/.:{".contains(c))
+        {
+            return None;
+        }
+        let bracket = target
+            .find(['[', '\n'])
+            .filter(|end| target[*end..].starts_with('['))?;
+        if self.in_table() && target[..bracket].contains('|') {
+            return None;
+        }
+        let inside = "xref:".len() + bracket + 1;
+        Some(inside + self.bracketed_length(at + inside)? + 1)
+    }
+
+    /// The length of what is between a link's brackets, given that its `[` was just read, if there
+    /// are attributes in it
+    fn link_attributes_length(&self) -> Option<usize> {
+        let length = self.bracketed_length(self.current)?;
+        let inside = &self.source[self.current..self.current + length];
+        let has_attributes = if self.source[self.start..].starts_with("mailto:") {
+            link_text::has_mail_attributes(inside)
+        } else {
+            link_text::has_attributes(inside)
+        };
+        has_attributes.then_some(length)
+    }
+
+    /// Whether a style starts at the token's `[`, with marked text after it (`[.role]*text*`)
+    fn starts_inline_style(&self) -> bool {
+        let paragraph = self.source[self.start..].split("\n\n").next();
+        self.verbatim.is_none()
+            && paragraph.is_some_and(|text| escapes::style_length(text).is_some())
     }
 
     fn add_inline_style(&mut self) -> Result<Token, ScannerError> {
@@ -836,31 +1278,70 @@ impl<'a> Scanner<'a> {
 
     // adds cross references, e.g., "<<some_id>>"
     fn add_cross_reference(&mut self) -> Result<Token, ScannerError> {
-        // a cross reference that never closes (on its line) is just text
-        if !self.closes_on_this_line(">>") {
+        // one that never closes is just text
+        let Some(length) = self.cross_reference_length() else {
             return self.add_text_until_next_markup();
-        }
-        while self.peeks_ahead(2) != ">>" && !self.is_at_end() {
-            self.current += 1
-        }
-        self.current += 2; // consume the '>>' chars
-        self.add_token(TokenType::CrossReference, true, 0)
+        };
+        self.current = self.start + length;
+        self.add_token_over_lines(TokenType::CrossReference)
     }
 
-    // adds block anchors, e.g., "\n[[some_block_id]]\n"
+    /// The length of the cross reference (`<<id>>` or `<<id,text>>`) that starts here, if it
+    /// closes. It can run over lines, but not past the end of the paragraph
+    fn cross_reference_length(&self) -> Option<usize> {
+        let inside = self.source[self.start..].strip_prefix("<<")?;
+        let paragraph = inside.split("\n\n").next().unwrap_or_default();
+        let inside = &paragraph[..paragraph.find(">>")?];
+        let over_lines = inside.contains('\n');
+        let target = inside.split(',').next().unwrap_or_default();
+        let is_reference = !over_lines
+            || (self.verbatim.is_none() && can_be_target(target) && self.is_text_of_macro(inside));
+        is_reference.then_some(inside.len() + 4)
+    }
+
+    /// The length of the inline anchor that starts here, if one does: `[[id]]` or
+    /// `[[id,reference text]]`, or the same as a macro, `anchor:id[reference text]`
+    fn inline_anchor_length(&self, at: usize) -> Option<usize> {
+        static ANCHOR: Lazy<Regex> = Lazy::new(|| {
+            Regex::new(
+                r"^(?:\[\[(?:[\p{Alphabetic}_:]|\{\w[\w\-]*\})(?:[\w\-:.]|\{\w[\w\-]*\})*(?:, *.+?)?\]\]|anchor:(?:[\p{Alphabetic}_:]|\{\w[\w\-]*\})(?:[\w\-:.]|\{\w[\w\-]*\})*\[(?:\]|.*?[^\\]\]))",
+            )
+            .unwrap()
+        });
+        let rest = self.source.get(at..)?;
+        if !rest.starts_with("[[") && !rest.starts_with("anchor:") {
+            return None;
+        }
+        let anchor = ANCHOR.find(rest)?.as_str();
+        // (a cell ends at its separator, whatever is around it)
+        (!self.in_table() || !anchor.contains('|')).then_some(anchor.len())
+    }
+
+    fn add_inline_anchor(&mut self, length: usize) -> Result<Token, ScannerError> {
+        self.current = self.start + length;
+        self.add_token(TokenType::InlineAnchor, true, 0)
+    }
+
+    /// Adds the anchor of the next block (`[[id]]` on a line of its own), or an inline one at the
+    /// start of a line's text
     fn add_block_anchor(&mut self) -> Result<Token, ScannerError> {
-        // an anchor that never closes (on its line) is just text
-        if !self.closes_on_this_line("]]") {
-            return self.add_text_until_next_markup();
+        let line = self.source[self.start..]
+            .split('\n')
+            .next()
+            .unwrap_or_default()
+            .trim_end();
+        let has_line_to_itself = line
+            .strip_prefix("[[")
+            .and_then(|rest| rest.strip_suffix("]]"))
+            .is_some_and(|inside| !inside.contains("]]"));
+        if has_line_to_itself && !self.in_table() {
+            self.current = self.start + line.len();
+            self.add_token(TokenType::BlockAnchor, true, 0)
+        } else if let Some(length) = self.inline_anchor_length(self.start) {
+            self.add_inline_anchor(length)
+        } else {
+            self.add_text_until_next_markup()
         }
-        // to the line's last `]]` (not the newline); `closes_on_this_line` found one
-        let line_end = self.source[self.current..]
-            .find('\n')
-            .map_or(self.source.len(), |idx| self.current + idx);
-        if let Some(idx) = self.source[self.current..line_end].rfind("]]") {
-            self.current += idx + 2;
-        }
-        self.add_token(TokenType::BlockAnchor, true, 0)
     }
 
     /// A description list marker at the start of the token: a run of two to four colons, or of
@@ -920,6 +1401,11 @@ impl<'a> Scanner<'a> {
             && !self.starts_link_macro(self.current)
             && !self.starts_ellipsis(self.current)
             && !self.starts_parens_symbol(self.current)
+            && !self.starts_right_arrow(self.current)
+            && self.email_length(self.current).is_none()
+            && self.xref_macro_length(self.current).is_none()
+            && !self.source.as_bytes()[self.current..].starts_with(b"\\]")
+            && !self.starts_anchor_or_escape(self.current)
             && (!self.in_table() || !self.at_cell_separator())
         {
             self.current += 1;
@@ -927,10 +1413,79 @@ impl<'a> Scanner<'a> {
         self.add_token(TokenType::Text, true, 0)
     }
 
+    /// Whether an anchor macro (`anchor:id[]`), or an escaped anchor or attribute reference, starts here
+    /// (the brackets of `[[id]]` are seen to with the others)
+    fn starts_anchor_or_escape(&self, at: usize) -> bool {
+        match self.source.as_bytes()[at] {
+            b'a' => self.inline_anchor_length(at).is_some(),
+            b'\\' => {
+                self.inline_anchor_length(at + 1).is_some()
+                    || self.starts_escaped_reference(at)
+                    || self.escape_at(at).is_some()
+            }
+            _ => false,
+        }
+    }
+
+    /// The markup that the backslash here makes text, if it does (see [`escapes`])
+    fn escape_at(&self, at: usize) -> Option<Escape> {
+        let (before, rest) = self.source.split_at(at);
+        if self.verbatim.is_some() {
+            // the only escape in a listing, since includes work there
+            return rest
+                .strip_prefix('\\')
+                .filter(|line| escapes::is_include(before, line))
+                .and_then(|_| escapes::escape(before, rest));
+        }
+        let paragraph = rest.split("\n\n").next().unwrap_or_default();
+        // (a cell ends at its separator, whatever is around it)
+        let end = paragraph.find('|').filter(|_| self.in_table());
+        escapes::escape(before, &paragraph[..end.unwrap_or(paragraph.len())])
+    }
+
+    /// Adds what a backslash makes text, without the backslash
+    fn add_escaped_text(&mut self, escape: Escape) -> Result<Token, ScannerError> {
+        let text = self.start + escape.backslashes;
+        self.current = text + escape.length;
+        if let Some((close, length)) = escape.close {
+            self.escaped_marks.push((text + close, length));
+        }
+        let mut token = self.add_token(TokenType::Text, true, 0)?;
+        let literal = &token.lexeme[escape.backslashes..];
+        // (in text, `&copy;` would still be the character)
+        token.literal = Some(match literal.strip_prefix('&') {
+            Some(name) => format!("&amp;{name}"),
+            None => literal.to_string(),
+        });
+        if self.verbatim.is_some() {
+            // (which is output as it was scanned)
+            token.lexeme = token.text();
+        }
+        Ok(token)
+    }
+
+    /// Adds the mark here as text, if a backslash made its opening mark text
+    fn add_escaped_mark(&mut self) -> Option<Result<Token, ScannerError>> {
+        self.escaped_marks.retain(|(at, _)| *at >= self.start);
+        let (_, length) = *self
+            .escaped_marks
+            .iter()
+            .find(|(at, _)| *at == self.start)?;
+        self.current = self.start + length;
+        Some(self.add_token(TokenType::Text, true, 0))
+    }
+
     /// Whether an ellipsis starts here: three dots with no backslash before them
     fn starts_ellipsis(&self, at: usize) -> bool {
         let bytes = self.source.as_bytes();
         bytes.get(at..at + 3) == Some(b"...") && (at == 0 || bytes[at - 1] != b'\\')
+    }
+
+    /// Whether `=>` starts here, with no backslash before it. (The other arrows' first characters
+    /// always end a run of text; `=` is too common for that.)
+    fn starts_right_arrow(&self, at: usize) -> bool {
+        let bytes = self.source.as_bytes();
+        bytes[at..].starts_with(b"=>") && (at == 0 || bytes[at - 1] != b'\\')
     }
 
     /// Whether `(C)`, `(R)` or `(TM)` starts here, with no backslash before it
@@ -942,20 +1497,37 @@ impl<'a> Scanner<'a> {
             && (at == 0 || bytes[at - 1] != b'\\')
     }
 
-    /// Whether a `link:` macro starts here: `link:`, a target with no whitespace (which doesn't
-    /// start with a colon), then `[`
+    /// Whether a `link:` or `mailto:` macro starts here: its name, a target with no whitespace
+    /// (which doesn't start with a colon), then `[`
     fn starts_link_macro(&self, at: usize) -> bool {
-        let Some(rest) = self
-            .source
-            .get(at..)
-            .and_then(|rest| rest.strip_prefix("link:"))
-        else {
+        let Some(rest) = self.source.get(at..) else {
             return false;
+        };
+        let (rest, needs_target) = match rest.strip_prefix("link:") {
+            Some(rest) => (rest, false),
+            None => match rest.strip_prefix("mailto:") {
+                Some(rest) => (rest, true),
+                None => return false,
+            },
         };
         !rest.starts_with(':')
             && rest
                 .find(|c: char| c.is_whitespace() || c == '[')
-                .is_some_and(|idx| rest[idx..].starts_with('['))
+                .is_some_and(|idx| rest[idx..].starts_with('[') && !(needs_target && idx == 0))
+    }
+
+    /// The length of the email address that starts here, if one does. Like Asciidoctor's, it
+    /// starts a word, isn't part of a URL or a path, and isn't right after a formatting mark
+    fn email_length(&self, at: usize) -> Option<usize> {
+        let text = self.source.get(at..)?;
+        let before = self.source[..at].chars().next_back();
+        if before.is_some_and(|c| c.is_alphanumeric() || "\\:/*_`#^~+".contains(c)) {
+            return None;
+        }
+        email_address_length(text).or_else(|| {
+            let length = address_with_attributes_length(text)?;
+            self.verbatim.is_none().then_some(length)
+        })
     }
 
     fn add_tag(&mut self) -> Result<Token, ScannerError> {
@@ -1025,6 +1597,17 @@ impl<'a> Scanner<'a> {
         self.source.get(self.current..end) == Some(rest.as_str()) && self.is_blank_to_line_end(end)
     }
 
+    /// The length of the block delimiter that this line is, if it is one: four or more of `c`. A
+    /// block closes at a delimiter as long as the one that opened it
+    fn block_delimiter_length(&self, c: char) -> Option<usize> {
+        if !self.starts_new_line() {
+            return None;
+        }
+        let line = self.source[self.start..].split('\n').next()?;
+        let length = line.len() - line.trim_start_matches(c).len();
+        (length >= 4 && self.is_blank_to_line_end(self.start + length)).then_some(length)
+    }
+
     /// Whether this line is an open block's delimiter: `--` and a newline, perhaps with
     /// whitespace between. (A `--` that ends the file is an em dash.)
     fn starts_open_block_line(&self) -> bool {
@@ -1068,13 +1651,48 @@ impl<'a> Scanner<'a> {
     /// * begin with a word character (A-Z, a-z, 0-9, or _), and
     /// * only contain word characters and hyphens.
     fn starts_attribute_reference(&mut self) -> bool {
+        // (`{}`, say, in code)
+        if !is_in_word(self.peek()) {
+            return false;
+        }
         let current_placeholder = self.current;
-        while (self.peek().is_alphanumeric() || self.peek() == '-') && !self.is_at_end() {
+        while (is_in_word(self.peek()) || self.peek() == '-') && !self.is_at_end() {
             self.current += 1
         }
         let check = self.source.as_bytes().get(self.current) == Some(&b'}');
         self.current = current_placeholder;
         check
+    }
+
+    /// Whether an escaped attribute reference (`\{name}`) starts here
+    fn starts_escaped_reference(&self, at: usize) -> bool {
+        self.source[at..].strip_prefix("\\{").is_some_and(|rest| {
+            let name = rest.trim_start_matches(|c| is_in_word(c) || c == '-');
+            name.len() < rest.len() && name.starts_with('}')
+        })
+    }
+
+    /// The length of what makes an attribute reference that was just read a link, if the
+    /// attribute has a URL in it: the rest of the URL, and the text in brackets (`{url}/a[text]`).
+    /// Only the parser knows what is in the attribute
+    fn attribute_link_length(&self) -> Option<usize> {
+        static REST: Lazy<Regex> = Lazy::new(|| {
+            Regex::new(r"^(?:(?:[/?#{]|://)[\p{Alphabetic}\d/?#{}:.,;!%&=@~$_\-]*)?").unwrap()
+        });
+        if self.verbatim.is_some() {
+            return None;
+        }
+        let rest = &self.source[self.current..];
+        let path = REST.find(rest)?.as_str();
+        if rest[path.len()..].starts_with('[')
+            && let Some(length) = self.bracketed_length(self.current + path.len() + 1)
+        {
+            return Some(path.len() + length + 2);
+        }
+        // punctuation at the end isn't part of a URL (and could be a description list's `::`)
+        let path = path.trim_end_matches([':', '.', ',', ';', '!', '?', '_']);
+        // (attributes one after the other are only a link if a URL goes on after them)
+        (path.contains('/')).then_some(path.len())
     }
 
     /// Checks for CharRefs, i.e., &plus; type things
@@ -1088,6 +1706,41 @@ impl<'a> Scanner<'a> {
         check
     }
 
+    /// Where the closing marks are of the curly quote that starts here, if one does. Like
+    /// Asciidoctor, it isn't inside a word, there are no spaces just inside its marks, and it
+    /// closes in the same paragraph. `open_until` is where a quote of the same kind closes, if
+    /// there has been one
+    fn curly_quote_end(&self, quote: char, open_until: Option<usize>) -> Option<usize> {
+        let before = self.peek_back();
+        if self.peek() != '`'
+            || open_until.is_some_and(|end| end >= self.start)
+            || is_in_word(before)
+            || matches!(before, ';' | ':' | '}')
+            || (quote == '\'' && before == '`')
+        {
+            return None;
+        }
+        let start = self.current + 1;
+        let mut paragraph_end = start;
+        for line in self.source[start..].split_inclusive('\n') {
+            if line.trim().is_empty() {
+                break;
+            }
+            paragraph_end += line.len();
+        }
+        let text = &self.source[start..paragraph_end];
+        if text.starts_with(char::is_whitespace) {
+            return None;
+        }
+        text.match_indices(&format!("`{quote}"))
+            .find(|(at, marks)| {
+                let last = text[..*at].chars().next_back();
+                let after = text[at + marks.len()..].chars().next();
+                last.is_some_and(|c| !c.is_whitespace()) && !after.is_some_and(is_in_word)
+            })
+            .map(|(at, _)| start + at)
+    }
+
     /// Handles inline formatting, constrained or not
     fn handle_inline_formatting(
         &mut self,
@@ -1097,10 +1750,10 @@ impl<'a> Scanner<'a> {
     ) -> Result<Token, ScannerError> {
         let inline_markup_chars = ['*', '_', '`', '+', '^', '~', '#'];
         let mut end_of_inline_markers = vec![
-            ' ', '\0', '.', ',', ';', ':', '\n', ')', '"', '!', '?', '\'', ']', '…', '“', '”', '‘',
-            '’',
+            ' ', '\0', '.', ',', ';', ':', '\n', ')', '"', '!', '?', '\'', ']', '<',
         ];
-        let mut beginning_of_inline_markers = vec![' ', '\n', '\0', ']', '(', '"', '[', '-'];
+        let mut beginning_of_inline_markers =
+            vec![' ', '\n', '\0', ']', '(', '"', '\'', '[', '-', '>'];
         end_of_inline_markers.extend_from_slice(&inline_markup_chars);
         beginning_of_inline_markers.extend_from_slice(&inline_markup_chars);
         // guard clause against dangling markup
@@ -1114,8 +1767,12 @@ impl<'a> Scanner<'a> {
         } else {
             // we're at the end of a span, or at the beginning, or butted up against another
             // inline marker
+            // (any character outside ASCII that isn't part of a word is punctuation or a space)
+            let is_other_punctuation = |c: char| !c.is_ascii() && !is_in_word(c);
             let at_edge = end_of_inline_markers.contains(&self.peek())
-                || beginning_of_inline_markers.contains(&self.peek_back()) && self.peek() != c;
+                || is_other_punctuation(self.peek())
+                || beginning_of_inline_markers.contains(&self.peek_back())
+                || is_other_punctuation(self.peek_back());
             // or a hyphen follows what may close a span (`_semi_-formal`)
             if !at_edge && self.peek() != '-' {
                 return self.add_text_until_next_markup();
@@ -1125,7 +1782,7 @@ impl<'a> Scanner<'a> {
             let mut token = self.add_token(constrained, false, 0)?;
             token.can_close = can_close;
             // without a span to close, it's text (`C#-based and F#-based`)
-            token.close_only = !at_edge;
+            token.close_only = !at_edge || !self.mark_can_open(c);
             Ok(token)
         }
     }
@@ -1135,8 +1792,15 @@ impl<'a> Scanner<'a> {
     fn mark_can_close(&self) -> bool {
         let before = self.source[..self.start].chars().next_back();
         let after = self.source[self.current..].chars().next();
-        !before.is_some_and(char::is_whitespace)
-            && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+        !before.is_some_and(char::is_whitespace) && !after.is_some_and(is_in_word)
+    }
+
+    /// Like Asciidoctor, whether the constrained mark just read can open a span: there is no
+    /// letter or digit before it (unless it marks text inside words), and no space after it
+    fn mark_can_open(&self, mark: char) -> bool {
+        let inside_words = matches!(mark, '^' | '~');
+        (inside_words || !is_in_word(self.peek_back()) || self.peek_back() == '_')
+            && !self.peek().is_whitespace()
     }
 
     fn handle_text_symbol_replacement_parens(&mut self) -> Result<Token, ScannerError> {
@@ -1191,12 +1855,32 @@ impl<'a> Scanner<'a> {
         ["C)", "R)"].contains(&self.peeks_ahead(2)) || self.peeks_ahead(3) == "TM)"
     }
 
-    fn starts_text_symbol_replace_emdash(&mut self) -> bool {
-        let after_char = self.peeks_ahead(2).chars().last().unwrap();
-        // a spaced dash may end its line (but a line of `--` alone opens or closes a block)
-        let ends_line = after_char == '\n' && matches!(self.peek_back(), ' ' | '\t');
-        self.peek() == '-'
-            && (after_char.is_alphanumeric() || [' ', '\0'].contains(&after_char) || ends_line)
+    /// Whether the two dashes that start here are a dash: with space on both sides, or on neither
+    fn starts_text_symbol_replace_emdash(&self) -> bool {
+        let Some(after) = self.source[self.current..].strip_prefix('-') else {
+            return false;
+        };
+        let starts_reference = attribute_reference_length(after).is_some();
+        let after = after.chars().next();
+        let before = &self.source[..self.start];
+        if before.is_empty() || before.ends_with(char::is_whitespace) {
+            // (a line of `--` alone opens or closes a block)
+            return after.is_none_or(|c| c == ' ' || (c == '\n' && before.ends_with([' ', '\t'])));
+        }
+        // like Asciidoctor, after a word; and, as prose has them, after the punctuation, quotation
+        // marks or formatting that end one. After an opening mark it's an option (`--verbose`)
+        let word = before.trim_end_matches(['"', '\'', '*', '_', '`', '#', '+']);
+        // (an attribute's value is taken for a word)
+        let ends_reference = word.ends_with('}')
+            && word
+                .rfind('{')
+                .is_some_and(|at| attribute_reference_length(&word[at..]) == Some(word.len() - at));
+        (after.is_some_and(char::is_alphanumeric) || starts_reference)
+            && (ends_reference
+                || word.ends_with(|c: char| {
+                    is_in_word(c)
+                        || matches!(c, '.' | ',' | '!' | '?' | ')' | ']' | '”' | '’' | '»')
+                }))
     }
 
     fn is_at_end(&self) -> bool {
@@ -1207,14 +1891,17 @@ impl<'a> Scanner<'a> {
         if self.is_at_end() || !self.source.is_char_boundary(self.current) {
             return '\0';
         }
-        self.source.as_bytes()[self.current] as char
+        self.source[self.current..].chars().next().unwrap_or('\0')
     }
 
     fn peek_back(&self) -> char {
-        if self.start == 0 || !self.source.is_char_boundary(self.start - 1) {
+        if !self.source.is_char_boundary(self.start) {
             return '\0';
         }
-        self.source.as_bytes()[self.start - 1] as char
+        self.source[..self.start]
+            .chars()
+            .next_back()
+            .unwrap_or('\0')
     }
 
     fn peeks_ahead(&self, count: usize) -> &str {
@@ -1253,11 +1940,34 @@ mod tests {
             .filter_map(|result| result.as_ref().ok().cloned())
             .collect();
         let _ = scanned_tokens.pop();
-        // whether marks can close spans has a test of its own
+        // whether marks can open and close spans has tests of its own
         for token in scanned_tokens.iter_mut() {
             token.can_close = true;
+            token.close_only = false;
         }
         assert_eq!(scanned_tokens, expected_tokens);
+    }
+
+    #[rstest]
+    #[case::opening("*a", true)]
+    #[case::after_punctuation("(*a", true)]
+    #[case::after_apostrophe("'*a", true)]
+    #[case::after_letter("a*.", false)]
+    #[case::after_non_ascii_letter("é*.", false)]
+    #[case::after_non_ascii_punctuation("“*a", true)]
+    #[case::before_space("(* a", false)]
+    #[case::superscript("a^b", true)]
+    fn marks_that_can_open(#[case] markup: &str, #[case] expected: bool) {
+        let mark = Scanner::new(markup)
+            .filter_map(Result::ok)
+            .find(|token| {
+                matches!(
+                    token.token_type(),
+                    TokenType::Strong | TokenType::Superscript
+                )
+            })
+            .unwrap();
+        assert_eq!(!mark.close_only, expected);
     }
 
     #[rstest]
@@ -1703,7 +2413,6 @@ mod tests {
     #[case('*', TokenType::Strong)]
     #[case('_', TokenType::Emphasis)]
     #[case('`', TokenType::Monospace)]
-    #[case('+', TokenType::Literal)]
     #[case('^', TokenType::Superscript)]
     #[case('~', TokenType::Subscript)]
     #[case('#', TokenType::Mark)]
@@ -1745,7 +2454,6 @@ mod tests {
     #[case::emphasis(String::from("__"), TokenType::UnconstrainedEmphasis)]
     #[case::monospace(String::from("``"), TokenType::UnconstrainedMonospace)]
     #[case::mark(String::from("##"), TokenType::UnconstrainedMark)]
-    #[case::mark(String::from("++"), TokenType::UnconstrainedLiteral)]
     fn inline_formatting_doubles(#[case] markup_str: String, #[case] expected_token: TokenType) {
         let markup = format!("Somx{}bar{}bar.", markup_str, markup_str);
         let expected_tokens = vec![
@@ -1782,7 +2490,6 @@ mod tests {
     #[rstest]
     #[case('*', TokenType::Strong)]
     #[case('`', TokenType::Monospace)]
-    #[case('+', TokenType::Literal)]
     #[case('^', TokenType::Superscript)]
     #[case('~', TokenType::Subscript)]
     #[case('#', TokenType::Mark)]
@@ -3025,28 +3732,16 @@ mod tests {
     }
 
     #[rstest]
-    #[case("1", true)]
-    #[case("a", true)]
-    #[case("(", false)]
-    fn character_replacements_emdash_alpha_numeric(#[case] next_char: &str, #[case] pass: bool) {
-        let markup = format!("--{}", next_char);
-        let expected = Token::new_default(
-            TokenType::CharRef,
-            "--".to_string(),
-            Some("&#8212;".to_string()),
-            1,
-            1,
-            2,
-        );
-
-        let scanned: Vec<Token> = Scanner::new(&markup)
-            .filter_map(|result| result.as_ref().ok().cloned())
-            .collect();
-        if pass {
-            assert_eq!(scanned.first().unwrap(), &expected)
-        } else {
-            assert_ne!(scanned.first().unwrap(), &expected)
-        }
+    #[case("a--1", true)]
+    #[case("a--a", true)]
+    #[case("a--(", false)]
+    #[case("--a", false)]
+    #[case("a --b", false)]
+    fn character_replacements_emdash_alpha_numeric(#[case] markup: &str, #[case] is_dash: bool) {
+        let has_dash = Scanner::new(markup)
+            .filter_map(Result::ok)
+            .any(|token| token.token_type() == TokenType::CharRef);
+        assert_eq!(has_dash, is_dash);
     }
 
     #[test]

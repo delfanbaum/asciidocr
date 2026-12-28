@@ -167,6 +167,53 @@ fn figure_captions_are_numbered_below() {
     }
 }
 
+/// An image with a `link=` is in a link, and is still in the file
+#[rstest]
+#[case::body("")]
+#[case::list("* a\n+\n")]
+#[case::admonition("[NOTE]\n====\n")]
+fn images_can_be_links(#[case] before: &str) {
+    let image = generate_temp_image();
+    let path = image.path().display();
+    let end = if before.contains("====") {
+        "====\n"
+    } else {
+        ""
+    };
+    let adoc = format!(
+        "{before}.One\nimage::{path}[link=\"https://example.com?a=b&c=d\"]\n{end}\nimage::{path}[]\n"
+    );
+    assert_eq!(
+        links(&adoc),
+        [("https://example.com?a=b&c=d".to_string(), String::new())]
+    );
+    let [document, rels] =
+        rendered_docx_parts(&adoc, ["word/document.xml", "word/_rels/document.xml.rels"]);
+    let document = roxmltree::Document::parse(&document).unwrap();
+    let rels = roxmltree::Document::parse(&rels).unwrap();
+    let pictures: Vec<(&str, bool)> = document
+        .descendants()
+        .filter(|n| n.tag_name().name() == "blip")
+        .map(|blip| {
+            let id = blip.attributes().find(|a| a.name() == "embed");
+            let is_link = blip.ancestors().any(|n| n.tag_name().name() == "hyperlink");
+            (id.expect("no picture").value(), is_link)
+        })
+        .collect();
+    assert_eq!(
+        pictures
+            .iter()
+            .map(|(_, is_link)| *is_link)
+            .collect::<Vec<_>>(),
+        [true, false]
+    );
+    for (id, _) in pictures {
+        let target = rels.descendants().find(|n| n.attribute("Id") == Some(id));
+        let target = target.and_then(|n| n.attribute("Target"));
+        assert!(target.is_some_and(|target| target.starts_with("media/")));
+    }
+}
+
 /// An image wider than the line is scaled to fit it, and so is one in an indented block
 #[rstest]
 #[case::body("", 9360)]
@@ -302,4 +349,30 @@ fn test_table_cell_paragraphs() {
         .filter(|text: &String| !text.is_empty())
         .collect();
     assert_eq!(text, ["one", "two"]);
+}
+
+/// `:imagesdir:` is where images are found from, also those in a file from another directory
+#[test]
+fn images_are_found_in_the_images_directory() {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    fs::create_dir(dir.path().join("images")).unwrap();
+    fs::create_dir(dir.path().join("chapters")).unwrap();
+    fs::copy(
+        generate_temp_image().path(),
+        dir.path().join("images/a.png"),
+    )
+    .expect("Unable to copy the image");
+    fs::write(dir.path().join("chapters/one.adoc"), "image::a.png[]\n").unwrap();
+    let graph = Parser::new(dir.path().join("doc.adoc"))
+        .parse(Scanner::new(
+            ":imagesdir: images\n\ninclude::chapters/one.adoc[]\n",
+        ))
+        .expect("Failed to parse document");
+    let bytes = render_docx_to_bytes(&graph, &DocxOptions::default()).expect("Failed to render");
+    let archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let pictures = archive.file_names().filter(|name| {
+        name.as_ref()
+            .is_ok_and(|name| name.starts_with("word/media/") && !name.ends_with('/'))
+    });
+    assert_eq!(pictures.count(), 1);
 }

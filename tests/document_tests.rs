@@ -231,6 +231,8 @@ fn test_author_attribute_entries() {
 #[case::several_terms("one::\ntwo:: three\n", 3)]
 #[case::image_caption(".A caption\nimage::i.png[alt text]\n", 2)]
 #[case::list_title(".A title\n* item\n", 3)]
+#[case::footnote_before_a_period("One text.footnote:[A note].\n", 4)]
+#[case::footnote_in_a_word("oneXfootnote:[a]more *two*footnote:[b]_x_\n", 4)]
 fn test_word_count(#[case] adoc: &str, #[case] expected: usize) {
     let graph = Parser::default()
         .parse(Scanner::new(adoc))
@@ -465,4 +467,45 @@ fn many_appendixes() {
     let outline = sections(&adoc);
     assert!(outline.contains("_a25 \"Appendix Z: \""), "{outline}");
     assert!(outline.ends_with("_a27 \"Appendix AB: \""), "{outline}");
+}
+
+/// A parser's own attributes are for every document it parses, and the document's are not
+#[test]
+fn test_set_attributes_are_kept_between_documents() {
+    let mut parser = asciidocr::parser::Parser::default();
+    parser.set_attribute("x", Some("1"), true);
+    let mut text = |adoc| {
+        let graph = parser
+            .parse(asciidocr::scanner::Scanner::new(adoc))
+            .expect("Failed to parse document");
+        graph.blocks[0].block_text().trim().to_string()
+    };
+    assert_eq!(text(":x: 2\n:y: 3\n\n{x} {y}\n"), "2 3");
+    assert_eq!(text("{x} {y}\n"), "1 {y}");
+}
+
+/// An include's file and options can be in attributes
+#[test]
+fn test_attributes_in_includes() {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    std::fs::create_dir(dir.path().join("parts")).expect("Unable to make a directory");
+    std::fs::write(dir.path().join("parts/a.adoc"), "one\ntwo\nthree\n")
+        .expect("Unable to write a file");
+    let graph = asciidocr::parser::Parser::new(dir.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new(
+            ":dir: parts\n:which: 2\n\ninclude::{dir}/a.adoc[lines={which}]\n",
+        ))
+        .expect("Failed to parse document");
+    assert_eq!(graph.blocks[0].block_text().trim(), "two");
+}
+
+/// An attribute that is unset isn't one of the document's attributes, by any name
+#[rstest]
+#[case::set("", serde_json::json!({"foo": "1"}))]
+#[case::unset(":foo!:\n", serde_json::json!({}))]
+#[case::unset_the_other_way(":!foo:\n", serde_json::json!({}))]
+#[case::set_again(":foo!:\n:foo: 2\n", serde_json::json!({"foo": "2"}))]
+fn test_unset_attributes(#[case] entries: &str, #[case] expected: serde_json::Value) {
+    let asg = common::parsed_asg(&format!("= T\n:foo: 1\n{entries}\nb\n"));
+    assert_eq!(asg["attributes"], expected);
 }

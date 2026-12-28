@@ -24,12 +24,24 @@ doc.word_count()
 doc.doctype  # "article" or "book"
 ```
 
+## Attributes
+
+`attributes` sets document attributes, in place of the document's own. For text
+that is only for drafts, between `ifdef::draft[]` and `endif::[]`:
+
+```python
+doc = asciidocr.parse(text, attributes={"draft": True, "edition": "2"})
+```
+
+`False` unsets an attribute. A name that ends in `@` (`{"edition@": "2"}`) gives
+a default, which the document can change.
+
 ## Reading files
 
-`parse_file` finds the document's includes and images from its directory. Text
-parsed from a string reads **no files**: each `include::` is skipped with a
-warning, and images are left out of DOCX output. To let a string use files, say
-where they are:
+`parse_file` finds the document's includes and images from its directory (or
+images from its `:imagesdir:`). Text parsed from a string reads **no files**:
+each `include::` is skipped with a warning, and images are left out of DOCX
+output. To let a string use files, say where they are:
 
 ```python
 doc = asciidocr.parse(text, base_dir="book/")

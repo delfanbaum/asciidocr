@@ -1,0 +1,9 @@
+café_x_ y and café*x* y and café`x` y and café#x# y
+
+_x_é and *x*é
+
+*été* and _été_ and `été`, l'été, né'er
+
+—*dash*— and “_quoted_” and «*quoted*» and *a*… more
+
+naïve__x__é

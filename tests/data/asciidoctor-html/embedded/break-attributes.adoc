@@ -1,0 +1,35 @@
+Before.
+
+[.fancy]
+'''
+
+One.
+
+[#here]
+'''
+
+Two.
+
+[[there]]
+'''
+
+[.fancy]
+<<<
+
+Three.
+
+====
+Inside.
+
+[.fancy]
+'''
+
+Still inside.
+====
+
+* Item
++
+[.fancy]
+'''
++
+More.

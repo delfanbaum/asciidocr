@@ -1,0 +1,28 @@
+An image: *a image:x.png[] b*, _a image:x.png[] b_ and `a image:x.png[] b`.
+
+A footnote: *bold footnote:[With _formatted_ text and https://example.com[a link].] more*,
+[.note]#text footnote:[Second.] more# and _a *b footnote:[Third.] c* d_.
+
+A line break: *a +
+b* c, and _d +
+e_ f.
+
+Text
+image:x.png[] that starts a line
+
+Text
+footnote:[Fourth.] that starts a line
+
+* Item
+image:x.png[] text
+* *Item
+footnote:[Fifth.] text* end
+
+Term:: Text
+image:x.png[] text *a
+b* c
+
+|===
+|Cell
+image:x.png[] text |*a footnote:[Sixth.] b*
+|===

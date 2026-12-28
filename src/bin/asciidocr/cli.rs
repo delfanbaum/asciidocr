@@ -3,6 +3,38 @@ use clap::Parser;
 use log::warn;
 use std::{fs, io, path::PathBuf};
 
+/// A document attribute given on the command line
+#[derive(Debug, Clone, PartialEq)]
+pub struct Attribute {
+    pub name: String,
+    /// `None` to unset it
+    pub value: Option<String>,
+    /// Whether the document can change it
+    pub is_default: bool,
+}
+
+/// Reads `name`, `name=value` or `name!`, any of them with an `@` at the end (of the name or the
+/// value), as Asciidoctor does
+fn read_attribute(text: &str) -> Result<Attribute, String> {
+    let (name, value) = text.split_once('=').unwrap_or((text, ""));
+    let (name, name_has_at) = name.strip_suffix('@').map_or((name, false), |n| (n, true));
+    let (value, value_has_at) = value
+        .strip_suffix('@')
+        .map_or((value, false), |v| (v, true));
+    let unset = name.strip_suffix('!').or_else(|| name.strip_prefix('!'));
+    let is_unset = unset.is_some();
+    let name = unset.unwrap_or(name);
+    let is_name = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+    if name.is_empty() || !name.chars().all(is_name) {
+        return Err("an attribute's name is letters, digits, `-` and `_`".to_string());
+    }
+    Ok(Attribute {
+        name: name.to_string(),
+        value: (!is_unset).then(|| value.to_string()),
+        is_default: name_has_at || value_has_at,
+    })
+}
+
 /// Main entrypoint for asciidocr when called as executable
 #[derive(Parser)]
 #[command(name = "asciidocr", version, about)]
@@ -19,6 +51,12 @@ pub struct Cli {
     /// Optionally select a backend for conversion.
     #[arg(value_enum, short = 'b', long = "backend", default_value = "htmlbook")]
     pub backend: Backends,
+
+    /// Set a document attribute, in place of any value the document gives it. `name!` unsets it,
+    /// and with an `@` at the end (`name=value@`) the document can still change it. Can be given
+    /// more than once.
+    #[arg(short = 'a', long = "attribute", value_name = "NAME[=VALUE]", value_parser = read_attribute)]
+    pub attributes: Vec<Attribute>,
 
     /// Print the document's word count (excluding comments, markup characters, etc.) instead of
     /// converting it.
@@ -85,6 +123,12 @@ pub struct Cli {
     #[arg(long = "no-code-numbers")]
     pub no_code_numbers: bool,
 
+    /// Don't show a table of contents in the term backend's output, even if the document asks for
+    /// one with `:toc:`
+    #[cfg(feature = "term")]
+    #[arg(long = "no-toc")]
+    pub no_toc: bool,
+
     /// Print the term backend's output instead of paging it. The pager is `ASCIIDOCR_PAGER`,
     /// `PAGER` or `less`
     #[cfg(feature = "term")]
@@ -107,6 +151,7 @@ impl Cli {
             ("--links", self.links.is_some()),
             ("--with-line-numbers", self.with_line_numbers),
             ("--no-code-numbers", self.no_code_numbers),
+            ("--no-toc", self.no_toc),
             ("--no-pager", self.no_pager),
             ("--warnings", self.warnings.is_some()),
         ]

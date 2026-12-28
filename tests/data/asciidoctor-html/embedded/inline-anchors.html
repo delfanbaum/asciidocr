@@ -1,0 +1,67 @@
+<div class="paragraph">
+<p><a id="start"></a>An anchor at the start, one <a id="middle"></a>in the middle, <strong>one <a id="bold"></a>in bold</strong>,
+one <a id="named"></a>with text, and a macro: <a id="macro"></a>here, or
+<a id="macro-text"></a>here.</p>
+</div>
+<div class="paragraph">
+<p>See <a href="#start">[start]</a>, <a href="#middle">[middle]</a>, <a href="#bold">this</a>, <a href="#named">with <em>text</em></a>, <a href="#macro">[macro]</a>, <a href="#macro-text">Macro text</a>,
+<a href="#item">[item]</a>, <a href="#cell">[cell]</a>, <a href="#term">A term</a>, <a href="#section">A Section</a>, <a href="#section-text">Its text</a>, <a href="#inside">[inside]</a> and <a href="#discrete">Discrete</a>.</p>
+</div>
+<div class="paragraph">
+<p>Not anchors: [[]], [[1x]], [[x y]], a[[0]], <code>if [[ -f x ]]</code> and [[escaped]].</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><a id="item"></a>In an item</p>
+<div class="dlist">
+<dl>
+<dt class="hdlist1"><a id="term"></a>A term</dt>
+<dd>
+<p>with a description</p>
+</dd>
+</dl>
+</div>
+</li>
+</ul>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 100%;">
+</colgroup>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a id="cell"></a>In a cell</p></td>
+</tr>
+</tbody>
+</table>
+<div class="listingblock">
+<div class="content">
+<pre>[[not]]here [[nor]]
+anchor:here[]</pre>
+</div>
+</div>
+<div class="sect1">
+<h2 id="section">A Section</h2>
+<div class="sectionbody">
+
+</div>
+</div>
+<div class="sect1">
+<h2 id="section-text">Another <strong>Section</strong></h2>
+<div class="sectionbody">
+
+</div>
+</div>
+<div class="sect1">
+<h2 id="given">With an ID <a id="inside"></a></h2>
+<div class="sectionbody">
+
+</div>
+</div>
+<div class="sect1">
+<h2 id="_in_the_title">In <a id="within"></a> the Title</h2>
+<div class="sectionbody">
+<h2 id="discrete" class="discrete">Discrete</h2>
+</div>
+</div>

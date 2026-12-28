@@ -6,13 +6,14 @@ mod schema;
 use docx_rs::XMLDocx;
 use log::warn;
 
-use super::writer::FOOTNOTE_NUMBER;
+use super::writer::{CONTENTS_CONTROL, FOOTNOTE_NUMBER};
 
 /// Makes all the changes
 pub(super) fn fix_up(docx: &mut XMLDocx) {
     docx.settings = strip_east_asian_layout_flags(std::mem::take(&mut docx.settings));
     docx.styles = strip_default_normal_style(std::mem::take(&mut docx.styles));
     docx.footnotes = finish_footnotes(std::mem::take(&mut docx.footnotes));
+    docx.document = mark_contents(std::mem::take(&mut docx.document));
     docx.document_rels = sort_relationships(std::mem::take(&mut docx.document_rels));
     // (last, as the changes above look for docx-rs's own output)
     for part in [
@@ -83,6 +84,16 @@ fn finish_footnotes(footnotes: Vec<u8>) -> Vec<u8> {
         }
         None => footnotes.into_bytes(),
     }
+}
+
+/// Marks the content control around a table of contents as one, as Word marks its automatic
+/// tables: that is what makes it offer to update them. docx-rs can only give a control a name
+fn mark_contents(document: Vec<u8>) -> Vec<u8> {
+    const GALLERY: &str = r#"<w:docPartObj><w:docPartGallery w:val="Table of Contents" /><w:docPartUnique /></w:docPartObj>"#;
+    let name = format!(r#"<w:alias w:val="{CONTENTS_CONTROL}" />"#);
+    String::from_utf8_lossy(&document)
+        .replace(&name, GALLERY)
+        .into_bytes()
 }
 
 /// docx-rs lists links' relationships in a random order, so we sort the relationships, to write

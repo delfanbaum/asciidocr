@@ -1,15 +1,12 @@
 //! Parses a stream of tokens into an [`Asg`] (Abstract Syntax Graph)
-use std::{
-    collections::{HashMap, VecDeque},
-    fmt::Debug,
-    path::PathBuf,
-};
+use std::{collections::VecDeque, fmt::Debug, path::PathBuf};
 
 use log::warn;
 
 use crate::errors::{ParserError, ScannerError};
 use crate::graph::{
     asg::Asg,
+    attributes::Attributes,
     blocks::{Block, LeafBlock, ParentBlock, remove_commented_out},
     header::Header,
     inlines::{Inline, LineBreak},
@@ -18,15 +15,20 @@ use crate::graph::{
 };
 use crate::scanner::{Token, TokenType};
 
+mod attributes;
 mod blocks;
+mod conditionals;
 mod header;
+mod images;
 mod includes;
 mod inlines;
 mod list_context;
 mod lists;
 mod quotes;
+mod values;
 
-use header::HeaderLine;
+use header::{HeaderLine, PresetAttribute};
+use includes::IncludedText;
 use list_context::ListContext;
 use quotes::{take_quoted_paragraph_attribution, undelimited_quote};
 
@@ -63,7 +65,16 @@ pub struct Parser {
     /// the text of the author or revision line being read, as written
     header_line_text: String,
     /// document-level attributes, used for replacements, etc.
-    document_attributes: HashMap<String, String>,
+    document_attributes: Attributes,
+    /// The attributes every document starts with (see [`set_attribute`](Self::set_attribute))
+    preset_attributes: Vec<PresetAttribute>,
+    /// How many conditionals the current text is in
+    conditional_depth: usize,
+    /// the reference (its line and columns) whose attribute's value is being parsed, if one is: it is
+    /// where everything in the value is
+    attribute_place: Option<(usize, usize, usize)>,
+    /// whether a blank line comes before the first cell of the open table
+    table_starts_with_blank_line: bool,
     /// holding ground for graph blocks until it's time to push to the main graph
     block_stack: Vec<Block>,
     /// the open lists, kept off the block stack until they are complete
@@ -105,15 +116,13 @@ pub struct Parser {
     /// appends text to block or inline regardless of markup, token, etc. (will need to change
     /// if/when we handle code callouts)
     open_parse_after_as_text_type: Option<TokenType>,
-    /// Whether the open verse is a paragraph under `[verse]`, which a blank line ends (rather
-    /// than a delimiter)
-    in_verse_paragraph: bool,
+    /// Whether the open verse or passthrough is a paragraph under `[verse]` or `[pass]`, which a
+    /// blank line ends (rather than a delimiter)
+    in_text_paragraph: bool,
     /// tracks the document heading level offset
     level_offset: i32,
     /// designates whether we're to be adding inlines to the previous block until a newline
     in_block_line: bool,
-    /// designates whether new literal text should be added to the last span
-    in_inline_span: bool,
     /// the line of the last `+` that continued a list item
     continuation_line: Option<usize>,
     /// forces a new block when we add inlines; helps distinguish between adding to section.title
@@ -159,7 +168,11 @@ impl Parser {
             document_header: None,
             header_line: HeaderLine::Title,
             header_line_text: String::new(),
-            document_attributes: HashMap::new(),
+            document_attributes: Attributes::default(),
+            preset_attributes: vec![],
+            conditional_depth: 0,
+            attribute_place: None,
+            table_starts_with_blank_line: false,
             block_stack: vec![],
             lists: ListContext::default(),
             inline_stack: VecDeque::new(),
@@ -178,10 +191,9 @@ impl Parser {
             open_delimited_block_files: vec![],
             level_offset: 0,
             in_block_line: false,
-            in_inline_span: false,
             continuation_line: None,
             open_parse_after_as_text_type: None,
-            in_verse_paragraph: false,
+            in_text_paragraph: false,
             force_new_block: false,
             dangling_newline: None,
             line: 1,
@@ -220,6 +232,10 @@ impl Parser {
         self.reset();
         let mut asg = Asg::new();
         asg.base_directory = self.origin_directory.clone();
+        if let Some(name) = self.origin_file.file_name() {
+            asg.documents.add(std::path::Path::new(name));
+        }
+        self.apply_preset_attributes(&mut asg);
         for result in tokens {
             match result {
                 Ok(token) => {
@@ -269,7 +285,9 @@ impl Parser {
         // the IDs of sections that weren't given one, before cross references are resolved
         asg.generate_section_ids(&self.document_attributes);
         asg.classify_sections(&self.document_attributes);
-        self.add_reference_texts(&mut asg)?;
+        let inline_texts = asg.collect_inline_ids();
+        self.add_reference_texts(&mut asg, inline_texts)?;
+        self.resolve_titles(&mut asg)?;
         asg.consolidate();
         Ok(asg)
     }
@@ -282,27 +300,35 @@ impl Parser {
         fresh.resolve_targets = self.resolve_targets;
         fresh.skip_unresolved_includes = self.skip_unresolved_includes;
         fresh.read_includes = self.read_includes;
+        fresh.preset_attributes = std::mem::take(&mut self.preset_attributes);
         *self = fresh;
     }
 
     /// Parses one token, from the document itself or from an included file, and remembers its
     /// type for the next one
     fn token_into(&mut self, mut token: Token, asg: &mut Asg) -> Result<(), ParserError> {
+        if let Some((line, startcol, endcol)) = self.attribute_place {
+            (token.line, token.startcol, token.endcol) = (line, startcol, endcol);
+        }
+        if token.token_type() == TokenType::Conditional {
+            return self.parse_conditional(&token, true, &mut IncludedText::everything(), asg);
+        }
         if self.document_header.is_some() && self.read_header_line(&token) {
             self.last_token_type = token.token_type();
             return Ok(());
         }
         // if we are not starting with a document-heading acceptable token, get out
-        let fits_header = token.can_be_in_document_header()
-            || (self.header_line == HeaderLine::Title && token.can_be_in_document_title());
+        let fits_header = token.token_type().can_be_in_document_header()
+            || (self.header_line == HeaderLine::Title
+                && token.token_type().can_be_in_document_title());
         if self.document_header.is_some() && !fits_header && !self.is_comment(&token) {
             self.check_and_move_header(asg)?;
         }
-        self.open_or_close_verse_paragraph(&token, asg)?;
+        self.open_or_close_text_paragraph(&token, asg)?;
         if token.token_type() == TokenType::BlockContinuation {
             self.make_text_if_not_a_continuation(&mut token, asg)?;
         }
-        if token.is_text_in_table() && self.in_open_table() {
+        if token.token_type().is_text_in_table() && self.in_open_table() {
             let scanned_as_list_item = token.token_type() == TokenType::OrderedListItem;
             token.make_text();
             // (a cell can start with an ellipsis)
@@ -310,10 +336,28 @@ impl Parser {
                 token = self.replace_leading_ellipsis(token)?;
             }
         }
+        if self.is_text_in_open_leaf(&token) {
+            token.make_text();
+        }
+        if token.token_type() == TokenType::Text && token.text() == "\\]" && self.in_open_macro() {
+            token.lexeme = "]".to_string();
+            token.literal = None;
+        }
         let token_type = token.token_type();
         self.parse_token(token, asg)?;
         self.last_token_type = token_type;
         Ok(())
+    }
+
+    /// Whether this is a delimiter of the kind that the open verbatim block (or verse) has, but
+    /// of another length, which makes it part of the block's text
+    fn is_text_in_open_leaf(&self, token: &Token) -> bool {
+        matches!(
+            self.block_stack.last(),
+            Some(Block::LeafBlock(LeafBlock { delimiter: Some(delimiter), .. }))
+                if self.open_parse_after_as_text_type == Some(token.token_type())
+                    && *delimiter != token.text()
+        )
     }
 
     fn parse_token(&mut self, token: Token, asg: &mut Asg) -> Result<(), ParserError> {
@@ -321,7 +365,7 @@ impl Parser {
             match token_type {
                 TokenType::QuoteVerseBlock => {
                     if token.token_type() == TokenType::QuoteVerseBlock
-                        || token.is_markup_in_verse()
+                        || token.token_type().is_markup_in_verse()
                     {
                         self.open_parse_after_as_text_type = Some(token_type);
                     } else {
@@ -330,6 +374,16 @@ impl Parser {
                     }
                 }
                 TokenType::PassthroughInlineMacro => {
+                    if let Some(end) = token.closes_passthrough_at() {
+                        let (inside, rest) = token.split_text_at(end);
+                        self.pass_text_through(inside)?;
+                        let (close, rest) = rest.split_text_at(1);
+                        self.parse_inline_macro_close(close)?;
+                        if !rest.lexeme.is_empty() {
+                            self.parse_text(rest)?;
+                        }
+                        return Ok(());
+                    }
                     if [
                         TokenType::PassthroughInlineMacro,
                         TokenType::InlineMacroClose,
@@ -369,21 +423,7 @@ impl Parser {
         // like Asciidoctor, an attribute or anchor line, or a delimiter, ends a paragraph (and a
         // list item's text, below); the attributes belong to the block after it. (Not inside a
         // verbatim block, whose text is pending until its closing delimiter)
-        if (token.is_admonition_label_line()
-            || matches!(
-                token.token_type(),
-                TokenType::BlockAnchor
-                    | TokenType::ElementAttributes
-                    | TokenType::SidebarBlock
-                    | TokenType::OpenBlock
-                    | TokenType::ExampleBlock
-                    | TokenType::QuoteVerseBlock
-                    | TokenType::PassthroughBlock
-                    | TokenType::LiteralBlock
-                    | TokenType::SourceBlock
-                    | TokenType::CommentBlock
-                    | TokenType::Table
-            ))
+        if (token.is_admonition_label_line() || token.token_type().ends_paragraph())
             && self.open_parse_after_as_text_type.is_none()
             && self.lists.get(self.block_stack.len()).is_none()
             && self.in_paragraph()
@@ -399,6 +439,7 @@ impl Parser {
             self.end_list_item_at_block(asg)?;
         }
 
+        let token = self.fill_in_token(token);
         match token.token_type() {
             // document header, headings and section parsing
             TokenType::Heading1 => self.parse_title(token, asg),
@@ -435,14 +476,12 @@ impl Parser {
             TokenType::Strong
             | TokenType::Mark
             | TokenType::Monospace
-            | TokenType::Literal
             | TokenType::Emphasis
             | TokenType::Superscript
             | TokenType::Subscript
             | TokenType::UnconstrainedStrong
             | TokenType::UnconstrainedMark
             | TokenType::UnconstrainedMonospace
-            | TokenType::UnconstrainedLiteral
             | TokenType::UnconstrainedEmphasis => self.parse_inline_span(token),
 
             // replacements -- done on token.text()
@@ -452,16 +491,23 @@ impl Parser {
             | TokenType::CloseSingleQuote => self.parse_text(token),
 
             // references
-            TokenType::AttributeReference => self.parse_attribute_reference(token),
+            TokenType::AttributeReference => self.parse_attribute_reference(token, asg),
+            TokenType::AttributeLink => self.parse_attribute_link(token, asg),
             TokenType::CrossReference => self.parse_cross_reference(token, asg),
             TokenType::Include => self.parse_include(token, asg),
+            // (`token_into` has parsed what it holds)
+            TokenType::Conditional => Ok(()),
             // we just check for the existence of these; we don't actually process them
             TokenType::StartTag | TokenType::EndTag => Ok(()),
 
             // inline macros
             TokenType::FootnoteMacro => self.parse_footnote_macro(token),
             TokenType::LinkMacro => self.parse_link_macro(token),
+            TokenType::LinkMacroWithAttributes => self.parse_link_with_attributes(token, asg),
+            TokenType::InlineAnchor => self.parse_inline_anchor(token),
+            TokenType::InlinePassthrough => self.parse_inline_passthrough(token, asg),
             TokenType::Hyperlink => self.parse_hyperlink(token),
+            TokenType::Email => self.parse_email(token, asg),
             TokenType::InlineImageMacro => self.parse_inline_image_macro(token),
             TokenType::PassthroughInlineMacro => self.parse_passthrough_inline_macro(token),
             TokenType::InlineMacroClose => self.parse_inline_macro_close(token),
@@ -470,8 +516,7 @@ impl Parser {
             TokenType::PageBreak => self.parse_page_break(token, asg),
             TokenType::ThematicBreak => self.parse_thematic_break(token, asg),
             TokenType::LineContinuation => {
-                self.inline_stack
-                    .push_back(Inline::InlineBreak(LineBreak::new_from_token(token)));
+                self.push_inline(Inline::InlineBreak(LineBreak::new_from_token(token)));
                 Ok(())
             }
             // delimited blocks
@@ -511,6 +556,7 @@ impl Parser {
 
             // block macros
             TokenType::BlockImageMacro => self.parse_block_image(token, asg),
+            TokenType::TocMacro => self.parse_toc_macro(token, asg),
 
             // lists
             TokenType::UnorderedListItem
@@ -550,11 +596,6 @@ impl Parser {
                 }
                 Ok(())
             }
-            // the scanner does not produce these (yet), so report them rather than guess
-            TokenType::Email => Err(ParserError::UnexpectedToken(
-                token.line,
-                "email address".to_string(),
-            )),
         }
     }
 
@@ -612,6 +653,8 @@ impl Parser {
                     cell.end_paragraph();
                 }
                 self.dangling_newline = None;
+            } else if self.block_stack.last().is_some_and(Block::is_table) {
+                self.table_starts_with_blank_line = true;
             }
         } else if [TokenType::NewLineChar, TokenType::Eof].contains(&self.last_token_type) {
             // clear any dangling newline
@@ -656,7 +699,6 @@ impl Parser {
     fn end_blocks_at_blank_line(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
         // clear out any inlines
         self.add_inlines_to_block_stack()?;
-        self.in_inline_span = false;
         self.add_empty_admonition(asg)?;
         // and then force a new block hereafter
         self.force_new_block = true;
@@ -827,7 +869,6 @@ impl Parser {
         while self.inline_stack.iter().any(|inline| inline.is_unclosed()) {
             self.handle_dangling_spans(true);
         }
-        self.in_inline_span = false;
 
         if let Some(header) = &mut self.document_header {
             while !self.inline_stack.is_empty() {
@@ -968,7 +1009,7 @@ impl Parser {
         let text = para_block.block_text();
         let line = text.lines().next().unwrap_or_default().trim_end();
         let first_text = first.extract_values_to_string();
-        for name in ["toc", "audio", "video"] {
+        for name in ["audio", "video"] {
             let prefix = format!("{name}::");
             // a URL target is a link of its own, which takes the brackets
             let url_target =
@@ -1028,6 +1069,11 @@ impl Parser {
             }
             return self.attach_to_list_item(block).map(|_| ());
         }
+        // in a delimited block, it waits with the rest of that block's contents for the closing
+        // delimiter (the last block may be a paragraph, or a block that is already complete)
+        if !self.open_delimited_block_lines.is_empty() {
+            return self.push_block_to_stack(block);
+        }
         if let Some(last_block) = self.block_stack.last_mut()
             && last_block.takes_block_of_type(&block)
         {
@@ -1086,39 +1132,5 @@ impl Parser {
             }
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The scanner does not produce email tokens, but if one ever arrives, the parser reports it
-    /// instead of panicking
-    #[test]
-    fn test_unexpected_token_is_an_error() {
-        let tokens = vec![
-            Ok(Token::new_default(
-                TokenType::Email,
-                "cats@dogs.foo".to_string(),
-                None,
-                1,
-                1,
-                13,
-            )),
-            Ok(Token::new_default(
-                TokenType::Eof,
-                String::new(),
-                None,
-                1,
-                14,
-                14,
-            )),
-        ];
-        let result = Parser::new_no_target_resolution(PathBuf::new()).parse(tokens.into_iter());
-        assert_eq!(
-            result.err(),
-            Some(ParserError::UnexpectedToken(1, "email address".to_string()))
-        );
     }
 }

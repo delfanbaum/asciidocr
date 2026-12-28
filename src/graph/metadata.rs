@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::errors::ParserError;
 use crate::graph::location::Location;
-use crate::scanner::{Token, TokenType};
+use crate::scanner::{Token, TokenType, link_text};
 
 // just make this quoted, and then pull everything else out
 /// A column in a table's `cols`: a repeat count, alignment, width and style, all optional
@@ -114,14 +114,21 @@ impl ElementMetadata {
             line: token.line,
         };
 
-        let class_list = token.lexeme[1..token.lexeme.len() - 1].to_string();
-        new_block_metadata.roles = class_list
-            .split('.')
-            .collect::<Vec<&str>>()
-            .iter_mut()
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
-            .collect();
+        // roles, and an ID (`.role#id`)
+        for part in token.lexeme[1..token.lexeme.len() - 1].split('.') {
+            let mut names = part.split('#');
+            new_block_metadata.roles.extend(
+                names
+                    .next()
+                    .filter(|role| !role.is_empty())
+                    .map(str::to_string),
+            );
+            if let Some(id) = names.rfind(|id| !id.is_empty()) {
+                new_block_metadata
+                    .attributes
+                    .insert("id".to_string(), id.to_string());
+            }
+        }
 
         new_block_metadata
     }
@@ -276,6 +283,52 @@ impl ElementMetadata {
         self.roles.extend(incoming.roles.clone());
     }
 
+    /// Adds the attributes of a link. One that means nothing on a link was more likely meant as
+    /// its text, so that is reported
+    fn add_link_attributes(&mut self, attributes: &[String]) {
+        for attribute in attributes {
+            let named = key_values_from_named_attribute(attribute, self.line);
+            match named {
+                Ok((name, values)) => match name.as_str() {
+                    "role" => self.roles.extend(
+                        values
+                            .into_iter()
+                            .filter(|role| !role.is_empty())
+                            .map(str::to_string),
+                    ),
+                    "opts" | "options" => self.options.extend(
+                        values
+                            .iter()
+                            .flat_map(|value| value.split(','))
+                            .filter(|option| !option.is_empty())
+                            .map(str::to_string),
+                    ),
+                    "id" | "title" | "window" => {
+                        self.attributes
+                            .insert(name, values.join(" ").replace("\\\"", "\""));
+                    }
+                    _ => self.warn_not_a_link_attribute(attribute),
+                },
+                Err(_) if attribute.is_empty() => {}
+                Err(_) => self.warn_not_a_link_attribute(attribute),
+            }
+        }
+    }
+
+    fn warn_not_a_link_attribute(&self, attribute: &str) {
+        warn!(
+            "Line {}: Ignoring \"{attribute}\" in a link's attributes (if it is part of the text, put the text in quotes)",
+            self.line
+        );
+    }
+
+    /// What a `^` at the end of a link's text means, unless the link names a window itself
+    fn open_in_new_window(&mut self) {
+        self.attributes
+            .entry("window".to_string())
+            .or_insert_with(|| "_blank".to_string());
+    }
+
     pub(crate) fn process_attributes(&mut self, mut attributes: Vec<String>) {
         for (idx, attribute) in attributes.iter_mut().enumerate() {
             match key_values_from_named_attribute(attribute, self.line) {
@@ -302,10 +355,7 @@ impl ElementMetadata {
 
     fn process_attribute(&mut self, idx: usize, attribute: &mut String) {
         // a quoted value loses its quotes (a lone `"` isn't a quoted value)
-        if let Some(unquoted) = attribute
-            .strip_prefix('"')
-            .and_then(|rest| rest.strip_suffix('"'))
-        {
+        if let Some(unquoted) = unquoted(attribute) {
             *attribute = unquoted.to_string()
         }
         match self.declared_type {
@@ -386,6 +436,15 @@ fn count_columns(cols: &str) -> Option<usize> {
     })
 }
 
+/// What is between the quotes around an attribute or its value, if there are any (single or double)
+fn unquoted(value: &str) -> Option<&str> {
+    ['"', '\''].into_iter().find_map(|quote| {
+        value
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+    })
+}
+
 /// Splits an attribute list (`role="a b",width=50`) into its entries, in order and without the
 /// space around them. A comma in a quoted entry, or in a quoted value, doesn't end it
 pub(crate) fn extract_attributes(attribute_list: &str) -> Vec<String> {
@@ -430,11 +489,7 @@ pub(crate) fn key_values_from_named_attribute(
         Some(captures) => {
             let (_, [named, mut values_str]) = captures.extract();
             // a quoted value loses its quotes (a quote without its pair is part of the value)
-            if let Some(unquoted) = ['"', '\''].into_iter().find_map(|quote| {
-                values_str
-                    .strip_prefix(quote)
-                    .and_then(|rest| rest.strip_suffix(quote))
-            }) {
+            if let Some(unquoted) = unquoted(values_str) {
                 values_str = unquoted
             }
             Ok((
@@ -449,13 +504,115 @@ pub(crate) fn key_values_from_named_attribute(
     }
 }
 
-/// Given a `foo:target.foo[attributes]` token, return the target and metadata. Only image and
-/// include macro tokens have these; any other token is an error
+/// Takes the subject and the message, which have no names, out of the attributes of a `mailto:`
+/// macro (`mailto:me@example.com[Me,A subject,"A message, too"]`), for the end of its URL
+fn take_mail_query(attributes: &mut Vec<String>) -> Option<String> {
+    let mut parts = ["subject", "body"].into_iter();
+    let mut query: Vec<String> = vec![];
+    attributes.retain(|attribute| {
+        if RE_NAMED.is_match(attribute) {
+            return true;
+        }
+        let Some(part) = parts.next() else {
+            return true;
+        };
+        let value = attribute
+            .strip_prefix('"')
+            .and_then(|rest| rest.strip_suffix('"'))
+            .unwrap_or(attribute);
+        if !value.is_empty() {
+            query.push(format!(
+                "{part}={}",
+                percent_encode(&value.replace("\\\"", "\""))
+            ));
+        }
+        false
+    });
+    (!query.is_empty()).then(|| query.join("&"))
+}
+
+/// Text as part of a URL. (A space is `%20`: mail programs show a `+` as one.)
+fn percent_encode(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(byte).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
+}
+
+/// What a link has between its brackets
+pub(crate) struct LinkText {
+    /// the link's own text, as written, which may be empty
+    pub(crate) text: String,
+    /// how far into the token the text starts
+    pub(crate) start: usize,
+    /// the subject and message of a `mailto:` macro, as the end of its URL
+    pub(crate) query: Option<String>,
+    pub(crate) metadata: Option<ElementMetadata>,
+}
+
+impl LinkText {
+    /// From a token for a link that has attributes (see [`link_text`]). `fill_in` puts in the
+    /// values of the document attributes they refer to
+    pub(crate) fn from_token(token: &Token, fill_in: impl Fn(&str) -> String) -> Self {
+        let (before, inside) = token.lexeme.split_once('[').unwrap_or((&token.lexeme, ""));
+        let inside = inside.strip_suffix(']').unwrap_or(inside);
+        let start = before.len() + 1;
+        let mut metadata = ElementMetadata {
+            inline_metadata: true,
+            location: token.locations(),
+            line: token.line,
+            ..Default::default()
+        };
+        // the text by itself, but for the mark at its end
+        if let Some(text) = link_text::without_window_mark(inside) {
+            metadata.open_in_new_window();
+            return LinkText {
+                text: text.trim_end_matches('\n').to_string(),
+                start,
+                query: None,
+                metadata: Some(metadata),
+            };
+        }
+        let inside = inside.replace('\n', " ");
+        let (mut text_start, mut text, mut rest) = link_text::split_text(&inside);
+        if text_start == 0 && RE_NAMED.is_match(&text) {
+            // there is no text, only attributes
+            (text_start, text, rest) = (0, String::new(), &inside);
+        }
+        let mut attributes = extract_attributes(&fill_in(&rest.replace("\\]", "]")));
+        let address = before.strip_prefix("mailto:");
+        let query = address.and_then(|_| take_mail_query(&mut attributes));
+        metadata.add_link_attributes(&attributes);
+        if let Some(marked) = link_text::without_window_mark(&text) {
+            text = marked.to_string();
+            metadata.open_in_new_window();
+        }
+        if text.is_empty()
+            && let Some(address) = address
+        {
+            text = address.split('?').next().unwrap_or_default().to_string();
+        }
+        LinkText {
+            text,
+            start: start + text_start,
+            query,
+            metadata: Some(metadata).filter(|metadata| !metadata.is_empty()),
+        }
+    }
+}
+
+/// Given a `foo:target.foo[attributes]` token, return the target and metadata. Only image,
+/// include and table of contents macro tokens have these; any other token is an error
 pub(crate) fn target_and_attrs_from_token(
     token: &Token,
 ) -> Result<(String, Option<ElementMetadata>), ParserError> {
     let prefix = match token.token_type() {
         TokenType::BlockImageMacro => "image::",
+        TokenType::TocMacro => "toc::",
         TokenType::InlineImageMacro => "image:",
         TokenType::Include => "include::",
         other => {
@@ -466,14 +623,18 @@ pub(crate) fn target_and_attrs_from_token(
         }
     };
     let text = token.text();
-    let target_and_attrs = text.get(prefix.len()..).unwrap_or_default();
+    // (a table of contents macro can have spaces after it)
+    let target_and_attrs = text.trim_end().get(prefix.len()..).unwrap_or_default();
 
     let target: String = target_and_attrs.chars().take_while(|c| c != &'[').collect();
     // get rid of the "[]" chars (there are none if the target runs to the end)
-    let attributes = target_and_attrs
+    let mut attributes = target_and_attrs
         .get(target.len() + 1..target_and_attrs.len().saturating_sub(1))
         .unwrap_or_default()
         .to_string();
+    if token.token_type() == TokenType::InlineImageMacro {
+        attributes = attributes.replace("\\]", "]");
+    }
     let mut metadata: Option<ElementMetadata> = None;
     if !attributes.is_empty() {
         let mut token_metadata = ElementMetadata {
