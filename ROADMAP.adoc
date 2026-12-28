@@ -1107,6 +1107,27 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   and for other places epigraphs go: a page of several epigraphs at the front of
   a book, for example
 
+=== From the 0.7 code review (S each)
+
+* [ ] Thousands of links that never close in one paragraph (`https://a.com[x`)
+  take seconds: each one looks through the rest of the paragraph for its `]`
+* [ ] In the JSON output, text from an attribute ends where its value would, not
+  where the reference (`+{name}+`) does. (Links from attributes are right)
+* [ ] Split up `scanner/mod.rs`: links, anchors, email addresses and passthroughs
+  could each have a file, as `link_text.rs` does
+* [ ] Check attributes' names in `Parser::set_attribute`, rather than in the
+  command-line tool and again in the Python bindings
+* [ ] Give templates a section's ID and label with the section: `section_id` and
+  `section_caption` count how often they are called, so asking twice is wrong
+  for a file that is included twice
+* [ ] Smaller repetitions: the fields in `Scanner::new` and `new_with_stack`,
+  `ElementMetadata` written out where its default would do, and `window_attrs`
+  in both inline templates
+* [ ] `ParserError::UnexpectedToken` is never used, and `substitutions.rs` and
+  `docx/styles.rs` have no `//!` header
+* [ ] Split the `conditionals` and `links-in-attributes` fixtures into short
+  cases, so that a failure says which rule broke
+
 == Beyond 0.7
 
 Ideas worth keeping, roughly in the order they follow from the releases above.
