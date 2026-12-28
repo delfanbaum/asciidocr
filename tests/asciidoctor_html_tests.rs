@@ -64,6 +64,7 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::toc("asciidoctor-html/embedded/toc")]
 #[case::toc_preamble("asciidoctor-html/embedded/toc-preamble")]
 #[case::toc_macro("asciidoctor-html/embedded/toc-macro")]
+#[case::backslash_escapes("asciidoctor-html/embedded/backslash-escapes")]
 #[case::reference_text_markup("asciidoctor-html/embedded/reference-text-markup")]
 #[case::verse_inlines("asciidoctor-html/embedded/verse-inlines")]
 #[case::cell_separators_in_macros("asciidoctor-html/embedded/cell-separators-in-macros")]

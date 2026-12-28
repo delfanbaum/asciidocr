@@ -964,7 +964,7 @@ conformance becomes a number we track.
   formatting (`"So"--and`), which Asciidoctor leaves alone, they are still one
 * [x] `` `+*+` `` (a passthrough in backticks) came out as empty code spans
 * [x] Quoted positional attributes: single quotes were kept (`[source,'python']`)
-* [ ] Backslash escapes (`\*x*`, `\...`, `\(C)`) leave the backslash in
+* [x] Backslash escapes (`\*x*`, `\...`, `\(C)`) left the backslash in
   the output
 * [x] Formatting next to typographic quotes (`“*quoted*”`, `«*y*»`) wasn't
   applied: the scanner didn't see non-ASCII characters beside a mark. A mark

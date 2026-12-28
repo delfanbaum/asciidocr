@@ -1,6 +1,7 @@
 //! The Scanner scans the asciidoc string into Tokens, which is then consumed by the Parser.
 
 pub(crate) mod conditionals;
+mod escapes;
 pub(crate) mod link_text;
 mod tokens;
 
@@ -13,6 +14,7 @@ pub use tokens::Token;
 pub(crate) use tokens::{TokenKind, TokenType};
 
 use conditionals::{Conditional, is_escaped_directive};
+use escapes::Escape;
 
 use crate::errors::ScannerError;
 
@@ -47,6 +49,9 @@ pub struct Scanner<'a> {
     /// where the closing marks are of the curly quotes (``"`text`"`` and ``'`text`'``) that are open
     double_quote_end: Option<usize>,
     single_quote_end: Option<usize>,
+    /// where the marks are that would close the markup that a backslash made text, and how long they
+    /// are
+    escaped_marks: Vec<(usize, usize)>,
     /// whether conditional directives are only text
     ignores_conditionals: bool,
 }
@@ -66,6 +71,24 @@ impl Iterator for Scanner<'_> {
         }
         None
     }
+}
+
+/// The length of the email address that this starts with, if it does
+fn email_address_length(text: &str) -> Option<usize> {
+    // (a `_` after it may close formatting)
+    static DOMAIN: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"^[\p{Alphabetic}\d][\w.\-]*\.[a-zA-Z]{2,5}(?:\b|_)").unwrap());
+    if !text.starts_with(char::is_alphanumeric) {
+        return None;
+    }
+    let name =
+        text.find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-' | '%' | '+')))?;
+    let after = text[name..].strip_prefix('@')?;
+    let domain = DOMAIN.find(after)?.as_str().trim_end_matches('_');
+    let in_word = after[domain.len()..]
+        .trim_start_matches('_')
+        .starts_with(char::is_alphanumeric);
+    (!in_word).then_some(name + 1 + domain.len())
 }
 
 /// A table cell specifier and the `|` after it: a span or repeat (`2+`, `.3+`, `2*`),
@@ -99,6 +122,7 @@ impl<'a> Scanner<'a> {
             verbatim: None,
             double_quote_end: None,
             single_quote_end: None,
+            escaped_marks: vec![],
             ignores_conditionals: false,
             file_stack: vec![],
         }
@@ -117,6 +141,7 @@ impl<'a> Scanner<'a> {
             verbatim: None,
             double_quote_end: None,
             single_quote_end: None,
+            escaped_marks: vec![],
             ignores_conditionals: false,
             file_stack,
         }
@@ -236,6 +261,9 @@ impl<'a> Scanner<'a> {
             return self.add_list_item(token_type, marker_len);
         }
 
+        if let Some(mark) = self.add_escaped_mark() {
+            return mark;
+        }
         if let Some(length) = self.email_length(self.start) {
             self.current = self.start + length;
             return self.add_token(TokenType::Email, true, 0);
@@ -416,7 +444,7 @@ impl<'a> Scanner<'a> {
                         _ => TokenType::ElementAttributes,
                     };
                     self.add_token(token_type, true, 0)
-                } else if self.peek() == '.' || self.starts_inline_id() {
+                } else if self.starts_inline_style() {
                     self.add_inline_style()
                 } else {
                     self.add_text_until_next_markup()
@@ -606,9 +634,15 @@ impl<'a> Scanner<'a> {
                 }
                 Ok(token)
             }
-            '\\' if self.peek() == ']' => {
-                self.current += 1;
-                self.add_token(TokenType::Text, true, 0)
+            '\\' => {
+                if let Some(escape) = self.escape_at(self.start) {
+                    self.add_escaped_text(escape)
+                } else if self.peek() == ']' {
+                    self.current += 1;
+                    self.add_token(TokenType::Text, true, 0)
+                } else {
+                    self.add_text_until_next_markup()
+                }
             }
             // Assume that these are macro closes; the parser can always reject it
             ']' => self.add_token(TokenType::InlineMacroClose, true, 0),
@@ -1149,31 +1183,11 @@ impl<'a> Scanner<'a> {
         has_attributes.then_some(length)
     }
 
-    /// Whether an ID on inline text starts at the token's `[` (`[#id]*text*`): what follows the
-    /// `]` has to be a mark with text after it, and another one to close it in the paragraph
-    fn starts_inline_id(&self) -> bool {
-        let rest = &self.source[self.start..];
-        let Some((id, text)) = rest
-            .strip_prefix("[#")
-            .and_then(|inside| inside.split_once(']'))
-        else {
-            return false;
-        };
-        let Some(mark) = text
-            .chars()
-            .next()
-            .filter(|c| matches!(c, '*' | '_' | '`' | '#' | '+' | '^' | '~'))
-        else {
-            return false;
-        };
-        let paragraph = text.split("\n\n").next().unwrap_or_default();
-        // (the mark may be doubled)
-        let marked = &paragraph[1..];
-        let marked = marked.strip_prefix(mark).unwrap_or(marked);
-        !id.is_empty()
-            && !id.contains(|c: char| c.is_whitespace() || c == '[')
-            && !marked.starts_with(char::is_whitespace)
-            && marked.contains(mark)
+    /// Whether a style starts at the token's `[`, with marked text after it (`[.role]*text*`)
+    fn starts_inline_style(&self) -> bool {
+        let paragraph = self.source[self.start..].split("\n\n").next();
+        self.verbatim.is_none()
+            && paragraph.is_some_and(|text| escapes::style_length(text).is_some())
     }
 
     fn add_inline_style(&mut self) -> Result<Token, ScannerError> {
@@ -1329,10 +1343,60 @@ impl<'a> Scanner<'a> {
         match self.source.as_bytes()[at] {
             b'a' => self.inline_anchor_length(at).is_some(),
             b'\\' => {
-                self.inline_anchor_length(at + 1).is_some() || self.starts_escaped_reference(at)
+                self.inline_anchor_length(at + 1).is_some()
+                    || self.starts_escaped_reference(at)
+                    || self.escape_at(at).is_some()
             }
             _ => false,
         }
+    }
+
+    /// The markup that the backslash here makes text, if it does (see [`escapes`])
+    fn escape_at(&self, at: usize) -> Option<Escape> {
+        let (before, rest) = self.source.split_at(at);
+        if self.verbatim.is_some() {
+            // the only escape in a listing, since includes work there
+            return rest
+                .strip_prefix('\\')
+                .filter(|line| escapes::is_include(before, line))
+                .and_then(|_| escapes::escape(before, rest));
+        }
+        let paragraph = rest.split("\n\n").next().unwrap_or_default();
+        // (a cell ends at its separator, whatever is around it)
+        let end = paragraph.find('|').filter(|_| self.in_table());
+        escapes::escape(before, &paragraph[..end.unwrap_or(paragraph.len())])
+    }
+
+    /// Adds what a backslash makes text, without the backslash
+    fn add_escaped_text(&mut self, escape: Escape) -> Result<Token, ScannerError> {
+        let text = self.start + escape.backslashes;
+        self.current = text + escape.length;
+        if let Some((close, length)) = escape.close {
+            self.escaped_marks.push((text + close, length));
+        }
+        let mut token = self.add_token(TokenType::Text, true, 0)?;
+        let literal = &token.lexeme[escape.backslashes..];
+        // (in text, `&copy;` would still be the character)
+        token.literal = Some(match literal.strip_prefix('&') {
+            Some(name) => format!("&amp;{name}"),
+            None => literal.to_string(),
+        });
+        if self.verbatim.is_some() {
+            // (which is output as it was scanned)
+            token.lexeme = token.text();
+        }
+        Ok(token)
+    }
+
+    /// Adds the mark here as text, if a backslash made its opening mark text
+    fn add_escaped_mark(&mut self) -> Option<Result<Token, ScannerError>> {
+        self.escaped_marks.retain(|(at, _)| *at >= self.start);
+        let (_, length) = *self
+            .escaped_marks
+            .iter()
+            .find(|(at, _)| *at == self.start)?;
+        self.current = self.start + length;
+        Some(self.add_token(TokenType::Text, true, 0))
     }
 
     /// Whether an ellipsis starts here: three dots with no backslash before them
@@ -1379,26 +1443,10 @@ impl<'a> Scanner<'a> {
     /// The length of the email address that starts here, if one does. Like Asciidoctor's, it
     /// starts a word, isn't part of a URL or a path, and isn't right after a formatting mark
     fn email_length(&self, at: usize) -> Option<usize> {
-        // (a `_` after it may close formatting)
-        static DOMAIN: Lazy<Regex> = Lazy::new(|| {
-            Regex::new(r"^[\p{Alphabetic}\d][\w.\-]*\.[a-zA-Z]{2,5}(?:\b|_)").unwrap()
-        });
-        let rest = self.source.get(at..)?;
-        if !rest.starts_with(char::is_alphanumeric) {
-            return None;
-        }
+        let length = email_address_length(self.source.get(at..)?)?;
         let before = self.source[..at].chars().next_back();
-        if before.is_some_and(|c| c.is_alphanumeric() || "\\:/*_`#^~+".contains(c)) {
-            return None;
-        }
-        let name = rest
-            .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-' | '%' | '+')))?;
-        let after = rest[name..].strip_prefix('@')?;
-        let domain = DOMAIN.find(after)?.as_str().trim_end_matches('_');
-        let in_word = after[domain.len()..]
-            .trim_start_matches('_')
-            .starts_with(char::is_alphanumeric);
-        (!in_word).then_some(name + 1 + domain.len())
+        let in_something = before.is_some_and(|c| c.is_alphanumeric() || "\\:/*_`#^~+".contains(c));
+        (!in_something).then_some(length)
     }
 
     fn add_tag(&mut self) -> Result<Token, ScannerError> {

@@ -1,0 +1,37 @@
+== A \*heading* with \... in it
+
+Marks: \*x*, \_x_, \`x`, \#x#, \^x^, \~x~ and \+x+, but *x* and _y_.
+
+Doubled, with two: \\**x**, \\__x__, \\``x``.
+
+Inside others: *\_x_*, `\*x*`, "\*x*" and (\*x*). In a word: *foo\*bar*.
+
+With a role: \[.r]#x# and [.r]\#x#.
+
+Symbols: \..., a\...b, \(C), \(R), \(TM), \->, \=>, \<-, \<=, a \-- b, a\--b and it\'s.
+
+Quotes: \"`x`" and "`e`".
+
+Links: \https://example.org, \link:x[y], \mailto:me@example.org[x] and \me@example.org.
+
+References: \xref:a[b], \<<a,b>>, \<<a>>, \{x}, \&copy; and \&amp;.
+
+Macros: \image:a.png[b] and \footnote:[x].
+
+Not escapes: \* a * b, \*unclosed, C:\dir\file, \d+ and a \ b.
+
+\include::x.adoc[]
+
+* \*a* b
+* \... c
+
+\*T*:: \_d_
+
+|===
+|\*x* a \| b
+|===
+
+----
+\*x* \... \{x}
+\include::x.adoc[]
+----

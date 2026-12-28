@@ -77,6 +77,11 @@ references (`&amp;`, `&#8217;`, etc.) are left as they are, as in Asciidoctor,
 and passthroughs are output exactly as written. Unlike Asciidoctor, quote and
 verse attributions are escaped too.
 
+Backslash escapes:: A backslash makes the markup after it text, and is taken out
+(`\*x*`, `\...`, `\https://example.com`). Unlike in Asciidoctor, one is enough for
+doubled marks (`\**x**`), though two work as well. In an image's alt text, the
+backslash stays.
+
 == Asciidoctor-style HTML backend
 
 The Asciidoctor-style backend (`-b asciidoctor`) produces the markup and

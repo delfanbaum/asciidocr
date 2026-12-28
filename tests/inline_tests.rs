@@ -429,9 +429,23 @@ fn test_nested_spans(#[case] adoc: &str, #[case] expected: &str) {
 #[case::in_formatting("_a..._", "a&#8230;&#8203;")]
 #[case::before_a_quote("a...\"", "a&#8230;&#8203;\"")]
 #[case::two_dots("a.. b", "a.. b")]
-#[case::escaped("a\\... b", "a\\... b")]
+#[case::escaped("a\\... b", "a... b")]
 #[case::in_a_listing("----\na...b\n----\n", "\na...b\n")]
 fn test_ellipsis(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(parsed_text(adoc), expected);
+}
+
+/// Unlike in Asciidoctor, one backslash is enough for doubled marks, and a link or a URL in angle
+/// brackets is text to its end
+#[rstest]
+#[case::bold("\\**x** y", "**x** y")]
+#[case::code("\\``x`` y", "``x`` y")]
+#[case::after_doubled("**a** \\**b** c", "a **b** c")]
+#[case::in_doubled("**a\\**b** c", "a\\b** c")]
+#[case::passthrough("\\+++x+++ y", "+++x+++ y")]
+#[case::link("\\https://example.org[T] y", "https://example.org[T] y")]
+#[case::angle_brackets("\\<https://example.org> y", "<https://example.org> y")]
+fn test_backslash_escapes(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(parsed_text(adoc), expected);
 }
 
