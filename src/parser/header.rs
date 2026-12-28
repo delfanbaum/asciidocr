@@ -56,6 +56,22 @@ fn joined_lines(value: &str) -> String {
     lines.join(" ")
 }
 
+/// How long (in bytes) other attributes' values can make a value: as long as Asciidoctor allows for
+/// documents that aren't trusted. Without a limit, a few lines that each repeat the last one's
+/// value would fill the memory
+const MAX_FILLED_IN_VALUE: usize = 4096;
+
+/// Cuts off a value that the values of other attributes made too long
+fn limit_growth(mut value: String, written: usize, line: usize) -> String {
+    let limit = MAX_FILLED_IN_VALUE.max(written);
+    if value.len() > limit {
+        warn!("Line {line}: Attribute value is too long; keeping its first {limit} bytes");
+        let end = (0..=limit).rev().find(|at| value.is_char_boundary(*at));
+        value.truncate(end.unwrap_or(0));
+    }
+    value
+}
+
 impl Parser {
     /// Sets a document attribute for the documents parsed from here on, or unsets it if `value`
     /// is `None`. It takes the place of any `:name:` entries in the document, unless `is_default`,
@@ -119,7 +135,9 @@ impl Parser {
         };
         if !self.is_locked(unset_name(key).unwrap_or(key)) {
             // a value has the other attributes' values as they are now
-            let value = self.fill_in_attributes(&joined_lines(value));
+            let value = joined_lines(value);
+            let filled_in = self.fill_in_attributes(&value);
+            let value = limit_growth(filled_in, value.len(), token.line);
             self.enter_attribute(key, &value, asg);
         }
         Ok(())

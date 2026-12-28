@@ -486,3 +486,38 @@ fn test_missing_images_in_an_included_file() {
         "{warnings:?}"
     );
 }
+
+/// Attributes that each repeat the last one's value can't fill the memory
+#[test]
+fn test_attribute_values_have_a_limit() {
+    let mut logger = logger();
+    let mut adoc = String::from(":a0: éééééééééé\n");
+    for level in 1..=8 {
+        let references = format!("{{a{}}}", level - 1).repeat(10);
+        adoc.push_str(&format!(":a{level}: {references}\n"));
+    }
+    adoc.push_str("\n{a8}\n");
+    let text = common::parsed_text(&adoc);
+    assert!(
+        text.starts_with("ééé") && text.len() <= 4096,
+        "{}",
+        text.len()
+    );
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w == "Line 4: Attribute value is too long; keeping its first 4096 bytes"),
+        "{warnings:?}"
+    );
+}
+
+/// A value that is that long as it's written is kept
+#[test]
+fn test_long_attribute_values_are_kept() {
+    let value = "a".repeat(5000);
+    let text = common::parsed_text(&format!(":long: {value}\n\n{{long}}\n"));
+    assert_eq!(text, value);
+}
