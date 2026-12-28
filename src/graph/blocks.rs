@@ -313,6 +313,7 @@ impl Block {
             Block::BlockMacro(block) => Some(block.caption.clone()),
             Block::List(block) => Some(block.title.clone()),
             Block::DList(block) => Some(block.title.clone()),
+            Block::LeafBlock(block) => Some(block.title.clone()),
             _ => None,
         }
     }

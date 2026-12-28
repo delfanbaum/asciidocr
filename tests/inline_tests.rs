@@ -471,6 +471,17 @@ fn test_columns_of_a_reference_over_lines() {
     assert_eq!(columns(&inlines[2]["location"]), [[2, 8], [2, 9]]);
 }
 
+/// A reference shows the title of what it is to
+#[rstest]
+#[case::listing("----\na\n----")]
+#[case::literal("....\na\n....")]
+#[case::verse("[verse]\n____\na\n____")]
+#[case::example("====\na\n====")]
+fn test_reference_to_a_titled_block(#[case] block: &str) {
+    let html = render_asciidoctor_embedded_from_str(&format!("[[x]]\n.A title\n{block}\n\n<<x>>"));
+    assert!(html.contains(r##"<a href="#x">A title</a>"##), "{html}");
+}
+
 /// Unlike in Asciidoctor, one backslash is enough for doubled marks, and a link or a URL in angle
 /// brackets is text to its end
 #[rstest]
