@@ -426,3 +426,32 @@ fn test_conditionals_warn(#[case] adoc: &str, #[case] expected: &str) {
     }
     assert_eq!(warnings, [expected]);
 }
+
+/// Images are looked for in `:imagesdir:`, from the document's directory, and not if it's a URL
+#[test]
+fn test_missing_images_with_an_images_directory() {
+    let mut logger = logger();
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    for folder in ["images", "chapters"] {
+        std::fs::create_dir(dir.path().join(folder)).expect("Unable to make a directory");
+    }
+    std::fs::write(dir.path().join("images/a.png"), "").expect("Unable to write a file");
+    std::fs::write(
+        dir.path().join("chapters/one.adoc"),
+        "image::a.png[]\n\nimage::missing.png[]\n",
+    )
+    .expect("Unable to write a file");
+    let adoc = ":imagesdir: images\n\ninclude::chapters/one.adoc[]\n\n\
+                :imagesdir: https://example.com\n\nimage::b.png[] \n";
+    Parser::new(dir.path().join("main.adoc"))
+        .parse(Scanner::new(adoc))
+        .expect("Failed to parse document");
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        if record.args().contains("Unable to resolve target") {
+            warnings.push(record.args().to_owned());
+        }
+    }
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("images/missing.png"), "{warnings:?}");
+}

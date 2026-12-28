@@ -325,11 +325,7 @@ impl Parser {
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
         let (target, metadata) = target_and_attrs_from_token(&token)?;
-        // like Asciidoctor, a missing image is a problem to report, not a reason to stop: the
-        // block is still rendered with the target as written
-        if let Err(e) = self.check_target(token.line, &target) {
-            warn!("{e}");
-        }
+        let target = self.image_target(token.line, target);
         let image_block = BlockMacro::new_image_block(target, metadata, token.locations());
         self.add_block_macro(image_block, asg)
     }

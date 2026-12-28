@@ -98,8 +98,6 @@ stylesheet. Known gaps:
   document (with a warning), even inside another delimited block
 * Text between single plus signs is set as code, and marks inside it still format
   it; use `pass:[]`
-* `:imagesdir:` is ignored; write image paths in full, or put the folder in an
-  attribute of your own (`image::{dir}/a.png[]`)
 * In an attribute's value, links, images and cross references work, but
   replacements (`(C)`, `--`), footnotes and `pass:[]` stay as written
 * `ifdef::` and `ifndef::` only know the attributes that the document (or `-a`) sets, and not

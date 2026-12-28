@@ -303,3 +303,24 @@ fn test_table_cell_paragraphs() {
         .collect();
     assert_eq!(text, ["one", "two"]);
 }
+
+/// `:imagesdir:` is where images are found from, also those in a file from another directory
+#[test]
+fn images_are_found_in_the_images_directory() {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    fs::create_dir(dir.path().join("images")).unwrap();
+    fs::create_dir(dir.path().join("chapters")).unwrap();
+    fs::copy(
+        generate_temp_image().path(),
+        dir.path().join("images/a.png"),
+    )
+    .expect("Unable to copy the image");
+    fs::write(dir.path().join("chapters/one.adoc"), "image::a.png[]\n").unwrap();
+    let graph = Parser::new(dir.path().join("doc.adoc"))
+        .parse(Scanner::new(
+            ":imagesdir: images\n\ninclude::chapters/one.adoc[]\n",
+        ))
+        .expect("Failed to parse document");
+    let output = NamedTempFile::new().unwrap();
+    render_docx(&graph, output.path()).expect("Failed to render docx");
+}

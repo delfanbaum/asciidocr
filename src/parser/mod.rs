@@ -22,6 +22,7 @@ mod attributes;
 mod blocks;
 mod conditionals;
 mod header;
+mod images;
 mod includes;
 mod inlines;
 mod list_context;

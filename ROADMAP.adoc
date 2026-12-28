@@ -990,7 +990,7 @@ conformance becomes a number we track.
   lists and other attributes' values
 * [x] Links that start in an attribute (`+{url}[Text]+`), and links, email
   addresses, images and cross references in attributes' values
-* [ ] `:imagesdir:`, the folder that image paths start from
+* [x] `:imagesdir:`, the folder that image paths start from
 * [ ] Other things in attributes' values: replacements (`(C)`, `--`, curly
   apostrophes), footnotes and `+pass:[]+`; also an attribute as an anchor's ID
   (`+[[{id}]]+`), and one before an `@` (`+{name}@example.com+`)
