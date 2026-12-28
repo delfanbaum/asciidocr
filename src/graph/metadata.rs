@@ -355,10 +355,7 @@ impl ElementMetadata {
 
     fn process_attribute(&mut self, idx: usize, attribute: &mut String) {
         // a quoted value loses its quotes (a lone `"` isn't a quoted value)
-        if let Some(unquoted) = attribute
-            .strip_prefix('"')
-            .and_then(|rest| rest.strip_suffix('"'))
-        {
+        if let Some(unquoted) = unquoted(attribute) {
             *attribute = unquoted.to_string()
         }
         match self.declared_type {
@@ -439,6 +436,15 @@ fn count_columns(cols: &str) -> Option<usize> {
     })
 }
 
+/// What is between the quotes around an attribute or its value, if there are any (single or double)
+fn unquoted(value: &str) -> Option<&str> {
+    ['"', '\''].into_iter().find_map(|quote| {
+        value
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+    })
+}
+
 /// Splits an attribute list (`role="a b",width=50`) into its entries, in order and without the
 /// space around them. A comma in a quoted entry, or in a quoted value, doesn't end it
 pub(crate) fn extract_attributes(attribute_list: &str) -> Vec<String> {
@@ -483,11 +489,7 @@ pub(crate) fn key_values_from_named_attribute(
         Some(captures) => {
             let (_, [named, mut values_str]) = captures.extract();
             // a quoted value loses its quotes (a quote without its pair is part of the value)
-            if let Some(unquoted) = ['"', '\''].into_iter().find_map(|quote| {
-                values_str
-                    .strip_prefix(quote)
-                    .and_then(|rest| rest.strip_suffix(quote))
-            }) {
+            if let Some(unquoted) = unquoted(values_str) {
                 values_str = unquoted
             }
             Ok((
