@@ -22,16 +22,10 @@ impl Parser {
         if is_url(&target) || !self.resolve_targets {
             return target;
         }
-        let found = if directory.is_empty() {
-            self.check_target(line, &target)
-        } else {
-            // the images directory is the document's, also for an included file's images
-            paths::canonicalize(&self.origin_directory.join(&target))
-                .map(|_| ())
-                .map_err(|_| ParserError::TargetResolution(line, target.clone()))
-        };
-        if let Err(e) = found {
-            warn!("{e}");
+        // from the document's directory, also for an included file's images: that is where the
+        // output has them
+        if paths::canonicalize(&self.origin_directory.join(&target)).is_err() {
+            warn!("{}", ParserError::TargetResolution(line, target.clone()));
         }
         target
     }

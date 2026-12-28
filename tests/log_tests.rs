@@ -455,3 +455,34 @@ fn test_missing_images_with_an_images_directory() {
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("images/missing.png"), "{warnings:?}");
 }
+
+/// An included file's images are looked for from the main document's directory, where the output
+/// has them, and not from the included file's
+#[test]
+fn test_missing_images_in_an_included_file() {
+    let mut logger = logger();
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    std::fs::create_dir(dir.path().join("chapters")).expect("Unable to make a directory");
+    for image in ["book.png", "chapters/chapter.png"] {
+        std::fs::write(dir.path().join(image), "").expect("Unable to write a file");
+    }
+    std::fs::write(
+        dir.path().join("chapters/one.adoc"),
+        "image::book.png[]\n\nimage::chapter.png[]\n\nAn image:book.png[] and image:chapter.png[]\n",
+    )
+    .expect("Unable to write a file");
+    Parser::new(dir.path().join("main.adoc"))
+        .parse(Scanner::new("include::chapters/one.adoc[]\n"))
+        .expect("Failed to parse document");
+    let mut warnings = vec![];
+    while let Some(record) = logger.pop() {
+        if record.args().contains("Unable to resolve target") {
+            warnings.push(record.args().to_owned());
+        }
+    }
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(
+        warnings.iter().all(|w| w.contains("\"chapter.png\"")),
+        "{warnings:?}"
+    );
+}

@@ -262,17 +262,6 @@ impl Parser {
         });
     }
 
-    pub(super) fn check_target(&self, token_line: usize, target: &str) -> Result<(), ParserError> {
-        if self.resolve_targets {
-            match self.resolve_target(token_line, target) {
-                Ok(_) => Ok(()),
-                Err(e) => Err(e),
-            }
-        } else {
-            Ok(())
-        }
-    }
-
     fn resolve_target(&self, token_line: usize, target: &str) -> Result<PathBuf, ParserError> {
         if !self.file_stack.is_empty() {
             let mut resolved_target = self.origin_directory.clone();
