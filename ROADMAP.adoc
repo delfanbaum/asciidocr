@@ -687,7 +687,7 @@ Block title
 Tables:: Dim box lines, a bold header row and the title above. Columns fit their
 content up to the page width; then the widest shrink and wrap. If a table still
 can't fit, each row becomes a list of `Header: value` lines, so nothing is cut
-off. Column widths, spans and cell alignment wait for the parser (see 0.7).
+off. Column widths, spans and cell alignment wait for the parser (see 0.7.1).
 +
 ....
 Planets
@@ -866,11 +866,12 @@ Decisions (2026-12-26):
 `LIMITATIONS.adoc`, and a dry run of the Python release workflow has passed on
 the commit to be released, before the release is published.
 
-== 0.7: Asciidoctor parity
+== 0.7: Asciidoctor parity, part one
 
 Theme: close the gaps between what a typical document uses and what we parse.
-The Asciidoctor-style backend's list of known gaps gets short, and TCK
-conformance becomes a number we track.
+0.7 has the first part: the inline markup, tables of contents, conditionals and
+section numbers. The rest follows in 0.7.1 and 0.7.2, on the way to 0.8 (*decided*
+2026-12-27).
 
 === README (S)
 
@@ -900,36 +901,10 @@ conformance becomes a number we track.
   text is kept, with a warning
 * [x] `-a name=value` on the command line (and `Parser::set_attribute`, and
   `attributes=` in Python), as in Asciidoctor
-* [ ] `:lang:` in the Asciidoctor-style output, which always says `lang="en"`
 * [x] `:sectnums:`, in headings and tables of contents, with `:sectnumlevels:`,
   `:partnums:` and the words for parts and chapters (`:part-signifier:`). HTMLBook
   leaves numbers to its stylesheets, as it does appendix labels, and the terminal's
   table of contents has none
-* [ ] Ordered lists: `[start=4]`, `[%reversed]` and the numbering styles
-  (`[loweralpha]`)
-* [ ] `[literal]`, `[listing]` and `[abstract]` on a paragraph
-* [ ] `:notitle:` hides the title in the Asciidoctor-style backend, as it does in
-  Asciidoctor and the HTMLBook backend
-* [ ] `[source]` on a paragraph, literal or open block makes it a listing, and
-  `:source-language:` makes every listing a source block
-* [ ] Callout lists: the parser should produce `ListVariant::Callout`, which is
-  what the ASG schema has, and both HTML backends need to tell callout lists
-  from ordered lists (*decided* 2026-12-27)
-* [ ] Table column widths (`cols="3,1,1"`), then column and row spanning (`2+|`,
-  `.2+|`), then cell alignment and styles (`a|`, `^`, `>`)
-* [ ] Checklists (`+* [x]+`, `+* [ ]+`)
-* [ ] The hardbreaks option (`[%hardbreaks]`, `:hardbreaks-option:`), for our
-  poet friends who don't want to wrap everything in `[verse]`
-* [ ] Literal paragraphs (a paragraph whose first line is indented) aren't
-  recognized; Asciidoctor makes them literal blocks, and attaches one to a list
-  item after a blank line (`+* a+`, a blank line, `  literal`)
-* [ ] A listing's text in the ASG starts with the newline after the opening
-  delimiter (`"\ncode\n"`); check against the ASG schema
-* [ ] A one-column table's implicit header isn't recognized
-* [ ] After a table in an included file, the next paragraph starts with a stray
-  newline
-* [ ] `[sidebar]`, `[abstract]`, `[example]` or `[source]` above an open block
-  (`--`) leaves it an open block; Asciidoctor makes it that kind of block
 
 === Inlines (S each)
 
@@ -981,6 +956,57 @@ conformance becomes a number we track.
 * [x] Cross references by title (`<<Section title>>`), which were kept as text if
   the title had a space in it, and weren't found otherwise
 * [x] A URL in angle brackets (`<https://x.com>`) kept them
+* [x] A mark that is never closed in a link's text (`+https://x.com[x^2]+`) formatted
+  the rest of it; it's text
+
+=== Robustness (S each)
+
+* [x] The word count counted the period after a footnote as a word
+  (`text.footnote:[x].`)
+
+=== DOCX (S)
+
+* [x] DOCX: a cross reference with no text that isn't found (`<<missing>>`) was
+  written as nothing; it shows `[missing]`, as in the HTML backends
+* [x] DOCX: a level 0 section gets a made-up "Heading 0" style, which Word
+  doesn't treat as a heading
+
+== 0.7.1: Asciidoctor parity, the rest
+
+Theme: what is left of 0.7, most of it blocks. The Asciidoctor-style backend's
+list of known gaps gets short, and TCK conformance becomes a number we track.
+
+=== Blocks (S–M each)
+
+* [ ] `:lang:` in the Asciidoctor-style output, which always says `lang="en"`
+* [ ] Ordered lists: `[start=4]`, `[%reversed]` and the numbering styles
+  (`[loweralpha]`)
+* [ ] `[literal]`, `[listing]` and `[abstract]` on a paragraph
+* [ ] `:notitle:` hides the title in the Asciidoctor-style backend, as it does in
+  Asciidoctor and the HTMLBook backend
+* [ ] `[source]` on a paragraph, literal or open block makes it a listing, and
+  `:source-language:` makes every listing a source block
+* [ ] Callout lists: the parser should produce `ListVariant::Callout`, which is
+  what the ASG schema has, and both HTML backends need to tell callout lists
+  from ordered lists (*decided* 2026-12-27)
+* [ ] Table column widths (`cols="3,1,1"`), then column and row spanning (`2+|`,
+  `.2+|`), then cell alignment and styles (`a|`, `^`, `>`)
+* [ ] Checklists (`+* [x]+`, `+* [ ]+`)
+* [ ] The hardbreaks option (`[%hardbreaks]`, `:hardbreaks-option:`), for our
+  poet friends who don't want to wrap everything in `[verse]`
+* [ ] Literal paragraphs (a paragraph whose first line is indented) aren't
+  recognized; Asciidoctor makes them literal blocks, and attaches one to a list
+  item after a blank line (`+* a+`, a blank line, `  literal`)
+* [ ] A listing's text in the ASG starts with the newline after the opening
+  delimiter (`"\ncode\n"`); check against the ASG schema
+* [ ] A one-column table's implicit header isn't recognized
+* [ ] After a table in an included file, the next paragraph starts with a stray
+  newline
+* [ ] `[sidebar]`, `[abstract]`, `[example]` or `[source]` above an open block
+  (`--`) leaves it an open block; Asciidoctor makes it that kind of block
+
+=== Inlines (S each)
+
 * [ ] Some highlights with a role (`+([.note]#text#)+`) in a long document are
   left as text; not yet reduced to a small example. (One with a footnote, an
   image or a line break in it was, which is fixed; check that document again)
@@ -992,17 +1018,11 @@ conformance becomes a number we track.
   ranges are expanded into a list of every line
 * [ ] Generating IDs for many sections with the same title is slow (quadratic)
 * [ ] `-o` naming a hard link to the input overwrites the input
-* [x] The word count counted the period after a footnote as a word
-  (`text.footnote:[x].`)
 
 === DOCX (S)
 
-* [x] DOCX: a cross reference with no text that isn't found (`<<missing>>`) was
-  written as nothing; it shows `[missing]`, as in the HTML backends
 * [ ] DOCX: an output file that can't be written is reported with the reason
   twice
-* [x] DOCX: a level 0 section gets a made-up "Heading 0" style, which Word
-  doesn't treat as a heading
 
 === Conformance (M)
 
@@ -1028,13 +1048,13 @@ investigate it, move it earlier or ask about it. Revisit only if a TCK test we
 want to pass needs them.
 
 *Done when:* the Asciidoctor-style backend's section of `LIMITATIONS.adoc` lists
-only admonition icons and what is left for 0.7.1, and the TCK's status is
+only admonition icons and what is left for 0.7.2, and the TCK's status is
 researched and, if it's ready, its pass count is published.
 
-== 0.7.1: Edge cases
+== 0.7.2: Edge cases
 
 Theme: the smaller differences from Asciidoctor, which few documents run into
-(*moved* out of 0.7 on 2026-12-27), and nicer epigraphs in DOCX.
+(*moved* out of 0.7, and then 0.7.1, on 2026-12-27), and nicer epigraphs in DOCX.
 
 === Blocks (S each)
 
@@ -1080,8 +1100,6 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 
 === Inlines (S each)
 
-* [x] A mark that is never closed in a link's text (`+https://x.com[x^2]+`) formatted
-  the rest of it; it's text
 * [ ] Apostrophes in bare URLs and link targets stay straight
   (`http://x.com/it's`); Asciidoctor curls them there too, in the `href` as well
 * [ ] `::` in a code span (`` `http::` ``) makes a link, and `+* Term:: text+`
@@ -1162,7 +1180,7 @@ a print-ready CSS theme for our HTML (our own stylesheet, or one built on
 HTML backends we already have.
 
 Full TCK conformance:: The bar for 1.0, along with a stable ASG/JSON output,
-depending on what the 0.7 research finds the TCK has standardized.
+depending on what the 0.7.1 research finds the TCK has standardized.
 
 A linter or language server:: Built on the ASG and the warnings we already log
 (unresolved xrefs, unreadable includes, dropped titles), which are most of a
