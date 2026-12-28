@@ -507,7 +507,7 @@ impl Parser {
             TokenType::InlineAnchor => self.parse_inline_anchor(token),
             TokenType::InlinePassthrough => self.parse_inline_passthrough(token),
             TokenType::Hyperlink => self.parse_hyperlink(token),
-            TokenType::Email => self.parse_email(token),
+            TokenType::Email => self.parse_email(token, asg),
             TokenType::InlineImageMacro => self.parse_inline_image_macro(token),
             TokenType::PassthroughInlineMacro => self.parse_passthrough_inline_macro(token),
             TokenType::InlineMacroClose => self.parse_inline_macro_close(token),

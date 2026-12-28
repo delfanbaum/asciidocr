@@ -145,6 +145,13 @@ impl Token {
         bracket
     }
 
+    /// Where the ID ends in an inline anchor (`[[id,text]]` or `anchor:id[text]`)
+    pub(crate) fn anchor_id_end(&self) -> usize {
+        let inside = self.lexeme.trim_start_matches('[');
+        let marks = self.lexeme.len() - inside.len();
+        marks + inside.find([',', '[', ']']).unwrap_or(inside.len())
+    }
+
     /// Splits a token in two, as text, before this byte of its lexeme
     pub(crate) fn split_text_at(&self, at: usize) -> (Token, Token) {
         let part = |from: usize, to: usize| {

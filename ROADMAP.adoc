@@ -952,7 +952,7 @@ conformance becomes a number we track.
 * [x] Links that start in an attribute (`+{url}[Text]+`), and links, email
   addresses, images and cross references in attributes' values
 * [x] `:imagesdir:`, the folder that image paths start from
-* [ ] Other things in attributes' values: replacements (`(C)`, `--`, curly
+* [x] Other things in attributes' values: replacements (`(C)`, `--`, curly
   apostrophes), footnotes and `+pass:[]+`; also an attribute as an anchor's ID
   (`+[[{id}]]+`), and one before an `@` (`+{name}@example.com+`)
 * [ ] `+pass:q[]+` (a passthrough with substitutions) keeps its markup
@@ -1097,6 +1097,8 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   loses a quotation mark at its end (`?q="a"`)
 * [ ] Links, cross references and other macros that run over lines in a table
   cell are text: a cell's lines are scanned one at a time
+* [ ] A hard line break in an attribute's value (` + \` at the end of a line) is a
+  space, and replacements (`(C)`) in an image's alt text stay as written
 
 === DOCX (S)
 

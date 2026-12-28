@@ -951,6 +951,38 @@ fn test_markup_in_attribute_values(
     common::html::assert_html_eq(&paragraph, &format!("<p>{expected}</p>"));
 }
 
+/// Attributes in email addresses, IDs, and on either side of a dash
+#[rstest]
+#[case::email(
+    "{n}@example.com",
+    "<a href=\"mailto:bob@example.com\">bob@example.com</a>"
+)]
+#[case::domain(
+    "x.{n}@{d}.",
+    "<a href=\"mailto:x.bob@example.com\">x.bob@example.com</a>."
+)]
+#[case::not_an_email(
+    "a {n}@x {u}@{n} b",
+    "a bob@x <a href=\"https://a.com\" class=\"bare\">https://a.com</a>@bob b"
+)]
+#[case::unset_in_an_email("{nope}@{d}", "{nope}@example.com")]
+#[case::email_in_a_link(
+    "https://b.com[{n}@{d}]",
+    "<a href=\"https://b.com\">bob@example.com</a>"
+)]
+#[case::anchor("a [[x-{n}]]b", "a <a id=\"x-bob\"></a>b")]
+#[case::anchor_macro("a anchor:{n}[]b", "a <a id=\"bob\"></a>b")]
+#[case::unset_in_an_anchor("a [[{nope}]]b", "a [[{nope}]]b")]
+#[case::spaces_in_an_anchor("a [[{s}]]b", "a [[c d]]b")]
+#[case::dashes("{n}--{n} a--{n} {n}--a", "bob&#8212;bob a&#8212;bob bob&#8212;a")]
+#[case::option("a --{n} }--a", "a --bob }--a")]
+fn test_attributes_in_inline_markup(#[case] text: &str, #[case] expected: &str) {
+    let entries = ":n: bob\n:d: example.com\n:u: https://a.com\n:s: c d";
+    let html = render_asciidoctor_embedded_from_str(&format!("{entries}\n\n{text}\n"));
+    let paragraph = common::html::select(&html, "p");
+    common::html::assert_html_eq(&paragraph, &format!("<p>{expected}</p>"));
+}
+
 /// Another attribute's value is only filled in in a passthrough that asks for it
 #[test]
 fn test_attributes_in_passthrough_values() {

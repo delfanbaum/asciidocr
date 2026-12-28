@@ -6,7 +6,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use std::collections::HashMap;
 
-use crate::scanner::{Token, TokenType};
+use crate::scanner::{Token, TokenType, email_address_length};
 use crate::{errors::ParserError, scanner::Scanner};
 use crate::{
     graph::metadata::{LinkText, target_and_attrs_from_token},
@@ -138,13 +138,56 @@ impl Parser {
     }
 
     /// An email address is a link to write to it, unless it is in the text of a link already
-    pub(super) fn parse_email(&mut self, token: Token) -> Result<(), ParserError> {
+    pub(super) fn parse_email(
+        &mut self,
+        mut token: Token,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
+        if token.lexeme.contains('{') {
+            let is_set = |part: &str| {
+                let name = part.split('}').next().unwrap_or_default();
+                self.attribute_value(name).is_some()
+            };
+            let address = token
+                .lexeme
+                .split('{')
+                .skip(1)
+                .all(is_set)
+                .then(|| self.fill_in_attributes(&token.lexeme))
+                .filter(|address| email_address_length(address) == Some(address.len()));
+            let Some(address) = address else {
+                return self.parse_not_an_email(&token, asg);
+            };
+            token.lexeme = address.clone();
+            token.literal = Some(address);
+        }
         if self.in_link_text() {
             return self.parse_text(token);
         }
         self.push_inline(Inline::InlineRef(InlineRef::new_link_from_email_token(
             &token,
         )));
+        Ok(())
+    }
+
+    /// What looked like an email address, but isn't one with its attributes' values in it: they and
+    /// the text around them, on their own
+    fn parse_not_an_email(&mut self, token: &Token, asg: &mut Asg) -> Result<(), ParserError> {
+        let mut rest = token.clone();
+        while !rest.lexeme.is_empty() {
+            let (is_reference, end) = match rest.lexeme.find('{') {
+                Some(0) => (true, rest.lexeme.find('}').map_or(1, |end| end + 1)),
+                Some(at) => (false, at),
+                None => (false, rest.lexeme.len()),
+            };
+            let (part, after) = rest.split_text_at(end);
+            if is_reference {
+                self.parse_attribute_reference(part, asg)?;
+            } else {
+                self.parse_text(part)?;
+            }
+            rest = after;
+        }
         Ok(())
     }
 
@@ -196,6 +239,11 @@ impl Parser {
     }
 
     pub(super) fn parse_inline_anchor(&mut self, token: Token) -> Result<(), ParserError> {
+        // (one whose ID refers to an attribute that isn't set)
+        let id = &token.lexeme[..token.anchor_id_end()];
+        if id.contains(|c: char| c == '{' || c.is_whitespace()) {
+            return self.parse_text(token);
+        }
         self.push_inline(Inline::InlineRef(InlineRef::new_anchor_from_token(token)));
         Ok(())
     }

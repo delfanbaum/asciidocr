@@ -75,7 +75,7 @@ impl Iterator for Scanner<'_> {
 }
 
 /// The length of the email address that this starts with, if it does
-fn email_address_length(text: &str) -> Option<usize> {
+pub(crate) fn email_address_length(text: &str) -> Option<usize> {
     // (a `_` after it may close formatting)
     static DOMAIN: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"^[\p{Alphabetic}\d][\w.\-]*\.[a-zA-Z]{2,5}(?:\b|_)").unwrap());
@@ -90,6 +90,41 @@ fn email_address_length(text: &str) -> Option<usize> {
         .trim_start_matches('_')
         .starts_with(char::is_alphanumeric);
     (!in_word).then_some(name + 1 + domain.len())
+}
+
+/// The length of what could be an email address with attributes' values in it (`{name}@example.com`),
+/// if this starts with one. Only the parser knows what is in the attributes
+fn address_with_attributes_length(text: &str) -> Option<usize> {
+    // the length of this part of an address, and whether it has a reference in it
+    let part = |text: &str, others: &[char]| {
+        let mut length = 0;
+        let mut has_reference = false;
+        while let Some(c) = text[length..].chars().next() {
+            if c.is_alphanumeric() || (length > 0 && others.contains(&c)) {
+                length += c.len_utf8();
+            } else if let Some(reference) = attribute_reference_length(&text[length..]) {
+                length += reference;
+                has_reference = true;
+            } else {
+                break;
+            }
+        }
+        (length, has_reference)
+    };
+    let (name, in_name) = part(text, &['_', '.', '-', '%', '+']);
+    let after = text[name..].strip_prefix('@').filter(|_| name > 0)?;
+    let (domain, in_domain) = part(after, &['_', '.', '-']);
+    let domain = after[..domain].trim_end_matches(['_', '.', '-']);
+    ((in_name || in_domain) && !domain.is_empty()).then_some(name + 1 + domain.len())
+}
+
+/// The length of the attribute reference (`{name}`) that this starts with, if it does
+fn attribute_reference_length(text: &str) -> Option<usize> {
+    let inside = text
+        .strip_prefix('{')
+        .filter(|rest| rest.starts_with(is_in_word))?;
+    let name = inside.find(|c| !(is_in_word(c) || c == '-'))?;
+    inside[name..].starts_with('}').then_some(name + 2)
 }
 
 /// A table cell specifier and the `|` after it: a span or repeat (`2+`, `.3+`, `2*`),
@@ -1250,7 +1285,7 @@ impl<'a> Scanner<'a> {
     fn inline_anchor_length(&self, at: usize) -> Option<usize> {
         static ANCHOR: Lazy<Regex> = Lazy::new(|| {
             Regex::new(
-                r"^(?:\[\[[\p{Alphabetic}_:][\w\-:.]*(?:, *.+?)?\]\]|anchor:[\p{Alphabetic}_:][\w\-:.]*\[(?:\]|.*?[^\\]\]))",
+                r"^(?:\[\[(?:[\p{Alphabetic}_:]|\{\w[\w\-]*\})(?:[\w\-:.]|\{\w[\w\-]*\})*(?:, *.+?)?\]\]|anchor:(?:[\p{Alphabetic}_:]|\{\w[\w\-]*\})(?:[\w\-:.]|\{\w[\w\-]*\})*\[(?:\]|.*?[^\\]\]))",
             )
             .unwrap()
         });
@@ -1465,10 +1500,15 @@ impl<'a> Scanner<'a> {
     /// The length of the email address that starts here, if one does. Like Asciidoctor's, it
     /// starts a word, isn't part of a URL or a path, and isn't right after a formatting mark
     fn email_length(&self, at: usize) -> Option<usize> {
-        let length = email_address_length(self.source.get(at..)?)?;
+        let text = self.source.get(at..)?;
         let before = self.source[..at].chars().next_back();
-        let in_something = before.is_some_and(|c| c.is_alphanumeric() || "\\:/*_`#^~+".contains(c));
-        (!in_something).then_some(length)
+        if before.is_some_and(|c| c.is_alphanumeric() || "\\:/*_`#^~+".contains(c)) {
+            return None;
+        }
+        email_address_length(text).or_else(|| {
+            let length = address_with_attributes_length(text)?;
+            self.verbatim.is_none().then_some(length)
+        })
     }
 
     fn add_tag(&mut self) -> Result<Token, ScannerError> {
@@ -1801,6 +1841,7 @@ impl<'a> Scanner<'a> {
         let Some(after) = self.source[self.current..].strip_prefix('-') else {
             return false;
         };
+        let starts_reference = attribute_reference_length(after).is_some();
         let after = after.chars().next();
         let before = &self.source[..self.start];
         if before.is_empty() || before.ends_with(char::is_whitespace) {
@@ -1810,10 +1851,17 @@ impl<'a> Scanner<'a> {
         // like Asciidoctor, after a word; and, as prose has them, after the punctuation, quotation
         // marks or formatting that end one. After an opening mark it's an option (`--verbose`)
         let word = before.trim_end_matches(['"', '\'', '*', '_', '`', '#', '+']);
-        after.is_some_and(char::is_alphanumeric)
-            && word.ends_with(|c: char| {
-                is_in_word(c) || matches!(c, '.' | ',' | '!' | '?' | ')' | ']' | '”' | '’' | '»')
-            })
+        // (an attribute's value is taken for a word)
+        let ends_reference = word.ends_with('}')
+            && word
+                .rfind('{')
+                .is_some_and(|at| attribute_reference_length(&word[at..]) == Some(word.len() - at));
+        (after.is_some_and(char::is_alphanumeric) || starts_reference)
+            && (ends_reference
+                || word.ends_with(|c: char| {
+                    is_in_word(c)
+                        || matches!(c, '.' | ',' | '!' | '?' | ')' | ']' | '”' | '’' | '»')
+                }))
     }
 
     fn is_at_end(&self) -> bool {

@@ -65,6 +65,8 @@ impl Parser {
                 let end = token.lexeme.find(if is_macro { '[' } else { ',' });
                 end.unwrap_or(token.lexeme.len())
             }
+            // (the reference text is filled in when it is parsed)
+            TokenType::InlineAnchor => token.anchor_id_end(),
             _ => return token,
         };
         if token.lexeme[..end].contains('{') {
