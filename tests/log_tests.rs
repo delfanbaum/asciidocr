@@ -543,3 +543,38 @@ fn test_conditionals_nested_too_deeply_warn() {
         "{warnings:?}"
     );
 }
+
+/// A reference to something that isn't there is reported with its line
+#[rstest]
+#[case::attribute("a\nb {nope}\n", "Line 2: Missing document attribute: nope")]
+#[case::attribute_in_a_target(
+    "a\n\nlink:{nope}/x[b]\n",
+    "Line 3: Missing document attribute: nope"
+)]
+#[case::attribute_in_reference_text(
+    "a\n\n[#x,reftext={nope} b]\nc\n\n<<x>>\n",
+    "Line 3: Missing document attribute: nope"
+)]
+#[case::cross_reference("a\n\nb\nc *<<nope>>*\n", "Line 4: Unable to find xref: nope")]
+fn test_missing_references_have_a_line(#[case] adoc: &str, #[case] expected: &str) {
+    let mut logger = logger();
+    common::parsed_asg(adoc);
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert!(warnings.iter().any(|w| w == expected), "{warnings:?}");
+}
+
+/// Braces that can't hold an attribute's name are only braces
+#[rstest]
+#[case::empty("`println!(\"{}\")` {}\n")]
+#[case::hyphens("{-} {--x}\n")]
+fn test_braces_without_a_name_do_not_warn(#[case] adoc: &str) {
+    let mut logger = logger();
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(
+        html.contains(adoc.trim().rsplit(' ').next().unwrap()),
+        "{html}"
+    );
+    assert!(!std::iter::from_fn(|| logger.pop()).any(|record| record.args().contains("attribute")));
+}

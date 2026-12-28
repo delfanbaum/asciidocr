@@ -35,7 +35,10 @@ impl Parser {
                     return reference.to_string();
                 }
                 self.attribute_value(&found[1]).unwrap_or_else(|| {
-                    warn!("Missing document attribute: {}", &found[1]);
+                    warn!(
+                        "Line {}: Missing document attribute: {}",
+                        self.line, &found[1]
+                    );
                     found[0].to_string()
                 })
             })

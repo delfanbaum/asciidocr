@@ -1522,6 +1522,10 @@ impl<'a> Scanner<'a> {
     /// * begin with a word character (A-Z, a-z, 0-9, or _), and
     /// * only contain word characters and hyphens.
     fn starts_attribute_reference(&mut self) -> bool {
+        // (`{}`, say, in code)
+        if !is_in_word(self.peek()) {
+            return false;
+        }
         let current_placeholder = self.current;
         while (is_in_word(self.peek()) || self.peek() == '-') && !self.is_at_end() {
             self.current += 1

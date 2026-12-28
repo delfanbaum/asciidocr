@@ -304,7 +304,10 @@ impl Parser {
             }
             token.literal = Some(value);
         } else {
-            warn!("Missing document attribute: {}", attribute_target);
+            warn!(
+                "Line {}: Missing document attribute: {}",
+                token.line, attribute_target
+            );
         }
         // then add it as literal text
         self.parse_text(token)?;
@@ -503,6 +506,7 @@ impl Parser {
         {
             let mut parser = Parser::new_no_target_resolution(self.origin_directory.clone());
             parser.document_attributes = self.document_attributes.clone();
+            parser.line = line;
             // (the parser adds blocks to a graph, but this text is only inlines)
             let mut unused = Asg::new();
             for result in Scanner::new_fragment(&text) {

@@ -390,7 +390,8 @@ impl Inline {
                     iref.inlines = without_ids(ref_text)
                 }
             } else {
-                warn!("Unable to find xref: {}", iref.target)
+                let line = iref.location.first().map_or(0, |start| start.line);
+                warn!("Line {line}: Unable to find xref: {}", iref.target)
             }
         }
     }
