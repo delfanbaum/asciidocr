@@ -405,14 +405,17 @@ impl<'a> Scanner<'a> {
                 } else if let Some(length) = self.inline_anchor_length(self.start) {
                     self.add_inline_anchor(length)
                 } else if self.starts_attribution_line() {
-                    match self.source.as_bytes()[self.start + 1] as char {
-                        'N' => self.add_token(TokenType::NotePara, true, 0),
-                        'T' => self.add_token(TokenType::TipPara, true, 0),
-                        'I' => self.add_token(TokenType::ImportantPara, true, 0),
-                        'C' => self.add_token(TokenType::CautionPara, true, 0),
-                        'W' => self.add_token(TokenType::WarningPara, true, 0),
-                        _ => self.add_token(TokenType::ElementAttributes, true, 0),
-                    }
+                    let line = &self.source[self.start + 1..self.current];
+                    let label = line.split([']', ',', '#', '.', '%']).next();
+                    let token_type = match label.unwrap_or_default().trim() {
+                        "NOTE" => TokenType::NotePara,
+                        "TIP" => TokenType::TipPara,
+                        "IMPORTANT" => TokenType::ImportantPara,
+                        "CAUTION" => TokenType::CautionPara,
+                        "WARNING" => TokenType::WarningPara,
+                        _ => TokenType::ElementAttributes,
+                    };
+                    self.add_token(token_type, true, 0)
                 } else if self.peek() == '.' || self.starts_inline_id() {
                     self.add_inline_style()
                 } else {

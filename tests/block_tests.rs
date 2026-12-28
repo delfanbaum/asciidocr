@@ -1583,3 +1583,24 @@ fn test_deeply_nested_conditionals_stop() {
         "paragraph \"a\""
     );
 }
+
+/// Only the five labels make an admonition, not any line in brackets that starts like one
+#[rstest]
+#[case::paragraph("[Intro]\ntext\n", "paragraph \"text\"")]
+#[case::several_words("[Citation needed]\ntext\n", "paragraph \"text\"")]
+#[case::one_letter("[T]\ntext\n", "paragraph \"text\"")]
+#[case::longer_word("[NOTES]\ntext\n", "paragraph \"text\"")]
+#[case::listing("[Class]\n----\na\n----\n", "listing \"\na\n\"")]
+fn test_not_an_admonition_label(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+#[rstest]
+#[case::attributes("[NOTE,role=x]\ntext\n")]
+#[case::id("[TIP#x]\ntext\n")]
+#[case::role("[IMPORTANT.x]\ntext\n")]
+#[case::option("[CAUTION%x]\ntext\n")]
+#[case::space("[WARNING ]\ntext\n")]
+fn test_admonition_label_with_attributes(#[case] adoc: &str) {
+    assert_eq!(top_level_block_names(adoc), ["admonition"]);
+}
