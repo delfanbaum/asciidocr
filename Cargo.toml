@@ -5,7 +5,7 @@ members = ["python"]
 
 # shared by the crate and the Python package
 [workspace.package]
-version = "0.7.0-rc"
+version = "0.7.0"
 
 [package]
 name = "asciidocr"
