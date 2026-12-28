@@ -310,7 +310,9 @@ def test_images_directory(tmp_path):
     (tmp_path / "pics").mkdir()
     (tmp_path / "pics" / "pixel.png").write_bytes(PIXEL)
     image = "image::pixel.png[]\n"
-    document = asciidocr.parse(f":imagesdir: pics\n\n{image}", base_dir=tmp_path)
+    document = asciidocr.parse(
+        f":imagesdir: pics\n\n{image}", base_dir=tmp_path
+    )
     assert 'src="pics/pixel.png"' in document.to_html()
     assert len(media(document.to_docx_bytes())) == 1
     document = asciidocr.parse(
