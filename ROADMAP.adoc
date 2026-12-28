@@ -959,9 +959,9 @@ conformance becomes a number we track.
   it is output as written, in the ordinary font
 * [x] `+++text+++` inline passthroughs, and `[pass]` as a paragraph style
 * [x] Email autolinks and `mailto:`
-* [ ] The dashes in `--Name`, `a-- b` and `a --b` become em dashes; they should
-  stay as written, as in Asciidoctor (*decided* 2026-12-27). An existing scanner
-  test expects similar replacements, and has to change with them
+* [x] The dashes in `--Name`, `a-- b` and `a --b` became em dashes; they stay as
+  written, as in Asciidoctor (*decided* 2026-12-27). After closing punctuation or
+  formatting (`"So"--and`), which Asciidoctor leaves alone, they are still one
 * [x] `` `+*+` `` (a passthrough in backticks) came out as empty code spans
 * [ ] Quoted positional attributes: single quotes are kept (`[source,'python']`)
 * [ ] Backslash escapes (`\*x*`, `\...`, `\(C)`) leave the backslash in

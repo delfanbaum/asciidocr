@@ -717,3 +717,21 @@ fn test_xref_to_an_id_with_a_dot() {
 fn test_plus_signs(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(common::parsed_text(adoc), expected);
 }
+
+/// `--` with a space on one side only stays as written, and so does an option; it is an em dash
+/// after a word, or the punctuation or marks that end one
+#[rstest]
+#[case::starting_a_word("--Name\n", "--Name")]
+#[case::after_a_word("a-- b\n", "a-- b")]
+#[case::before_a_word("a --b\n", "a --b")]
+#[case::option_in_code("`--verbose`\n", "--verbose")]
+#[case::option_in_brackets("(--verbose)\n", "(--verbose)")]
+#[case::option_in_quotes("\"--verbose\"\n", "\"--verbose\"")]
+#[case::three_in_a_word("a---b\n", "a---b")]
+#[case::between_words("a--b 1--2\n", "a&#8212;b 1&#8212;2")]
+#[case::after_a_quote("\"So\"--and\n", "\"So\"&#8212;and")]
+#[case::after_formatting("*So*--and\n", "So&#8212;and")]
+#[case::after_punctuation("So!--and\n", "So!&#8212;and")]
+fn test_dashes(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(common::parsed_text(adoc), expected);
+}

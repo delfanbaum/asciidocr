@@ -1675,12 +1675,24 @@ impl<'a> Scanner<'a> {
         ["C)", "R)"].contains(&self.peeks_ahead(2)) || self.peeks_ahead(3) == "TM)"
     }
 
-    fn starts_text_symbol_replace_emdash(&mut self) -> bool {
-        let after_char = self.peeks_ahead(2).chars().last().unwrap();
-        // a spaced dash may end its line (but a line of `--` alone opens or closes a block)
-        let ends_line = after_char == '\n' && matches!(self.peek_back(), ' ' | '\t');
-        self.peek() == '-'
-            && (after_char.is_alphanumeric() || [' ', '\0'].contains(&after_char) || ends_line)
+    /// Whether the two dashes that start here are a dash: with space on both sides, or on neither
+    fn starts_text_symbol_replace_emdash(&self) -> bool {
+        let Some(after) = self.source[self.current..].strip_prefix('-') else {
+            return false;
+        };
+        let after = after.chars().next();
+        let before = &self.source[..self.start];
+        if before.is_empty() || before.ends_with(char::is_whitespace) {
+            // (a line of `--` alone opens or closes a block)
+            return after.is_none_or(|c| c == ' ' || (c == '\n' && before.ends_with([' ', '\t'])));
+        }
+        // like Asciidoctor, after a word; and, as prose has them, after the punctuation, quotation
+        // marks or formatting that end one. After an opening mark it's an option (`--verbose`)
+        let word = before.trim_end_matches(['"', '\'', '*', '_', '`', '#', '+']);
+        after.is_some_and(char::is_alphanumeric)
+            && word.ends_with(|c: char| {
+                is_in_word(c) || matches!(c, '.' | ',' | '!' | '?' | ')' | ']' | '”' | '’' | '»')
+            })
     }
 
     fn is_at_end(&self) -> bool {
@@ -3532,28 +3544,16 @@ mod tests {
     }
 
     #[rstest]
-    #[case("1", true)]
-    #[case("a", true)]
-    #[case("(", false)]
-    fn character_replacements_emdash_alpha_numeric(#[case] next_char: &str, #[case] pass: bool) {
-        let markup = format!("--{}", next_char);
-        let expected = Token::new_default(
-            TokenType::CharRef,
-            "--".to_string(),
-            Some("&#8212;".to_string()),
-            1,
-            1,
-            2,
-        );
-
-        let scanned: Vec<Token> = Scanner::new(&markup)
-            .filter_map(|result| result.as_ref().ok().cloned())
-            .collect();
-        if pass {
-            assert_eq!(scanned.first().unwrap(), &expected)
-        } else {
-            assert_ne!(scanned.first().unwrap(), &expected)
-        }
+    #[case("a--1", true)]
+    #[case("a--a", true)]
+    #[case("a--(", false)]
+    #[case("--a", false)]
+    #[case("a --b", false)]
+    fn character_replacements_emdash_alpha_numeric(#[case] markup: &str, #[case] is_dash: bool) {
+        let has_dash = Scanner::new(markup)
+            .filter_map(Result::ok)
+            .any(|token| token.token_type() == TokenType::CharRef);
+        assert_eq!(has_dash, is_dash);
     }
 
     #[test]
