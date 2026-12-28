@@ -613,3 +613,36 @@ fn test_passthrough_in_the_graph() {
     assert_eq!(raw["location"][1]["col"], 10);
     assert_eq!(json["blocks"][0]["inlines"][2]["location"][0]["col"], 11);
 }
+
+/// An attribute whose value refers to itself, or to one that isn't set, ends up as text or a link
+/// rather than being filled in for ever
+#[rstest]
+#[case::itself(":u: https://a.com/{u}\n\n{u}[T] b\n")]
+#[case::after_a_bracket(":u: https://a.com<{u}\n\n{u}[T] b\n")]
+#[case::in_brackets(":u: https://a.com[{u}[T]]\n\n{u}[{u}[T]] b\n")]
+#[case::in_turn(":u: link:{v}\n:v: {u}[T]\n:u: {v}\n\n{u}/{v}[{u}] b\n")]
+fn test_attributes_that_refer_to_themselves(#[case] adoc: &str) {
+    let outline = common::block_outline_with_timeout(adoc);
+    assert!(outline.contains('b'), "{outline}");
+}
+
+/// Text that only looks like a link that starts in an attribute
+#[rstest]
+#[case::brackets(":x: a\n\n{x}[b] {x}/c[d]\n", "a[b] a/c[d]")]
+#[case::unset("{x}[b]\n", "{x}[b]")]
+#[case::escaped(":x: a\n\n\\{x}[b] \\{x}\n", "{x}[b] {x}")]
+#[case::never_closed(":x: a\n\n{x}[b\n", "a[b")]
+#[case::in_passthrough(":x: https://a.com\n\npass:[{x}[b] c\n", "{x}[b c")]
+fn test_not_a_link_in_an_attribute(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(common::parsed_text(adoc), expected);
+}
+
+/// A URL in an attribute isn't a link of its own in another link's text
+#[test]
+fn test_no_link_in_a_link_from_an_attribute() {
+    let html = common::render_htmlbook_embedded_from_str(
+        ":u: https://a.com\n\nhttps://b.com[{u}] https://b.com[see {u}/c now,role=r]\n",
+    );
+    assert_eq!(html.matches("<a ").count(), 2, "{html}");
+    assert!(html.contains(">see https://a.com/c now</a>"), "{html}");
+}

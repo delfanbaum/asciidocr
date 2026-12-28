@@ -583,6 +583,15 @@ impl<'a> Scanner<'a> {
                 }
                 Ok(token)
             }
+            '\\' if self.starts_escaped_reference(self.start) => {
+                // so is an escaped attribute reference
+                self.current += 1;
+                let mut token = self.add_token(TokenType::Text, true, 0)?;
+                if self.verbatim.is_none() {
+                    token.literal = Some("{".to_string());
+                }
+                Ok(token)
+            }
             '\\' if self.peek() == ']' => {
                 self.current += 1;
                 self.add_token(TokenType::Text, true, 0)
@@ -609,6 +618,10 @@ impl<'a> Scanner<'a> {
                         self.current += 1
                     }
                     self.current += 1; // add the "}" at the end
+                    if let Some(length) = self.attribute_link_length() {
+                        self.current += length;
+                        return self.add_token_over_lines(TokenType::AttributeLink);
+                    }
                     self.add_token(TokenType::AttributeReference, false, 0)
                 } else {
                     self.add_text_until_next_markup()
@@ -1190,12 +1203,14 @@ impl<'a> Scanner<'a> {
         self.add_token(TokenType::Text, true, 0)
     }
 
-    /// Whether an anchor macro (`anchor:id[]`), or an escaped anchor of either form, starts here
+    /// Whether an anchor macro (`anchor:id[]`), or an escaped anchor or attribute reference, starts here
     /// (the brackets of `[[id]]` are seen to with the others)
     fn starts_anchor_or_escape(&self, at: usize) -> bool {
         match self.source.as_bytes()[at] {
             b'a' => self.inline_anchor_length(at).is_some(),
-            b'\\' => self.inline_anchor_length(at + 1).is_some(),
+            b'\\' => {
+                self.inline_anchor_length(at + 1).is_some() || self.starts_escaped_reference(at)
+            }
             _ => false,
         }
     }
@@ -1394,6 +1409,45 @@ impl<'a> Scanner<'a> {
         let check = self.source.as_bytes().get(self.current) == Some(&b'}');
         self.current = current_placeholder;
         check
+    }
+
+    /// Whether an escaped attribute reference (`\{name}`) starts here
+    fn starts_escaped_reference(&self, at: usize) -> bool {
+        self.source[at..].strip_prefix("\\{").is_some_and(|rest| {
+            let name = rest.trim_start_matches(|c| is_in_word(c) || c == '-');
+            name.len() < rest.len() && name.starts_with('}')
+        })
+    }
+
+    /// The length of what makes an attribute reference that was just read a link, if the
+    /// attribute has a URL in it: the rest of the URL, and the text in brackets (`{url}/a[text]`).
+    /// Only the parser knows what is in the attribute
+    fn attribute_link_length(&self) -> Option<usize> {
+        static REST: Lazy<Regex> = Lazy::new(|| {
+            Regex::new(r"^(?:(?:[/?#{]|://)[\p{Alphabetic}\d/?#{}:.,;!%&=@~$_\-]*)?").unwrap()
+        });
+        if self.verbatim.is_some() {
+            return None;
+        }
+        let rest = &self.source[self.current..];
+        let path = REST.find(rest)?.as_str();
+        if let Some(text) = rest[path.len()..].strip_prefix('[') {
+            let paragraph = text.split("\n\n").next().unwrap_or_default();
+            // a line that could be markup for a block isn't the link's
+            let is_text =
+                |line: &str| line.starts_with(char::is_alphanumeric) && !line.contains("::");
+            if let Some(length) = link_text::closing_bracket(paragraph)
+                && paragraph[..length].split('\n').skip(1).all(is_text)
+                // (a cell ends at its separator, whatever is around it)
+                && (!self.in_table() || !paragraph[..length].contains('|'))
+            {
+                return Some(path.len() + length + 2);
+            }
+        }
+        // punctuation at the end isn't part of a URL (and could be a description list's `::`)
+        let path = path.trim_end_matches([':', '.', ',', ';', '!', '?', '_']);
+        // (attributes one after the other are only a link if a URL goes on after them)
+        (path.contains('/')).then_some(path.len())
     }
 
     /// Checks for CharRefs, i.e., &plus; type things

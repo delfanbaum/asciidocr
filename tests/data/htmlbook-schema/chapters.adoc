@@ -35,3 +35,8 @@ Write to me@example.com, or mailto:me@example.com[with a subject,The subject]. A
 
 [pass]
 <p>A passthrough paragraph</p>
+
+:site: https://example.com
+:cover: image
+
+A link that starts in an attribute: {site}/a[Text], {site}, and an image:{cover}.png[image].

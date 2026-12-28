@@ -133,6 +133,7 @@ impl Token {
                 | TokenType::InlineAnchor
                 | TokenType::InlinePassthrough
                 | TokenType::LinkMacro
+                | TokenType::AttributeLink
                 | TokenType::LinkMacroWithAttributes
                 | TokenType::Hyperlink
                 | TokenType::Email
@@ -168,6 +169,7 @@ impl Token {
     pub(crate) fn closes_passthrough_at(&self) -> Option<usize> {
         let has_bracket = match self.token_type {
             TokenType::InlineAnchor
+            | TokenType::AttributeLink
             | TokenType::LinkMacroWithAttributes
             | TokenType::InlinePassthrough => true,
             TokenType::InlineStyle => self.lexeme.starts_with("[#"),
@@ -301,6 +303,7 @@ impl Token {
                     | TokenType::LineContinuation
                     | TokenType::LinkMacro
                     | TokenType::LinkMacroWithAttributes
+                    | TokenType::AttributeLink
                     | TokenType::Hyperlink
                     | TokenType::CrossReference
                     | TokenType::InlineAnchor
@@ -477,6 +480,7 @@ pub enum TokenType {
     TocMacro, // toc::[]
     InlineImageMacro,
     LinkMacro,
+    AttributeLink, // what is a link if the attribute has a URL in it: {url}/a[text]
     LinkMacroWithAttributes, // all of it: https://example.com[text,role=x]
     FootnoteMacro, // requires a second pass? OR: do some kind of `self.last_token` check on the
     PassthroughInlineMacro,

@@ -1292,7 +1292,7 @@ fn test_non_ascii_table_cells(#[case] adoc: &str, #[case] expected: &str) {
 
 /// An attribute's value is everything after its name, colons included
 #[rstest]
-#[case::url(":a: https://example.com/a\n\n{a}\n", "https://example.com/a")]
+#[case::path(":a: x:y//z:/a\n\n{a}\n", "x:y//z:/a")]
 #[case::time(":a: 10:30\n\n{a}\n", "10:30")]
 #[case::sentence(":a: Part 1: Intro\n\n{a}\n", "Part 1: Intro")]
 #[case::same_as_name(":a: a\n\n{a}\n", "a")]

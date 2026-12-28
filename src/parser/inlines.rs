@@ -16,6 +16,21 @@ use crate::{
 
 use super::Parser;
 
+/// Whether this is the start of a URL, or of a `link:` or `mailto:` macro
+fn starts_url(text: &str) -> bool {
+    ["http://", "https://", "link:", "mailto:"]
+        .iter()
+        .any(|scheme| text.starts_with(scheme))
+        && !text.contains(char::is_whitespace)
+}
+
+/// Whether there could be a link, an image or a cross reference in an attribute's value
+fn has_link(value: &str) -> bool {
+    ["://", "@", "link:", "image:", "<<"]
+        .iter()
+        .any(|markup| value.contains(markup))
+}
+
 impl Parser {
     pub(super) fn parse_inline_element_attributes(
         &mut self,
@@ -96,9 +111,14 @@ impl Parser {
         Ok(())
     }
 
+    /// Whether the text of a link is being read, which can't have another link in it
+    fn in_link_text(&self) -> bool {
+        self.inline_stack.iter().any(Inline::holds_open_link)
+    }
+
     /// An email address is a link to write to it, unless it is in the text of a link already
     pub(super) fn parse_email(&mut self, token: Token) -> Result<(), ParserError> {
-        if self.inline_stack.iter().any(Inline::holds_open_link) {
+        if self.in_link_text() {
             return self.parse_text(token);
         }
         self.push_link(Inline::InlineRef(InlineRef::new_link_from_email_token(
@@ -235,6 +255,7 @@ impl Parser {
     pub(super) fn parse_attribute_reference(
         &mut self,
         mut token: Token,
+        asg: &mut Asg,
     ) -> Result<(), ParserError> {
         // the "{attribute}"
         let attribute_ref = token.text();
@@ -247,10 +268,14 @@ impl Parser {
             // a built-in attribute that is a character reference is one in the text too
             let is_reference = value.starts_with("&#")
                 && built_in_attribute(&attribute_target.to_lowercase()) == Some(value.as_str());
-            token.literal = Some(value);
             if is_reference {
+                token.literal = Some(value);
                 return self.parse_charref(token);
             }
+            if has_link(&value) && !self.in_link_text() {
+                return self.parse_links_in_value(&value, &token, asg);
+            }
+            token.literal = Some(value);
         } else {
             warn!("Missing document attribute: {}", attribute_target);
         }
@@ -278,6 +303,82 @@ impl Parser {
         let offset = col + token.lexeme.len() - text.len() - 3;
         self.parse_reference_text(&text, line, offset, asg)?;
         self.parse_inline_macro_close(token)
+    }
+
+    /// An attribute reference with the rest of a URL or a link's text after it
+    /// (`{url}/a[text]`), which is a link if the attribute has the start of a URL
+    pub(super) fn parse_attribute_link(
+        &mut self,
+        token: Token,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
+        let (line, offset) = (token.line, token.startcol - 1);
+        let (target, text) = token
+            .lexeme
+            .split_at(token.lexeme.find('[').unwrap_or(token.lexeme.len()));
+        let end = target.find('}').map_or(target.len(), |end| end + 1);
+        let (reference, path) = target.split_at(end);
+        let is_url = self
+            .attribute_value(&reference[1..end - 1])
+            .is_some_and(|value| starts_url(&format!("{value}{path}")));
+        if is_url && !self.in_link_text() {
+            let target = self.fill_in_attributes(target);
+            // (one that still has a reference in it would be read as this again)
+            if starts_url(&target) && !target.contains('{') {
+                return self.parse_reference_text(&format!("{target}{text}"), line, offset, asg);
+            }
+        }
+        // it isn't: the attribute's value, then text
+        let mut value = token.clone();
+        value.token_type = TokenType::AttributeReference;
+        value.lexeme = reference.to_string();
+        value.literal = None;
+        value.endcol = token.startcol + reference.len() - 1;
+        self.parse_attribute_reference(value, asg)?;
+        let mut rest = token.clone();
+        rest.make_text();
+        let mut start = end;
+        if path.is_empty() {
+            // the bracket by itself, so that it isn't read as the start of an attribute list
+            rest.lexeme = "[".to_string();
+            rest.literal = Some("[".to_string());
+            rest.startcol += start;
+            rest.endcol = rest.startcol;
+            start += 1;
+            self.token_into(rest, asg)?;
+        }
+        self.parse_reference_text(&token.lexeme[start..], line, offset + start, asg)
+    }
+
+    /// Parses an attribute's value that has a link in it (or an image, or a reference). As in
+    /// Asciidoctor, there is no formatting in one
+    fn parse_links_in_value(
+        &mut self,
+        value: &str,
+        reference: &Token,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
+        let mut in_macro = false;
+        for result in Scanner::new_fragment(value) {
+            let mut token = result.map_err(ParserError::Scanner)?;
+            match token.token_type() {
+                TokenType::Eof => continue,
+                TokenType::LinkMacro => in_macro = true,
+                TokenType::InlineMacroClose if in_macro => in_macro = false,
+                TokenType::LinkMacroWithAttributes
+                | TokenType::Hyperlink
+                | TokenType::Email
+                | TokenType::InlineImageMacro
+                | TokenType::CrossReference => {}
+                _ => token.make_text(),
+            }
+            token.line = reference.line;
+            token.startcol += reference.startcol - 1;
+            token.endcol += reference.startcol - 1;
+            token.file_stack.clone_from(&reference.file_stack);
+            self.token_into(token, asg)?;
+        }
+        Ok(())
     }
 
     /// Parses the text of a link or cross reference that was scanned whole, into the open

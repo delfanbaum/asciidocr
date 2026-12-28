@@ -496,7 +496,8 @@ impl Parser {
             | TokenType::CloseSingleQuote => self.parse_text(token),
 
             // references
-            TokenType::AttributeReference => self.parse_attribute_reference(token),
+            TokenType::AttributeReference => self.parse_attribute_reference(token, asg),
+            TokenType::AttributeLink => self.parse_attribute_link(token, asg),
             TokenType::CrossReference => self.parse_cross_reference(token, asg),
             TokenType::Include => self.parse_include(token, asg),
             // (`token_into` has parsed what it holds)

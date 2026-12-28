@@ -988,8 +988,12 @@ conformance becomes a number we track.
 * [x] Built-in attributes: `+{nbsp}+`, `+{zwsp}+`, `+{amp}+` and the like
 * [x] Attribute references in link targets, image and include paths, attribute
   lists and other attributes' values
-* [ ] Links that start in an attribute (`+{url}[Text]+`), and URLs and email
-  addresses in attributes' values
+* [x] Links that start in an attribute (`+{url}[Text]+`), and links, email
+  addresses, images and cross references in attributes' values
+* [ ] `:imagesdir:`, the folder that image paths start from
+* [ ] Other things in attributes' values: replacements (`(C)`, `--`, curly
+  apostrophes), footnotes and `+pass:[]+`; also an attribute as an anchor's ID
+  (`+[[{id}]]+`), and one before an `@` (`+{name}@example.com+`)
 * [ ] `+pass:q[]+` (a passthrough with substitutions) keeps its markup
 * [x] `+=>+` wasn't replaced by an arrow. (In inline code, arrows stay as written)
 * [ ] Text between single plus signs is formatted, and set as
