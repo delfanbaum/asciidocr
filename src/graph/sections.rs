@@ -170,9 +170,7 @@ impl Classifier<'_> {
         let mut siblings = 0;
         for block in blocks {
             let Block::Section(section) = block else {
-                if let Some(children) = block.child_blocks_mut() {
-                    self.classify(children, parent);
-                }
+                // (no other block has sections in it)
                 continue;
             };
             section.kind = SectionKind::of(section, self.doctype);

@@ -37,11 +37,8 @@ impl DocxWriter {
         };
         let title = Run::new().add_text(decode_references(&contents.title));
         let levels = contents.levels;
-        // (a chapter after it starts a page, as it does after any block)
-        self.blocks_start
-            .get_or_insert(docx.document.children.len());
         self.add_contents(docx, Paragraph::new().add_run(title), levels);
-        // a book's text starts on a page of its own
+        // a book's text, or its first chapter, starts on a page of its own
         if self.layout.is_book() {
             self.page_break_before = true;
         }
