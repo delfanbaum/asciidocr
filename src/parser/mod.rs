@@ -483,14 +483,12 @@ impl Parser {
             TokenType::Strong
             | TokenType::Mark
             | TokenType::Monospace
-            | TokenType::Literal
             | TokenType::Emphasis
             | TokenType::Superscript
             | TokenType::Subscript
             | TokenType::UnconstrainedStrong
             | TokenType::UnconstrainedMark
             | TokenType::UnconstrainedMonospace
-            | TokenType::UnconstrainedLiteral
             | TokenType::UnconstrainedEmphasis => self.parse_inline_span(token),
 
             // replacements -- done on token.text()

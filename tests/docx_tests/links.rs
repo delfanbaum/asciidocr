@@ -261,3 +261,12 @@ fn cross_references_to_other_documents_are_links() {
     assert!(links.contains(r#"Target="dir/other.docx""#), "{links}");
     assert!(document.contains(">other.docx<"), "{document}");
 }
+
+/// Text between plus signs is ordinary text, as written
+#[test]
+fn plain_text_has_no_formatting() {
+    let runs = rendered_docx_runs("+*a* &amp;+ and `+*b*+`\n");
+    let text: String = runs[0].iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(text, "*a* &amp; and *b*");
+    assert!(runs[0].iter().all(|run| !run.bold));
+}

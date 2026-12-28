@@ -142,8 +142,6 @@ impl Token {
                 | TokenType::PassthroughInlineMacro
                 | TokenType::InlineMacroClose
                 | TokenType::LineContinuation
-                | TokenType::Literal
-                | TokenType::UnconstrainedLiteral
         )
     }
 
@@ -297,9 +295,7 @@ impl Token {
         self.is_inline()
             || matches!(
                 self.token_type(),
-                TokenType::Literal
-                    | TokenType::UnconstrainedLiteral
-                    | TokenType::Superscript
+                TokenType::Superscript
                     | TokenType::Subscript
                     | TokenType::LineContinuation
                     | TokenType::LinkMacro
@@ -464,7 +460,6 @@ pub enum TokenType {
     Strong,   // TK Handle bounded characters, e.g., **Some**thing -> <b>Some</b>thing
     Emphasis, // same applies above
     Monospace,
-    Literal,
     Mark, // #text# or [.class]#text#
 
     Superscript, // ^super^
@@ -474,7 +469,6 @@ pub enum TokenType {
     UnconstrainedStrong, // TK Handle bounded characters, e.g., **Some**thing -> <b>Some</b>thing
     UnconstrainedEmphasis, // same applies above
     UnconstrainedMonospace,
-    UnconstrainedLiteral,
     UnconstrainedMark, // #text# or [.class]#text#
 
     // inline macros
@@ -486,7 +480,7 @@ pub enum TokenType {
     LinkMacroWithAttributes, // all of it: https://example.com[text,role=x]
     FootnoteMacro, // requires a second pass? OR: do some kind of `self.last_token` check on the
     PassthroughInlineMacro,
-    InlinePassthrough, // all of it: +++<b>text</b>+++
+    InlinePassthrough, // all of it: +++<b>text</b>+++, or +*text*+, whose text is only plain
     InlineMacroClose,
 
     // garden-variety text

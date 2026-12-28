@@ -2,6 +2,8 @@
 
 use crate::scanner::link_text;
 use log::warn;
+use once_cell::sync::Lazy;
+use regex::Regex;
 
 use crate::scanner::{Token, TokenType};
 use crate::{errors::ParserError, scanner::Scanner};
@@ -144,19 +146,44 @@ impl Parser {
         Ok(())
     }
 
-    /// `+++<b>text</b>+++`, whose text is output as it is
+    /// `+++<b>text</b>+++`, whose text is output as it is, or `+*text*+` (or `++*text*++`), whose
+    /// text is text, without formatting
     pub(super) fn parse_inline_passthrough(&mut self, token: Token) -> Result<(), ParserError> {
-        let inside = token.lexeme[3..token.lexeme.len() - 3].to_string();
+        let lexeme = &token.lexeme;
+        let is_raw = lexeme.len() >= 6 && lexeme.starts_with("+++") && lexeme.ends_with("+++");
+        let (name, marks) = match lexeme.starts_with("++") {
+            _ if is_raw => (InlineLiteralName::Raw, 3),
+            true => (InlineLiteralName::Text, 2),
+            false => (InlineLiteralName::Text, 1),
+        };
+        // like Asciidoctor, plus signs further into code are part of it (`a +*+ b`)
+        if marks == 1
+            && self
+                .inline_stack
+                .back()
+                .is_some_and(Inline::is_in_code_text)
+        {
+            let mut text = token;
+            text.make_text();
+            return self.parse_text(text);
+        }
+        let mut inside = lexeme[marks..lexeme.len() - marks].to_string();
+        if !is_raw {
+            // (text can have character references in it, which these aren't)
+            static REFERENCE: Lazy<Regex> = Lazy::new(|| Regex::new(r"&(#?\w+;)").unwrap());
+            inside = REFERENCE.replace_all(&inside, "&amp;$1").into_owned();
+        }
         let end = token.closing_bracket();
         let mut location = token.locations();
         if let Some(last) = location.last_mut() {
             (last.line, last.col) = (end.line, end.endcol);
         }
-        self.push_link(Inline::InlineLiteral(InlineLiteral::new(
-            InlineLiteralName::Raw,
-            inside,
-            location,
-        )));
+        let text = InlineLiteral::new(name, inside, location);
+        let inline = match self.inline_style.take() {
+            Some(style) => Inline::InlineSpan(InlineSpan::new_styled(text, style)),
+            None => Inline::InlineLiteral(text),
+        };
+        self.push_link(inline);
         Ok(())
     }
 

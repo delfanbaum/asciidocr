@@ -325,3 +325,9 @@ fn test_xref_macros() {
         "Text other.adoc [a]"
     );
 }
+
+/// Text between plus signs has no formatting, and a reference in it is as written
+#[test]
+fn test_plain_text() {
+    assert_eq!(plain("+*a* &amp; {b}+\n").trim(), "*a* &amp; {b}");
+}

@@ -127,6 +127,17 @@ impl Inline {
         }
     }
 
+    /// Whether this is code that is still open and has text in it, or an open span with some inside
+    pub(crate) fn is_in_code_text(&self) -> bool {
+        match self {
+            Inline::InlineSpan(span) if span.open => {
+                (matches!(span.variant, InlineSpanVariant::Code) && !span.inlines.is_empty())
+                    || span.inlines.last().is_some_and(Inline::is_in_code_text)
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         match self {
             Inline::InlineSpan(span) => span.open,
@@ -437,6 +448,19 @@ impl InlineSpan {
         span
     }
 
+    /// A span for a style that isn't on a mark, but on text without formatting (`[.role]+text+`)
+    pub(crate) fn new_styled(text: InlineLiteral, style: ElementMetadata) -> Self {
+        let mut span = Self::new(
+            InlineSpanVariant::Mark,
+            InlineSpanForm::Constrained,
+            text.location.clone(),
+        );
+        span.open = false;
+        span.metadata = Some(style);
+        span.inlines.push(Inline::InlineLiteral(text));
+        span
+    }
+
     fn span_from_token(token: Token) -> Self {
         match token.token_type() {
             TokenType::Strong => Self::new(
@@ -450,11 +474,6 @@ impl InlineSpan {
                 token.locations(),
             ),
             TokenType::Monospace => Self::new(
-                InlineSpanVariant::Code,
-                InlineSpanForm::Constrained,
-                token.locations(),
-            ),
-            TokenType::Literal => Self::new(
                 InlineSpanVariant::Code,
                 InlineSpanForm::Constrained,
                 token.locations(),
@@ -486,11 +505,6 @@ impl InlineSpan {
                 token.locations(),
             ),
             TokenType::UnconstrainedMonospace => Self::new(
-                InlineSpanVariant::Code,
-                InlineSpanForm::Unconstrained,
-                token.locations(),
-            ),
-            TokenType::UnconstrainedLiteral => Self::new(
                 InlineSpanVariant::Code,
                 InlineSpanForm::Unconstrained,
                 token.locations(),

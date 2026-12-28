@@ -359,15 +359,14 @@ impl<'a> Scanner<'a> {
                                 self.add_token(TokenType::BlockContinuation, false, 0)
                             } else if self.peek_back() == ' ' && ends_line {
                                 self.add_token(TokenType::LineContinuation, false, 0)
-                            } else if let Some(length) = self.inline_passthrough_length() {
+                            } else if let Some(length) = self
+                                .inline_passthrough_length()
+                                .or_else(|| self.plain_text_length())
+                            {
                                 self.current = self.start + length;
                                 self.add_token_over_lines(TokenType::InlinePassthrough)
                             } else {
-                                self.handle_inline_formatting(
-                                    c,
-                                    TokenType::Literal,
-                                    TokenType::UnconstrainedLiteral,
-                                )
+                                self.add_text_until_next_markup()
                             }
                         }
                         '_' => self.handle_inline_formatting(
@@ -986,7 +985,51 @@ impl<'a> Scanner<'a> {
             return None;
         }
         let length = text.find("+++")?;
-        let inside = &text[..length];
+        self.fits_in_paragraph(&text[..length])
+            .then_some(length + 6)
+    }
+
+    /// The length of the text between plus signs (`+*text*+`, or `++*text*++`, which can be inside
+    /// a word) that starts at this token, if there is any. It is output without formatting
+    fn plain_text_length(&self) -> Option<usize> {
+        let before = self.source[..self.start].chars().next_back();
+        if self.verbatim.is_some() || before == Some('\\') {
+            return None;
+        }
+        let rest = &self.source[self.start..];
+        let paragraph = rest.split("\n\n").next().unwrap_or_default();
+        if let Some(text) = paragraph.strip_prefix("++")
+            && let Some(length) = text.find("++").filter(|length| *length > 0)
+        {
+            return self
+                .fits_in_paragraph(&text[..length])
+                .then_some(length + 4);
+        }
+        // like other marks, single ones aren't inside words, or beside spaces
+        if before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '+' | ';' | ':')) {
+            return None;
+        }
+        let text = paragraph.strip_prefix('+')?;
+        if text.starts_with(|c: char| c.is_whitespace() || c == '+') {
+            return None;
+        }
+        // (in code, the marks are just inside the code's own)
+        let in_code = before == Some('`');
+        let (length, _) = text.match_indices('+').find(|(at, _)| {
+            let after = text[at + 1..].chars().next();
+            !text[..*at].ends_with(char::is_whitespace)
+                && !after.is_some_and(char::is_alphanumeric)
+                && (!in_code || after == Some('`'))
+        })?;
+        if in_code && text[..length].contains('`') {
+            return None;
+        }
+        self.fits_in_paragraph(&text[..length])
+            .then_some(length + 2)
+    }
+
+    /// Whether the text between two marks doesn't have the end of the paragraph (or the cell) in it
+    fn fits_in_paragraph(&self, inside: &str) -> bool {
         let ends_paragraph = |line: &str| {
             let line = line.trim_end();
             let first = line.chars().next();
@@ -999,13 +1042,13 @@ impl<'a> Scanner<'a> {
         };
         let mut lines = inside.split('\n').skip(1).peekable();
         while let Some(line) = lines.next() {
-            // (the last piece isn't a whole line: the `+++` follows it)
+            // (the last piece isn't a whole line: the closing mark follows it)
             if lines.peek().is_some() && ends_paragraph(line) {
-                return None;
+                return false;
             }
         }
         // (a cell ends at its separator, whatever is around it)
-        (!self.in_table() || !inside.contains('|')).then_some(length + 6)
+        !self.in_table() || !inside.contains('|')
     }
 
     /// The length of what is between a macro's brackets, whose `[` is just before `at`, if it can be
@@ -2170,7 +2213,6 @@ mod tests {
     #[case('*', TokenType::Strong)]
     #[case('_', TokenType::Emphasis)]
     #[case('`', TokenType::Monospace)]
-    #[case('+', TokenType::Literal)]
     #[case('^', TokenType::Superscript)]
     #[case('~', TokenType::Subscript)]
     #[case('#', TokenType::Mark)]
@@ -2212,7 +2254,6 @@ mod tests {
     #[case::emphasis(String::from("__"), TokenType::UnconstrainedEmphasis)]
     #[case::monospace(String::from("``"), TokenType::UnconstrainedMonospace)]
     #[case::mark(String::from("##"), TokenType::UnconstrainedMark)]
-    #[case::mark(String::from("++"), TokenType::UnconstrainedLiteral)]
     fn inline_formatting_doubles(#[case] markup_str: String, #[case] expected_token: TokenType) {
         let markup = format!("Somx{}bar{}bar.", markup_str, markup_str);
         let expected_tokens = vec![
@@ -2249,7 +2290,6 @@ mod tests {
     #[rstest]
     #[case('*', TokenType::Strong)]
     #[case('`', TokenType::Monospace)]
-    #[case('+', TokenType::Literal)]
     #[case('^', TokenType::Superscript)]
     #[case('~', TokenType::Subscript)]
     #[case('#', TokenType::Mark)]

@@ -42,3 +42,5 @@ Write to me@example.com, or mailto:me@example.com[with a subject,The subject]. A
 A link that starts in an attribute: {site}/a[Text], {site}, and an image:{cover}.png[image].
 
 See xref:anchors-and-links[this section], xref:anchor[] and xref:other.adoc#x[another book].
+
+Plain +*text*+, plain [.role]+text+ with a role, and `+*code*+`.

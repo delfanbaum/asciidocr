@@ -702,3 +702,18 @@ fn test_xref_to_an_id_with_a_dot() {
     assert!(html.contains(r##"href="#v1.0">Version</a>"##), "{html}");
     assert!(html.contains(r#"href="notes.pdf">notes.pdf</a>"#), "{html}");
 }
+
+/// Plus signs that aren't around plain text, or that stay in code
+#[rstest]
+#[case::spaces("a + b + c\n", "a + b + c")]
+#[case::in_words("1+1+1 a+b+\n", "1+1+1 a+b+")]
+#[case::never_closed("+a b\n", "+a b")]
+#[case::over_paragraphs("+a\n\nb+\n", "+ab+")]
+#[case::over_cells("|===\n|+a|b+\n|===\n", "+ab+")]
+#[case::two_codes("`+a` `a+`\n", "+a a+")]
+#[case::further_into_code("`a +*+ b`\n", "a +*+ b")]
+#[case::in_italics("_+*a*+_\n", "*a*")]
+#[case::closes_passthrough("pass:[+a]+ b\n", "+a+ b")]
+fn test_plus_signs(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(common::parsed_text(adoc), expected);
+}

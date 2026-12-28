@@ -1,0 +1,32 @@
+:x: value
+
+As written: +text+, +a *b* 'c' -> (C) -- d...+, +{x}+, +<b>&amp;+ and +https://example.com[Text]+.
+Over +two
+lines+, (+in parentheses+), *+_bold_+* and +one+ +two+.
+
+In code: `+*+`, `+a *b*+`, `+{x}+`, `+<b>+`, `+a -> b+`, `+a+b+` and `a +*+ b`.
+
+Doubled: ++a *b*++, in a w++*or*++d and `++*a*++`.
+
+Not marks: a + b + c, 1+1+1, `+a`, C++ and +a.
+
+With a role: [.r]+*a*+ and [.r]`+*a*+`.
+
+In a link, https://example.com[+*a*+], and a footnote.footnote:[+*a*+]
+
+* +*a*+
+
++a+:: Term
+
+|===
+|+*a*+ |`+*+`
+|===
+
+[verse]
++*a*+ and `+*b*+`
+
+----
++a+ `+b+`
+----
+
+== Heading with +*a*+

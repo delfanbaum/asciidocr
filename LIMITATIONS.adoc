@@ -96,8 +96,6 @@ stylesheet. Known gaps:
   cells)
 * A listing or other verbatim block that is never closed runs to the end of the
   document (with a warning), even inside another delimited block
-* Text between single plus signs is set as code, and marks inside it still format
-  it; use `pass:[]`
 * In an attribute's value, links, images and cross references work, but
   replacements (`(C)`, `--`), footnotes and `pass:[]` stay as written
 * `ifdef::` and `ifndef::` only know the attributes that the document (or `-a`) sets, and not
