@@ -1031,7 +1031,7 @@ researched and, if it's ready, its pass count is published.
 == 0.7.1: Edge cases
 
 Theme: the smaller differences from Asciidoctor, which few documents run into
-(*moved* out of 0.7 on 2026-12-27).
+(*moved* out of 0.7 on 2026-12-27), and nicer epigraphs in DOCX.
 
 === Blocks (S each)
 
@@ -1092,6 +1092,13 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 * [ ] A mark between a letter and a space (`b_ x`) can open a span
 * [ ] A bare URL stops before any `>` (`http://x.com->here` splits there), and
   loses a quotation mark at its end (`?q="a"`)
+
+=== DOCX (S)
+
+* [ ] Make epigraphs look nicer: a quote with the `[epigraph]` style is written
+  like any other quote, with its attribution as an ordinary line below. *Decide*
+  first how one should look (indents, alignment, italics, space around it), and
+  give it a Word style of its own, so that writers can change it
 
 == Beyond 0.7
 
