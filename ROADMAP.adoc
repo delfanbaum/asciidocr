@@ -1133,6 +1133,16 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   and for other places epigraphs go: a page of several epigraphs at the front of
   a book, for example
 
+=== GitHub issues (S each)
+
+* [ ] https://github.com/delfanbaum/asciidocr/issues/52[#52]: `[epigraph, Dante,
+  Inferno]` above a quote block loses its attribution and citation, in every
+  backend; `[quote, ...]` keeps them. (Before the nicer epigraphs in DOCX, which
+  need the attribution)
+* [ ] https://github.com/delfanbaum/asciidocr/issues/53[#53]: make
+  `LeafBlock::inlines_mut()` public, so that a program can change a paragraph's
+  text (an inline image's path, or a link) before rendering it
+
 === From the 0.7 code review (S each)
 
 * [ ] Thousands of links that never close in one paragraph (`https://a.com[x`)
