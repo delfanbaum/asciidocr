@@ -9,7 +9,8 @@ pub static CHARREF_MAP: Lazy<Mutex<HashMap<String, &'static str>>> = Lazy::new(|
     m.insert(String::from("&#160;"), " ");
     m.insert(String::from("&mdash;"), "—");
     m.insert(String::from("&#8212;"), "—");
-    m.insert(String::from("&ndash;"), "—");
+    m.insert(String::from("&ndash;"), "–");
+    m.insert(String::from("&#8211;"), "–");
     m.insert(String::from("&dollar;"), "$");
     m.insert(String::from("&amp;"), "&");
     m.insert(String::from("&#38;"), "&");
@@ -31,7 +32,7 @@ pub static CHARREF_MAP: Lazy<Mutex<HashMap<String, &'static str>>> = Lazy::new(|
     m.insert(String::from("&#8658;"), "⇒");
     m.insert(String::from("&#8592;"), "←");
     m.insert(String::from("&#8656;"), "⇐");
-    m.insert(String::from("&#sect;"), "§");
+    m.insert(String::from("&sect;"), "§");
     m.insert(String::from("&#167;"), "§");
     m.insert(String::from("&euro;"), "€");
     m.insert(String::from("&#8364;"), "€");
