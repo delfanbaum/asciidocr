@@ -978,7 +978,8 @@ conformance becomes a number we track.
   the title has a space in it, and aren't found otherwise
 * [x] A URL in angle brackets (`<https://x.com>`) kept them
 * [ ] Some highlights with a role (`+([.note]#text#)+`) in a long document are
-  left as text; not yet reduced to a small example
+  left as text; not yet reduced to a small example. (One with a footnote, an
+  image or a line break in it was, which is fixed; check that document again)
 
 === Robustness (S each)
 
@@ -1075,8 +1076,8 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 
 === Inlines (S each)
 
-* [ ] A mark that is never closed in a link's text (`+https://x.com[x^2]+`) formats
-  the rest of it; it should be text
+* [x] A mark that is never closed in a link's text (`+https://x.com[x^2]+`) formatted
+  the rest of it; it's text
 * [ ] Apostrophes in bare URLs and link targets stay straight
   (`http://x.com/it's`); Asciidoctor curls them there too, in the `href` as well
 * [ ] `::` in a code span (`` `http::` ``) makes a link, and `+* Term:: text+`

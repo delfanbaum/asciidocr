@@ -62,13 +62,6 @@ impl PartialEq for Inline {
 }
 
 impl Inline {
-    pub(crate) fn push_inline(&mut self, child: Inline) {
-        match self {
-            Inline::InlineSpan(span) => span.inlines.push(child),
-            Inline::InlineRef(iref) => iref.inlines.push(child),
-            _ => panic!("Inlines of type {} do not accept child inlines!", self),
-        }
-    }
     /// Where the inline starts and ends in the source
     pub fn locations(&self) -> Vec<Location> {
         match &self {
@@ -76,23 +69,6 @@ impl Inline {
             Inline::InlineRef(iref) => iref.location.clone(),
             Inline::InlineLiteral(lit) => lit.location.clone(),
             Inline::InlineBreak(linebreak) => linebreak.location.clone(),
-        }
-    }
-
-    pub(crate) fn reconcile_locations(&mut self, other_locs: Vec<Location>) {
-        match self {
-            Inline::InlineSpan(inline) => {
-                inline.location = Location::reconcile(inline.location.clone(), other_locs)
-            }
-            Inline::InlineRef(inline) => {
-                inline.location = Location::reconcile(inline.location.clone(), other_locs)
-            }
-            Inline::InlineLiteral(inline) => {
-                inline.location = Location::reconcile(inline.location.clone(), other_locs)
-            }
-            Inline::InlineBreak(inline) => {
-                inline.location = Location::reconcile(inline.location.clone(), other_locs)
-            }
         }
     }
 
@@ -127,12 +103,59 @@ impl Inline {
         }
     }
 
+    /// The open span that this is, or that is directly inside this link's text, if any
+    pub(crate) fn open_span(&self) -> Option<&InlineSpan> {
+        match self {
+            Inline::InlineSpan(span) if span.open => Some(span),
+            Inline::InlineRef(iref) if iref.open => iref.inlines.last()?.open_span(),
+            _ => None,
+        }
+    }
+
+    /// [`open_span`](Self::open_span), to change it
+    pub(crate) fn open_span_mut(&mut self) -> Option<&mut InlineSpan> {
+        match self {
+            Inline::InlineSpan(span) if span.open => Some(span),
+            Inline::InlineRef(iref) if iref.open => iref.inlines.last_mut()?.open_span_mut(),
+            _ => None,
+        }
+    }
+
+    /// Closes the innermost macro still open here (a link or a footnote, which may be in a span, or
+    /// in each other), at its `]`. Returns whether there was one
+    pub(crate) fn close_open_macro(&mut self, bracket: &Token) -> bool {
+        let is_macro = self.is_open_macro();
+        let (inlines, location) = match self {
+            Inline::InlineSpan(span) if span.open => (&mut span.inlines, &mut span.location),
+            Inline::InlineRef(iref) if iref.open => (&mut iref.inlines, &mut iref.location),
+            _ => return false,
+        };
+        let in_child = inlines
+            .last_mut()
+            .is_some_and(|child| child.close_open_macro(bracket));
+        if in_child || !is_macro {
+            return in_child;
+        }
+        // spans left open inside it are text
+        *inlines = unclosed_to_text(std::mem::take(inlines));
+        *location = Location::reconcile(location.clone(), bracket.locations());
+        match self {
+            Inline::InlineSpan(span) => span.open = false,
+            Inline::InlineRef(iref) => iref.open = false,
+            _ => {}
+        }
+        true
+    }
+
     /// Whether this is code that is still open and has text in it, or an open span with some inside
     pub(crate) fn is_in_code_text(&self) -> bool {
         match self {
             Inline::InlineSpan(span) if span.open => {
                 (matches!(span.variant, InlineSpanVariant::Code) && !span.inlines.is_empty())
                     || span.inlines.last().is_some_and(Inline::is_in_code_text)
+            }
+            Inline::InlineRef(iref) if iref.open => {
+                iref.inlines.last().is_some_and(Inline::is_in_code_text)
             }
             _ => false,
         }
@@ -290,32 +313,9 @@ impl Inline {
         children
     }
 
-    pub(crate) fn consolidate_locations_from_token(&mut self, token: Token) {
-        match self {
-            Inline::InlineLiteral(_) => unreachable!(),
-            Inline::InlineSpan(inline) => {
-                inline.location = Location::reconcile(inline.location.clone(), token.locations())
-            }
-            Inline::InlineBreak(_) => unreachable!(),
-            Inline::InlineRef(inline) => {
-                inline.location = Location::reconcile(inline.location.clone(), token.locations())
-            }
-        }
-    }
-
     pub(crate) fn add_metadata(&mut self, metadata: ElementMetadata) {
         match self {
             Inline::InlineSpan(span) => span.metadata = Some(metadata),
-            _ => panic!("Invalid action: this inline does not take metadata"),
-        }
-    }
-
-    pub(crate) fn close(&mut self) {
-        match self {
-            Inline::InlineSpan(span) => {
-                span.open = false;
-                span.unclosed_children_to_text();
-            }
             _ => panic!("Invalid action: this inline does not take metadata"),
         }
     }
@@ -420,6 +420,34 @@ pub struct InlineSpan {
     /// back as text if the span is never closed
     #[serde(skip)]
     markup: String,
+}
+
+/// These inlines, with any that are still open as the text they turned out to be
+fn unclosed_to_text(children: Vec<Inline>) -> Vec<Inline> {
+    let mut inlines: Vec<Inline> = vec![];
+    for mut inline in children {
+        let pieces: VecDeque<Inline> = match &inline {
+            Inline::InlineRef(iref) if iref.open => inline.unclosed_as_text(),
+            // (a footnote waits for its `]`)
+            Inline::InlineSpan(span)
+                if span.open && span.variant != InlineSpanVariant::Footnote =>
+            {
+                inline.unclosed_as_text()
+            }
+            _ => VecDeque::from([inline]),
+        };
+        for piece in pieces {
+            if let (Some(Inline::InlineLiteral(last)), Inline::InlineLiteral(literal)) =
+                (inlines.last_mut(), &piece)
+                && last.can_merge_with(literal)
+            {
+                last.combine_literals(literal.clone());
+            } else {
+                inlines.push(piece);
+            }
+        }
+    }
+    inlines
 }
 
 impl InlineSpan {
@@ -544,12 +572,9 @@ impl InlineSpan {
         }
     }
 
-    /// The span open directly inside this one, if any
+    /// The span open directly inside this one (or inside a link that is), if any
     fn open_child(&self) -> Option<&InlineSpan> {
-        match self.inlines.last() {
-            Some(Inline::InlineSpan(child)) if child.open => Some(child),
-            _ => None,
-        }
+        self.inlines.last().and_then(Inline::open_span)
     }
 
     /// How deeply the open span that `mark` would close is nested (0 for this span), if there
@@ -583,7 +608,7 @@ impl InlineSpan {
         if depth == 0 {
             self.open = false;
             self.unclosed_children_to_text();
-        } else if let Some(Inline::InlineSpan(child)) = self.inlines.last_mut() {
+        } else if let Some(child) = self.inlines.last_mut().and_then(Inline::open_span_mut) {
             child.close_at_depth(depth - 1, mark_locations);
         }
     }
@@ -595,7 +620,7 @@ impl InlineSpan {
         if let Some(Inline::InlineRef(last_ref)) = self.inlines.last_mut()
             && last_ref.open
         {
-            last_ref.inlines.push(inline);
+            last_ref.add_inline(inline);
             return;
         }
         if let Some(Inline::InlineSpan(last_span)) = self.inlines.last_mut() {
@@ -620,43 +645,7 @@ impl InlineSpan {
     /// A span or link macro still open when the span around it closes (`*a _b*`,
     /// `` `see link:x[y` ``) was never closed: its markup and text are text, as in Asciidoctor
     pub(crate) fn unclosed_children_to_text(&mut self) {
-        let mut inlines: Vec<Inline> = vec![];
-        for mut inline in std::mem::take(&mut self.inlines) {
-            let pieces: VecDeque<Inline> = match &inline {
-                Inline::InlineRef(iref) if iref.open => inline.unclosed_as_text(),
-                // (a footnote waits for its `]`)
-                Inline::InlineSpan(span)
-                    if span.open && span.variant != InlineSpanVariant::Footnote =>
-                {
-                    inline.unclosed_as_text()
-                }
-                _ => VecDeque::from([inline]),
-            };
-            for piece in pieces {
-                if let (Some(Inline::InlineLiteral(last)), Inline::InlineLiteral(literal)) =
-                    (inlines.last_mut(), &piece)
-                    && last.can_merge_with(literal)
-                {
-                    last.combine_literals(literal.clone());
-                } else {
-                    inlines.push(piece);
-                }
-            }
-        }
-        self.inlines = inlines;
-    }
-
-    /// Closes the link macro open inside this span (or a span open inside it), at its `]`.
-    /// Returns whether there was one.
-    pub(crate) fn close_open_link(&mut self) -> bool {
-        match self.inlines.last_mut() {
-            Some(Inline::InlineRef(last_ref)) if last_ref.open => {
-                last_ref.open = false;
-                true
-            }
-            Some(Inline::InlineSpan(last_span)) if last_span.open => last_span.close_open_link(),
-            _ => false,
-        }
+        self.inlines = unclosed_to_text(std::mem::take(&mut self.inlines));
     }
 
     // extracts the inlines inside the span, closing any open (dangling) spans that may be
@@ -901,30 +890,16 @@ impl InlineRef {
         }
     }
 
-    pub(crate) fn add_text_from_token(&mut self, token: Token) {
-        self.text_from_token(token, false);
-    }
-
-    pub(crate) fn pass_text_from_token(&mut self, token: Token) {
-        self.text_from_token(token, true);
-    }
-
-    fn text_from_token(&mut self, token: Token, pass: bool) {
-        let inline_literal = Inline::InlineLiteral(match pass {
-            true => InlineLiteral::new_text_from_token_pass(&token),
-            false => InlineLiteral::new_text_from_token(&token),
-        });
-        if let Some(last_inline) = self.inlines.last_mut() {
-            match last_inline {
-                Inline::InlineSpan(span) => span.add_inline(inline_literal),
-                Inline::InlineLiteral(prior_literal) => match pass {
-                    true => prior_literal.pass_text_from_token(&token),
-                    false => prior_literal.add_text_from_token(&token),
-                },
-                _ => panic!("Can't add text to last token in this context"),
+    /// Adds an inline to the reference's text, inside the span that is open there, if any
+    pub(crate) fn add_inline(&mut self, inline: Inline) {
+        match (self.inlines.last_mut(), &inline) {
+            (Some(Inline::InlineSpan(span)), _) if span.open => span.add_inline(inline),
+            (Some(Inline::InlineLiteral(last)), Inline::InlineLiteral(literal))
+                if last.is_continued_by(literal) =>
+            {
+                last.combine_literals(literal.clone())
             }
-        } else {
-            self.inlines.push(inline_literal)
+            _ => self.inlines.push(inline),
         }
     }
 }
@@ -1001,30 +976,16 @@ impl InlineLiteral {
         )
     }
 
-    /// Add text and reconcile location information from a given (text) token
-    pub(crate) fn add_text_from_token(&mut self, token: &Token) {
-        self.text_from_token(token, false);
-    }
-
-    /// Add text and reconcile location information from a given (text) token
-    pub(crate) fn pass_text_from_token(&mut self, token: &Token) {
-        self.text_from_token(token, true);
-    }
-
-    /// Lazy DRY function for the above
-    fn text_from_token(&mut self, token: &Token, pass_through: bool) {
-        match pass_through {
-            true => self.value.push_str(&token.lexeme.clone()),
-            false => self.value.push_str(&token.text()),
-        }
-        self.location = Location::reconcile(self.location.clone(), token.locations());
-    }
-
     /// Whether the other literal's text can simply be appended to this one. Passthrough text only
     /// merges with other passthrough text, because backends output it as is while escaping
     /// everything else.
     pub(crate) fn can_merge_with(&self, other: &InlineLiteral) -> bool {
         matches!(self.name, InlineLiteralName::Raw) == matches!(other.name, InlineLiteralName::Raw)
+    }
+
+    /// Whether the other literal is more of this one's text. Character references stay on their own
+    pub(crate) fn is_continued_by(&self, other: &InlineLiteral) -> bool {
+        self.name == other.name && self.name != InlineLiteralName::Charref
     }
 
     /// Add test from inline literals; should only really be used in reconciling multi-line spans
@@ -1138,7 +1099,7 @@ impl InlineLiteral {
 }
 
 /// How a run of text is to be output
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum InlineLiteralName {

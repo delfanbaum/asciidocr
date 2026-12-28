@@ -761,3 +761,17 @@ fn test_no_continued_attributes_in_a_listing() {
         "listing \"\n:a: b \\\n\" paragraph \"c\""
     );
 }
+
+/// A footnote that never closes is text, and doesn't keep the formatting around it open
+#[test]
+fn test_unclosed_footnote_is_text() {
+    let html = render_asciidoctor_embedded_from_str("*a footnote:[x* b\n\nc]\n");
+    assert!(html.contains("<strong>a footnote:[x</strong> b"), "{html}");
+}
+
+/// An arrow in code stays as written when the code is in a link's text, too
+#[test]
+fn test_arrow_in_code_in_link_text() {
+    let html = render_asciidoctor_embedded_from_str("https://e.org[`a -> b` c]\n");
+    assert!(html.contains("<code>a -&gt; b</code> c</a>"), "{html}");
+}

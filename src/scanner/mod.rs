@@ -477,7 +477,12 @@ impl<'a> Scanner<'a> {
             }
             'f' => {
                 // guard against indexing out of range
-                if self.peeks_ahead(9) == "ootnote:[" {
+                // (one that never closes is text)
+                let closes = |rest: &str| {
+                    let paragraph = rest.split("\n\n").next();
+                    paragraph.is_some_and(|text| text.contains(']'))
+                };
+                if self.peeks_ahead(9) == "ootnote:[" && closes(&self.source[self.start..]) {
                     self.current += 9;
                     self.add_token(TokenType::FootnoteMacro, false, 0)
                 } else {

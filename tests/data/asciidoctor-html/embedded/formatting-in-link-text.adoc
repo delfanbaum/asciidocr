@@ -1,0 +1,8 @@
+*See https://example.com[a _b_ `c` image:x.png[] d] and* text.
+
+_See https://example.com[a *b* c,role=x] and <<here,a *b* footnote:[Note.] c>>_ text.
+
+[[here]]
+Brackets in a reference: <<here,array[0]>>, <<here,a] b] c>> and *<<here,_a[0]_ b>>*.
+
+A mark that isn't closed: https://example.com[x^2] and https://example.com[a^b] c.

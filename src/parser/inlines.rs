@@ -69,58 +69,37 @@ impl Parser {
         // is held back as "dangling" rather than pushed as text, so after "*a*\n" the closed
         // strong span is still the last inline on the stack; treating it as open would swallow a
         // span that begins on the next line.
-        if let Some(last_inline) = self.inline_stack.back_mut()
-            && last_inline.is_open()
+        if let Inline::InlineSpan(mark) = &inline
+            && let Some(open_span) = self.inline_stack.back_mut().and_then(Inline::open_span_mut)
         {
-            if can_close && inline == *last_inline {
-                last_inline.reconcile_locations(inline.locations());
-                last_inline.close();
-                self.in_inline_span = false;
-                return Ok(());
-            }
-            if let (Inline::InlineSpan(last_span), Inline::InlineSpan(mark)) =
-                (&mut *last_inline, &inline)
-            {
-                if let Some(depth) = last_span.open_depth_of(mark) {
-                    if !can_close {
-                        return self.parse_text(token);
-                    }
-                    last_span.close_at_depth(depth, inline.locations());
-                    return Ok(());
-                }
-                if token.close_only {
+            if let Some(depth) = open_span.open_depth_of(mark) {
+                if !can_close {
                     return self.parse_text(token);
                 }
-                // Like Asciidoctor, a newline ahead of a nested span is text in the
-                // enclosing span, so flush it before the nested span starts
-                if let Some(newline_token) = self.dangling_newline.take() {
-                    last_span.add_inline(Inline::InlineLiteral(
-                        InlineLiteral::new_text_from_token(&newline_token),
-                    ));
-                }
-                last_span.add_inline(inline);
+                open_span.close_at_depth(depth, inline.locations());
                 return Ok(());
             }
+            if token.close_only {
+                return self.parse_text(token);
+            }
+            // (like Asciidoctor, a newline ahead of a nested span is text in the enclosing span)
+            self.push_inline(inline);
+            return Ok(());
         }
         if token.close_only {
             return self.parse_text(token);
         }
         // handle newline tokens prior to constrained spans
-        if let Some(newline_token) = self.dangling_newline.clone() {
-            self.add_text_to_last_inline(newline_token);
-            self.dangling_newline = None;
-        }
+        self.flush_newline();
         // check for any other dangling spans (otherwise they disappear!)
         self.handle_dangling_spans(false);
-        self.inline_stack.push_back(inline);
-
-        self.in_inline_span = true;
+        self.add_inline(inline);
         Ok(())
     }
 
     pub(super) fn parse_link_macro(&mut self, token: Token) -> Result<(), ParserError> {
         let link = Inline::InlineRef(InlineRef::new_link_from_macro_token(token));
-        self.push_link(link);
+        self.push_inline(link);
         Ok(())
     }
 
@@ -134,7 +113,7 @@ impl Parser {
         if self.in_link_text() {
             return self.parse_text(token);
         }
-        self.push_link(Inline::InlineRef(InlineRef::new_link_from_email_token(
+        self.push_inline(Inline::InlineRef(InlineRef::new_link_from_email_token(
             &token,
         )));
         Ok(())
@@ -142,7 +121,7 @@ impl Parser {
 
     pub(super) fn parse_hyperlink(&mut self, token: Token) -> Result<(), ParserError> {
         let link = Inline::InlineRef(InlineRef::new_link_from_token(token));
-        self.push_link(link);
+        self.push_inline(link);
         Ok(())
     }
 
@@ -183,49 +162,89 @@ impl Parser {
             Some(style) => Inline::InlineSpan(InlineSpan::new_styled(text, style)),
             None => Inline::InlineLiteral(text),
         };
-        self.push_link(inline);
+        self.push_inline(inline);
         Ok(())
     }
 
     pub(super) fn parse_inline_anchor(&mut self, token: Token) -> Result<(), ParserError> {
-        self.push_link(Inline::InlineRef(InlineRef::new_anchor_from_token(token)));
+        self.push_inline(Inline::InlineRef(InlineRef::new_anchor_from_token(token)));
         Ok(())
     }
 
-    /// A link (or an anchor or a passthrough) goes after the text before it (including the newline that ended the line before,
-    /// which is text, not the link's), inside the span it's in (`` `link:x[y]` ``,
-    /// `*see http://x.com*`), if any
-    fn push_link(&mut self, link: Inline) {
-        if let Some(newline_token) = self.dangling_newline.take() {
-            self.add_text_to_last_inline(newline_token);
+    /// Adds an inline after the text before it (including the newline that ended the line before,
+    /// which is text, not the inline's), inside whatever it's in (`` `link:x[y]` ``,
+    /// `*see http://x.com*`, `*a footnote:[b]*`), if anything
+    pub(super) fn push_inline(&mut self, inline: Inline) {
+        self.flush_newline();
+        self.add_inline(inline);
+    }
+
+    /// Adds the newline held back at the end of the last line, now that there is more text
+    fn flush_newline(&mut self) {
+        let Some(newline_token) = self.dangling_newline.take() else {
+            return;
+        };
+        // a list item's text doesn't start with the newline before it
+        if self.inline_stack.is_empty() && self.in_principal_text() {
+            return;
         }
-        if let Some(Inline::InlineSpan(span)) = self.inline_stack.back_mut()
-            && span.open
-        {
-            span.add_inline(link);
+        let newline = Inline::InlineLiteral(InlineLiteral::new_text_from_token(&newline_token));
+        let in_markup = self
+            .inline_stack
+            .back()
+            .is_some_and(|inline| inline.is_unclosed());
+        if self.lists.in_description_list() && !in_markup {
+            // on its own, since the text after it may turn out to be the next term
+            self.inline_stack.push_back(newline);
         } else {
-            self.inline_stack.push_back(link);
+            self.add_inline(newline);
+        }
+    }
+
+    /// Whether this is the text right after a list item's marker, not a block attached to it
+    fn in_principal_text(&self) -> bool {
+        self.lists
+            .get(self.block_stack.len())
+            .is_some_and(|scope| scope.principal_open)
+    }
+
+    /// Adds an inline to the markup that is still open, or else to the text so far
+    fn add_inline(&mut self, inline: Inline) {
+        let after_term_newline = self.lists.in_description_list();
+        match (self.inline_stack.back_mut(), &inline) {
+            (Some(Inline::InlineSpan(span)), _) if span.open => span.add_inline(inline),
+            (Some(Inline::InlineRef(reference)), _) if reference.open => {
+                reference.add_inline(inline)
+            }
+            (Some(last @ Inline::InlineLiteral(_)), _)
+                if after_term_newline && last.is_newline() =>
+            {
+                self.inline_stack.push_back(inline)
+            }
+            (Some(Inline::InlineLiteral(last)), Inline::InlineLiteral(literal))
+                if last.is_continued_by(literal) =>
+            {
+                last.combine_literals(literal.clone())
+            }
+            _ => self.inline_stack.push_back(inline),
         }
     }
 
     pub(super) fn parse_inline_image_macro(&mut self, token: Token) -> Result<(), ParserError> {
         let (target, metadata) = target_and_attrs_from_token(&token)?;
         let target = self.image_target(token.line, target);
-        self.inline_stack
-            .push_back(Inline::InlineRef(InlineRef::new_inline_image(
-                target,
-                metadata,
-                token.locations(),
-            )));
+        self.push_inline(Inline::InlineRef(InlineRef::new_inline_image(
+            target,
+            metadata,
+            token.locations(),
+        )));
         Ok(())
     }
 
     pub(super) fn parse_footnote_macro(&mut self, token: Token) -> Result<(), ParserError> {
-        self.inline_stack
-            .push_back(Inline::InlineSpan(InlineSpan::inline_span_from_token(
-                token,
-            )));
-        self.in_inline_span = true;
+        self.push_inline(Inline::InlineSpan(InlineSpan::inline_span_from_token(
+            token,
+        )));
         Ok(())
     }
 
@@ -246,41 +265,14 @@ impl Parser {
     pub(super) fn parse_inline_macro_close(&mut self, token: Token) -> Result<(), ParserError> {
         if let Some(TokenType::PassthroughInlineMacro) = self.open_parse_after_as_text_type {
             self.open_parse_after_as_text_type = None
-        } else if let Some(Inline::InlineSpan(span)) = self.inline_stack.back_mut()
-            && span.open
-            && span.close_open_link()
-        {
-            // a link macro inside a span (`` `link:x[y]` ``, or a footnote's
-            // `footnote:[see link:x[y]]`) closes first; the span stays open
-        } else if let Some(inline_macro_idx) = self
+        } else if !self
             .inline_stack
-            .iter()
-            .rposition(|inline| inline.is_open_macro())
+            .back_mut()
+            .is_some_and(|inline| inline.close_open_macro(&token))
         {
-            // consolidate into the inline macro, which is then complete
-            let mut inline_macro = self.inline_stack.remove(inline_macro_idx).unwrap();
-            // the macro is complete, so a later `]` (or span) is not its
-            match &mut inline_macro {
-                Inline::InlineRef(iref) => iref.open = false,
-                Inline::InlineSpan(span) => span.open = false,
-                _ => {}
-            }
-            while self.inline_stack.len() > inline_macro_idx {
-                let subsequent_inline = self.inline_stack.remove(inline_macro_idx).unwrap();
-                inline_macro.push_inline(subsequent_inline);
-            }
-            // spans left open inside a footnote are text
-            if let Inline::InlineSpan(span) = &mut inline_macro {
-                span.unclosed_children_to_text();
-            }
-            // update the locations
-            inline_macro.consolidate_locations_from_token(token);
-            // add it back to the stack
-            self.inline_stack.push_back(inline_macro);
-            // and that the inline span is ended
-            self.in_inline_span = false;
-        } else {
-            self.add_text_to_last_inline(token);
+            self.push_inline(Inline::InlineLiteral(InlineLiteral::new_text_from_token(
+                &token,
+            )));
         }
         Ok(())
     }
@@ -349,7 +341,7 @@ impl Parser {
         // which then closes
         reference.open = !text.is_empty();
         let has_text = reference.open;
-        self.push_link(Inline::InlineRef(reference));
+        self.push_inline(Inline::InlineRef(reference));
         if !has_text {
             return Ok(());
         }
@@ -442,10 +434,20 @@ impl Parser {
         offset: usize,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
+        // a `]` in a reference's text is text, unless it closes a macro in there: the reference's
+        // own isn't part of its text
+        let in_reference = self.in_link_text();
+        let mut open_macros = 0;
         for result in Scanner::new_fragment(text) {
             let mut token = result.map_err(ParserError::Scanner)?;
-            if token.token_type() == TokenType::Eof {
-                continue;
+            match token.token_type() {
+                TokenType::Eof => continue,
+                TokenType::LinkMacro
+                | TokenType::FootnoteMacro
+                | TokenType::PassthroughInlineMacro => open_macros += 1,
+                TokenType::InlineMacroClose if open_macros > 0 => open_macros -= 1,
+                TokenType::InlineMacroClose if in_reference => token.make_text(),
+                _ => {}
             }
             // the text is scanned as if it started a line, but nothing in it starts a block, or is
             // a comment or an include, which are only that at the start of a line of the document
@@ -481,7 +483,7 @@ impl Parser {
         if let Some((target, rest)) = token.lexeme.split_once('[') {
             link.lexeme = format!("{}[{rest}", self.fill_in_attributes(target));
         }
-        self.push_link(Inline::InlineRef(InlineRef::new_link_with_attributes(
+        self.push_inline(Inline::InlineRef(InlineRef::new_link_with_attributes(
             &link, query, metadata,
         )));
         self.parse_reference_text(&text, token.line, token.startcol - 1 + start, asg)?;
@@ -548,15 +550,8 @@ impl Parser {
         // paragraph's, or an attached paragraph's, is): its lazy lines, or the line after a term
         // that ends its line
         if (self.dangling_newline.is_some() || self.inline_stack.is_empty())
-            && self
-                .lists
-                .get(self.block_stack.len())
-                .is_some_and(|scope| scope.principal_open)
+            && self.in_principal_text()
         {
-            // nor does the text start with the newline before it
-            if self.inline_stack.is_empty() {
-                self.dangling_newline = None;
-            }
             let text = token.text();
             let indent = text.len() - text.trim_start().len();
             if indent == text.len() {
@@ -568,54 +563,24 @@ impl Parser {
                 token.startcol += indent;
             }
         }
-        if let Some(newline_token) = self.dangling_newline.clone() {
-            if self.lists.in_description_list() {
-                // add the newline as such
-                self.inline_stack.push_back(Inline::InlineLiteral(
-                    InlineLiteral::new_text_from_token(&newline_token),
-                ));
-                // clear the newline
-                self.dangling_newline = None;
-                // add the new text separately
-                self.inline_stack.push_back(Inline::InlineLiteral(
-                    InlineLiteral::new_text_from_token(&token),
-                ));
-                return Ok(());
-            } else {
-                self.add_text_to_last_inline(newline_token);
-                self.dangling_newline = None;
-            }
-        }
-        self.add_text_to_last_inline(token);
+        self.push_inline(Inline::InlineLiteral(InlineLiteral::new_text_from_token(
+            &token,
+        )));
         Ok(())
     }
 
     pub(super) fn pass_text_through(&mut self, token: Token) -> Result<(), ParserError> {
-        if let Some(newline_token) = self.dangling_newline.clone() {
-            if self.lists.in_description_list() {
-                // add the newline as such
-                self.inline_stack.push_back(Inline::InlineLiteral(
-                    InlineLiteral::new_text_from_token(&newline_token),
-                ));
-                // clear the newline
-                self.dangling_newline = None;
-                // add the new text separately
-                self.inline_stack.push_back(Inline::InlineLiteral(
-                    InlineLiteral::new_text_from_token_pass(&token),
-                ));
-                return Ok(());
-            } else {
-                self.add_text_to_last_inline(newline_token);
-                self.dangling_newline = None;
-            }
-        }
         // text inside an inline passthrough macro is kept apart from regular text, as it must not
         // be escaped when output
         let raw = matches!(
             self.open_parse_after_as_text_type,
             Some(TokenType::PassthroughInlineMacro)
         );
-        self.pass_text_to_last_inline(token, raw);
+        self.push_inline(Inline::InlineLiteral(if raw {
+            InlineLiteral::new_raw_from_token(&token)
+        } else {
+            InlineLiteral::new_text_from_token_pass(&token)
+        }));
         Ok(())
     }
 
@@ -623,142 +588,22 @@ impl Parser {
         // some characters stay as written in code (unlike in Asciidoctor, which replaces them):
         // a curly quote, a copyright sign or an arrow (`x => y`) changes the code
         if ["'", "(C)", "(R)", "(TM)", "=>", "->", "<-", "<="].contains(&token.lexeme.as_str())
-            && let Some(Inline::InlineSpan(span)) = self
-                .inline_stack
-                .iter()
-                .rev()
-                .find(|inline| inline.is_open())
+            && let Some(span) = self.inline_stack.back().and_then(Inline::open_span)
             && span.is_in_code()
         {
             token.literal = Some(token.lexeme.clone());
             return self.parse_text(token);
         }
-        let inline_literal = Inline::InlineLiteral(InlineLiteral::new_charref_from_token(&token));
-        if let Some(newline_token) = self.dangling_newline.clone() {
-            if self.lists.in_description_list() {
-                // add the newline as such
-                self.inline_stack.push_back(Inline::InlineLiteral(
-                    InlineLiteral::new_text_from_token(&newline_token),
-                ));
-                // clear the newline
-                self.dangling_newline = None;
-                // add the new text separately
-                self.inline_stack.push_back(inline_literal);
-                return Ok(());
-            } else {
-                self.add_text_to_last_inline(newline_token);
-                self.dangling_newline = None;
-            }
-        }
-        if let Some(last_inline) = self.inline_stack.back_mut() {
-            match last_inline {
-                Inline::InlineSpan(span) => {
-                    if self.in_inline_span {
-                        span.add_inline(inline_literal);
-                    } else {
-                        self.inline_stack.push_back(inline_literal)
-                    }
-                }
-                Inline::InlineRef(inline_ref) => {
-                    if inline_ref.open {
-                        inline_ref.inlines.push(inline_literal);
-                    } else {
-                        self.inline_stack.push_back(inline_literal)
-                    }
-                }
-                _ => {
-                    // can't add to the back, so just add the literal
-                    self.inline_stack.push_back(inline_literal)
-                }
-            }
-        } else {
-            self.inline_stack.push_back(inline_literal)
-        }
+        self.push_inline(Inline::InlineLiteral(
+            InlineLiteral::new_charref_from_token(&token),
+        ));
         Ok(())
     }
 
     pub(super) fn add_text_to_last_inline(&mut self, token: Token) {
-        let inline_literal = Inline::InlineLiteral(InlineLiteral::new_text_from_token(&token));
-        if let Some(last_inline) = self.inline_stack.back_mut() {
-            match last_inline {
-                Inline::InlineSpan(span) => {
-                    if self.in_inline_span {
-                        span.add_inline(inline_literal);
-                    } else {
-                        self.inline_stack.push_back(inline_literal)
-                    }
-                }
-                Inline::InlineLiteral(prior_literal) => {
-                    if matches!(
-                        prior_literal.name,
-                        InlineLiteralName::Charref | InlineLiteralName::Raw
-                    ) {
-                        // character references and passthroughs stay on their own
-                        self.inline_stack.push_back(inline_literal)
-                    } else {
-                        prior_literal.add_text_from_token(&token)
-                    }
-                }
-                Inline::InlineRef(inline_ref) => {
-                    if inline_ref.open {
-                        inline_ref.add_text_from_token(token)
-                    } else {
-                        self.inline_stack.push_back(inline_literal)
-                    }
-                }
-                Inline::InlineBreak(_) => {
-                    // can't add to the back, so just add the literal
-                    self.inline_stack.push_back(inline_literal)
-                }
-            }
-        } else {
-            self.inline_stack.push_back(inline_literal)
-        }
-    }
-
-    fn pass_text_to_last_inline(&mut self, token: Token, raw: bool) {
-        let inline_literal = Inline::InlineLiteral(if raw {
-            InlineLiteral::new_raw_from_token(&token)
-        } else {
-            InlineLiteral::new_text_from_token_pass(&token)
-        });
-        if let Some(last_inline) = self.inline_stack.back_mut() {
-            match last_inline {
-                Inline::InlineSpan(span) => {
-                    if self.in_inline_span {
-                        span.add_inline(inline_literal);
-                    } else {
-                        self.inline_stack.push_back(inline_literal)
-                    }
-                }
-                Inline::InlineLiteral(prior_literal) => {
-                    let same_kind = match prior_literal.name {
-                        InlineLiteralName::Raw => raw,
-                        InlineLiteralName::Text => !raw,
-                        InlineLiteralName::Charref => false,
-                    };
-                    if same_kind {
-                        prior_literal.pass_text_from_token(&token)
-                    } else {
-                        // passthrough text must not be mixed into regular text, or vice versa
-                        self.inline_stack.push_back(inline_literal)
-                    }
-                }
-                Inline::InlineRef(inline_ref) => {
-                    if inline_ref.open {
-                        inline_ref.pass_text_from_token(token)
-                    } else {
-                        self.inline_stack.push_back(inline_literal)
-                    }
-                }
-                Inline::InlineBreak(_) => {
-                    // can't add to the back, so just add the literal
-                    self.inline_stack.push_back(inline_literal)
-                }
-            }
-        } else {
-            self.inline_stack.push_back(inline_literal)
-        }
+        self.add_inline(Inline::InlineLiteral(InlineLiteral::new_text_from_token(
+            &token,
+        )));
     }
 
     /// Makes the last span that is still open text. With `links_too`, a link macro still waiting

@@ -120,8 +120,6 @@ pub struct Parser {
     level_offset: i32,
     /// designates whether we're to be adding inlines to the previous block until a newline
     in_block_line: bool,
-    /// designates whether new literal text should be added to the last span
-    in_inline_span: bool,
     /// the line of the last `+` that continued a list item
     continuation_line: Option<usize>,
     /// forces a new block when we add inlines; helps distinguish between adding to section.title
@@ -188,7 +186,6 @@ impl Parser {
             open_delimited_block_files: vec![],
             level_offset: 0,
             in_block_line: false,
-            in_inline_span: false,
             continuation_line: None,
             open_parse_after_as_text_type: None,
             in_text_paragraph: false,
@@ -523,8 +520,7 @@ impl Parser {
             TokenType::PageBreak => self.parse_page_break(token, asg),
             TokenType::ThematicBreak => self.parse_thematic_break(token, asg),
             TokenType::LineContinuation => {
-                self.inline_stack
-                    .push_back(Inline::InlineBreak(LineBreak::new_from_token(token)));
+                self.push_inline(Inline::InlineBreak(LineBreak::new_from_token(token)));
                 Ok(())
             }
             // delimited blocks
@@ -705,7 +701,6 @@ impl Parser {
     fn end_blocks_at_blank_line(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
         // clear out any inlines
         self.add_inlines_to_block_stack()?;
-        self.in_inline_span = false;
         self.add_empty_admonition(asg)?;
         // and then force a new block hereafter
         self.force_new_block = true;
@@ -876,7 +871,6 @@ impl Parser {
         while self.inline_stack.iter().any(|inline| inline.is_unclosed()) {
             self.handle_dangling_spans(true);
         }
-        self.in_inline_span = false;
 
         if let Some(header) = &mut self.document_header {
             while !self.inline_stack.is_empty() {
