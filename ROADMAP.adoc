@@ -1096,9 +1096,17 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 === DOCX (S)
 
 * [ ] Make epigraphs look nicer: a quote with the `[epigraph]` style is written
-  like any other quote, with its attribution as an ordinary line below. *Decide*
-  first how one should look (indents, alignment, italics, space around it), and
-  give it a Word style of its own, so that writers can change it
+  like any other quote, with its attribution as an ordinary line below. A
+  starting point:
+** the text in italics, single-spaced, and indented on both sides
+** the attribution on a line of its own, aligned right and not in italics, but
+   for the title of the source
+** more space below, to set it off from the chapter's first paragraph
+** "Epigraph" and "Epigraph Attribution" styles in Word, so that a writer can
+   change every epigraph at once
+* [ ] Revisit that look and its styles once it can be seen in real documents,
+  and for other places epigraphs go: a page of several epigraphs at the front of
+  a book, for example
 
 == Beyond 0.7
 
