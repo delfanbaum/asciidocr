@@ -2,6 +2,7 @@
 
 use crate::errors::TokenError;
 use crate::graph::location::Location;
+use crate::graph::references::can_be_target;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Produced by the Scanner; contains the text, location information about itself, and what
@@ -253,9 +254,10 @@ impl Token {
             }
             // (the scanner has checked a macro)
             TokenType::CrossReference if !self.lexeme.starts_with("xref:") => {
-                // no spaces in the ID; the text after a comma (`<<id,the text>>`) can have them
-                let id = self.lexeme.split(',').next().unwrap_or_default();
-                if id.contains(' ') || id == "<<" {
+                let inside = self.lexeme.strip_prefix("<<");
+                let inside = inside.and_then(|inside| inside.strip_suffix(">>"));
+                let target = inside.and_then(|inside| inside.split(',').next());
+                if !target.is_some_and(|target| !target.is_empty() && can_be_target(target)) {
                     self.token_type = TokenType::Text
                 }
             }

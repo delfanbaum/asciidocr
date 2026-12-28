@@ -1,6 +1,6 @@
 //! The graph of a whole document
 
-use super::references::Documents;
+use super::references::{Documents, could_be_title, title_target};
 use crate::graph::attributes::Attributes;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -12,7 +12,7 @@ use crate::parser::Parser;
 use crate::scanner::Scanner;
 
 use super::blocks::Block;
-use super::ids::IdSettings;
+use super::ids::{IdSettings, title_for_id};
 use super::inlines::Inline;
 use super::sections;
 use super::toc::TocAttributes;
@@ -244,6 +244,61 @@ impl Asg {
     /// Makes cross references to this ID show this text
     pub(crate) fn set_reference_text(&mut self, id: String, text: Vec<Inline>) {
         self.document_id_hash.insert(id, text);
+    }
+
+    /// The targets of cross references that aren't IDs but could be titles, each with the line it is
+    /// first on
+    pub(crate) fn unresolved_titles(&mut self) -> HashMap<String, usize> {
+        let mut titles = HashMap::new();
+        let ids = &self.document_id_hash;
+        for block in self.blocks.iter_mut() {
+            for inline in block.inlines_mut() {
+                inline.for_each_xref(&mut |xref| {
+                    let target = title_target(&xref.target);
+                    if could_be_title(target) && !ids.contains_key(target) {
+                        let line = xref.first_line();
+                        titles.entry(target.to_string()).or_insert(line);
+                    }
+                });
+            }
+        }
+        titles
+    }
+
+    /// Makes the cross references with these targets go to what has that title or reference text,
+    /// given the text of each as it would be in a title. The first in the document counts
+    pub(crate) fn resolve_titles(&mut self, titles: &HashMap<String, String>) {
+        fn collect(blocks: &[Block], ids: &mut Vec<String>) {
+            for block in blocks {
+                ids.extend(block.section_id().or_else(|| block.id()));
+                collect(block.child_blocks(), ids);
+            }
+        }
+        let mut ids = vec![];
+        collect(&self.blocks, &mut ids);
+        // (then those of inline text, in an order that is always the same)
+        let mut inline_ids: Vec<String> = self.inline_ids.iter().cloned().collect();
+        inline_ids.sort();
+        ids.extend(inline_ids);
+        let mut by_title = HashMap::new();
+        for id in ids {
+            if let Some(title) = self.document_id_hash.get(&id) {
+                by_title.entry(title_for_id(title)).or_insert(id);
+            }
+        }
+        for block in self.blocks.iter_mut() {
+            for inline in block.inlines_mut() {
+                inline.for_each_xref(&mut |xref| {
+                    let title = titles.get(title_target(&xref.target));
+                    let id = title
+                        .filter(|title| !title.is_empty())
+                        .and_then(|title| by_title.get(title));
+                    if let Some(id) = id {
+                        xref.target = id.clone();
+                    }
+                });
+            }
+        }
     }
 
     /// Consolidates location information about the tree

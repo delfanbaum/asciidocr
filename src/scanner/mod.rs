@@ -17,6 +17,7 @@ use conditionals::{Conditional, is_escaped_directive};
 use escapes::Escape;
 
 use crate::errors::ScannerError;
+use crate::graph::references::can_be_target;
 
 /// Windows line endings are line endings: `\r\n` becomes `\n` (the text is only copied when it
 /// has any)
@@ -1232,17 +1233,15 @@ impl<'a> Scanner<'a> {
     }
 
     /// The length of the cross reference (`<<id>>` or `<<id,text>>`) that starts here, if it
-    /// closes. Its text can run over lines, but not past the end of the paragraph
+    /// closes. It can run over lines, but not past the end of the paragraph
     fn cross_reference_length(&self) -> Option<usize> {
         let inside = self.source[self.start..].strip_prefix("<<")?;
         let paragraph = inside.split("\n\n").next().unwrap_or_default();
         let inside = &paragraph[..paragraph.find(">>")?];
         let over_lines = inside.contains('\n');
-        let has_text = inside
-            .split_once(',')
-            .is_some_and(|(id, _)| !id.contains(char::is_whitespace));
-        let is_reference =
-            !over_lines || (self.verbatim.is_none() && has_text && self.is_text_of_macro(inside));
+        let target = inside.split(',').next().unwrap_or_default();
+        let is_reference = !over_lines
+            || (self.verbatim.is_none() && can_be_target(target) && self.is_text_of_macro(inside));
         is_reference.then_some(inside.len() + 4)
     }
 

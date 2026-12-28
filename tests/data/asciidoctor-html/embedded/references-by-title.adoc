@@ -1,0 +1,52 @@
+:v: Name
+
+See <<Section title>>, <<Section title,the text>>, xref:Section title[] and xref:Section title[the text].
+
+Also <<Title>>, but <<title>> is an ID, and <<No such title>> isn't found.
+
+Before the section: *<<Section title>>*, <<A *bold* title>>, `<<A & B>>` and <<The {v}>>.
+
+|===
+|<<Section title>>
+|===
+
+----
+<<Section title>>
+----
+
+a << b >> c
+
+== Section title
+
+== Title
+
+== A *bold* title
+
+== A & B
+
+== The {v}
+
+== Same one
+
+== Same one
+
+<<Same one>>
+
+[#own]
+== With an ID
+
+[[text,Its text]]
+== With reference text
+
+<<With an ID>>, <<Its text>> and <<With reference text>>
+
+[#listing]
+.A listing
+----
+a
+----
+
+[[para,A paragraph]]
+Text with an [[anchor,anchor text]]anchor.
+
+<<A listing>>, <<A paragraph>> and <<anchor text>>

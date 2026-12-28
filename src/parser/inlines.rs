@@ -4,6 +4,7 @@ use crate::scanner::link_text;
 use log::warn;
 use once_cell::sync::Lazy;
 use regex::Regex;
+use std::collections::HashMap;
 
 use crate::scanner::{Token, TokenType};
 use crate::{errors::ParserError, scanner::Scanner};
@@ -11,6 +12,7 @@ use crate::{
     graph::metadata::{LinkText, target_and_attrs_from_token},
     graph::{
         asg::{Asg, ReferenceText},
+        ids::title_for_id,
         inlines::{Inline, InlineLiteral, InlineLiteralName, InlineRef, InlineSpan},
         metadata::ElementMetadata,
         substitutions::built_in_attribute,
@@ -572,34 +574,53 @@ impl Parser {
         for ReferenceText { id, text, line } in
             asg.reference_texts().into_iter().chain(inline_texts)
         {
-            let mut parser = Parser::new_no_target_resolution(self.origin_directory.clone());
-            parser.document_attributes = self.document_attributes.clone();
-            parser.line = line;
-            // (the parser adds blocks to a graph, but this text is only inlines)
-            let mut unused = Asg::new();
-            for result in Scanner::new_fragment(&text) {
-                let mut token = result.map_err(ParserError::Scanner)?;
-                if token.token_type() == TokenType::Eof {
-                    continue;
-                }
-                // like Asciidoctor, only formatting and replacements apply: nothing in it
-                // starts a block, includes a file, or is a macro
-                if token.token_type().is_text_in_reference_text() {
-                    token.make_text();
-                }
-                token.update_token_loc_offsets_by(line, 0);
-                parser.token_into(token, &mut unused)?;
-            }
-            while parser
-                .inline_stack
-                .iter()
-                .any(|inline| inline.is_unclosed())
-            {
-                parser.handle_dangling_spans(true);
-            }
-            asg.set_reference_text(id, parser.inline_stack.into_iter().collect());
+            let text = self.parse_apart(&text, line)?;
+            asg.set_reference_text(id, text);
         }
         Ok(())
+    }
+
+    /// Finds the IDs of what cross references give the title of (`<<Section title>>`)
+    pub(super) fn resolve_titles(&self, asg: &mut Asg) -> Result<(), ParserError> {
+        let mut titles = HashMap::new();
+        for (title, line) in asg.unresolved_titles() {
+            let text = title_for_id(&self.parse_apart(&title, line)?);
+            titles.insert(title, text);
+        }
+        if !titles.is_empty() {
+            asg.resolve_titles(&titles);
+        }
+        Ok(())
+    }
+
+    /// Parses text that isn't part of the document's own, with formatting and attribute references
+    fn parse_apart(&self, text: &str, line: usize) -> Result<Vec<Inline>, ParserError> {
+        let mut parser = Parser::new_no_target_resolution(self.origin_directory.clone());
+        parser.document_attributes = self.document_attributes.clone();
+        parser.line = line;
+        // (the parser adds blocks to a graph, but this text is only inlines)
+        let mut unused = Asg::new();
+        for result in Scanner::new_fragment(text) {
+            let mut token = result.map_err(ParserError::Scanner)?;
+            if token.token_type() == TokenType::Eof {
+                continue;
+            }
+            // like Asciidoctor, only formatting and replacements apply: nothing in it
+            // starts a block, includes a file, or is a macro
+            if token.token_type().is_text_in_reference_text() {
+                token.make_text();
+            }
+            token.update_token_loc_offsets_by(line, 0);
+            parser.token_into(token, &mut unused)?;
+        }
+        while parser
+            .inline_stack
+            .iter()
+            .any(|inline| inline.is_unclosed())
+        {
+            parser.handle_dangling_spans(true);
+        }
+        Ok(parser.inline_stack.into_iter().collect())
     }
 
     pub(super) fn parse_code_callout(&mut self, token: Token) -> Result<(), ParserError> {

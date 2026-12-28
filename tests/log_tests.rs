@@ -556,6 +556,7 @@ fn test_conditionals_nested_too_deeply_warn() {
     "Line 3: Missing document attribute: nope"
 )]
 #[case::cross_reference("a\n\nb\nc *<<nope>>*\n", "Line 4: Unable to find xref: nope")]
+#[case::title("a\n\n<<No title>>\n", "Line 3: Unable to find xref: No title")]
 fn test_missing_references_have_a_line(#[case] adoc: &str, #[case] expected: &str) {
     let mut logger = logger();
     common::parsed_asg(adoc);

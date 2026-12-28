@@ -471,6 +471,23 @@ fn test_columns_of_a_reference_over_lines() {
     assert_eq!(columns(&inlines[2]["location"]), [[2, 8], [2, 9]]);
 }
 
+/// Unlike in Asciidoctor, a title is found whatever is replaced or formatted in it, and over lines
+#[rstest]
+#[case::apostrophe("It's a title", "<<It's a title>>", "_its_a_title")]
+#[case::symbols("A -- B...", "<<A -- B...>>", "_a_b")]
+#[case::without_the_formatting("A *bold* title", "<<A bold title>>", "_a_bold_title")]
+#[case::code("`code` here", "<<`code` here>>", "_code_here")]
+#[case::over_lines("Section title", "<<Section\ntitle>>", "_section_title")]
+#[case::text_over_lines("Section title", "<<Section\ntitle,the\ntext>>", "_section_title")]
+#[case::hash("C# and F#", "<<C# and F#>>", "_c_and_f")]
+#[case::macro_with_a_period("Version 1.0 notes", "xref:Version 1.0 notes[]", "_version_1_0_notes")]
+#[case::another_case("Section title", "<<section title>>", "section title")]
+#[case::one_word_in_lowercase("title", "<<title>>", "title")]
+fn test_reference_by_title(#[case] title: &str, #[case] reference: &str, #[case] id: &str) {
+    let html = render_asciidoctor_embedded_from_str(&format!("{reference}\n\n== {title}\n"));
+    assert!(html.contains(&format!(r##"<a href="#{id}">"##)), "{html}");
+}
+
 /// A reference shows the title of what it is to
 #[rstest]
 #[case::listing("----\na\n----")]

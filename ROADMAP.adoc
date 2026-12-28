@@ -976,8 +976,8 @@ conformance becomes a number we track.
   file is to this document
 * [x] A cross reference's text can run over lines (`<<id,some
   text>>`)
-* [ ] Cross references by title (`<<Section title>>`), which are kept as text if
-  the title has a space in it, and aren't found otherwise
+* [x] Cross references by title (`<<Section title>>`), which were kept as text if
+  the title had a space in it, and weren't found otherwise
 * [x] A URL in angle brackets (`<https://x.com>`) kept them
 * [ ] Some highlights with a role (`+([.note]#text#)+`) in a long document are
   left as text; not yet reduced to a small example. (One with a footnote, an

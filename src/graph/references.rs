@@ -23,6 +23,27 @@ pub(crate) fn xref_target(written: &str, is_macro: bool) -> String {
     written.to_string()
 }
 
+/// Whether what is before the comma in `<<...>>` can be a target: an ID, or a title, which can have
+/// spaces in it but not at its start
+pub(crate) fn can_be_target(written: &str) -> bool {
+    !written.contains(char::is_whitespace)
+        || written.starts_with(|c: char| c.is_alphanumeric() || "_#/.:{*`".contains(c))
+}
+
+/// The title that a target could be. (One with a period in it can look like a file's name, which
+/// [`xref_target`] adds a `#` to)
+pub(crate) fn title_target(target: &str) -> &str {
+    target
+        .strip_suffix('#')
+        .filter(|title| Path::new(title).extension().is_some())
+        .unwrap_or(target)
+}
+
+/// Whether a target that isn't an ID could be a title (like Asciidoctor, `<<one>>` isn't)
+pub(crate) fn could_be_title(target: &str) -> bool {
+    target.contains(|c: char| c == ' ' || c.is_uppercase())
+}
+
 /// The path and the ID (which may be empty) in a target that is in another document
 pub(crate) fn other_document(target: &str) -> Option<(&str, &str)> {
     target.split_once('#').filter(|(path, _)| !path.is_empty())
@@ -85,6 +106,22 @@ mod tests {
     #[case::id_with_a_dot("b.adoc", false, "b.adoc")]
     fn test_xref_target(#[case] written: &str, #[case] is_macro: bool, #[case] expected: &str) {
         assert_eq!(xref_target(written, is_macro), expected);
+    }
+
+    #[rstest]
+    #[case::title("Using C#", "Using C#")]
+    #[case::title_with_a_period("Version 1.0 notes#", "Version 1.0 notes")]
+    fn test_title_target(#[case] target: &str, #[case] expected: &str) {
+        assert_eq!(title_target(target), expected);
+    }
+
+    #[rstest]
+    #[case::title("Section title", true)]
+    #[case::formatted_title("*Section* title", true)]
+    #[case::starts_with_a_space(" b ", false)]
+    #[case::arrow("-b c", false)]
+    fn test_can_be_target(#[case] written: &str, #[case] expected: bool) {
+        assert_eq!(can_be_target(written), expected);
     }
 
     #[rstest]

@@ -286,6 +286,7 @@ impl Parser {
         asg.classify_sections(&self.document_attributes);
         let inline_texts = asg.collect_inline_ids();
         self.add_reference_texts(&mut asg, inline_texts)?;
+        self.resolve_titles(&mut asg)?;
         asg.consolidate();
         Ok(asg)
     }

@@ -360,6 +360,18 @@ impl Inline {
         }
     }
 
+    /// Does this to each cross reference in this inline (itself included)
+    pub(crate) fn for_each_xref(&mut self, change: &mut impl FnMut(&mut InlineRef)) {
+        for child in self.children_mut() {
+            child.for_each_xref(change);
+        }
+        if let Inline::InlineRef(iref) = self
+            && iref.variant == InlineRefVariant::Xref
+        {
+            change(iref);
+        }
+    }
+
     /// Gives a cross reference without text the title of what it refers to, and does the same for
     /// those inside this inline
     pub(crate) fn attempt_xref_standardization(
@@ -390,7 +402,7 @@ impl Inline {
                     iref.inlines = without_ids(ref_text)
                 }
             } else {
-                let line = iref.location.first().map_or(0, |start| start.line);
+                let line = iref.first_line();
                 warn!("Line {line}: Unable to find xref: {}", iref.target)
             }
         }
@@ -746,6 +758,11 @@ impl InlineRef {
         }
     }
 
+    /// The line it starts on
+    pub(crate) fn first_line(&self) -> usize {
+        self.location.first().map_or(0, |start| start.line)
+    }
+
     /// An xref (`<<id>>`, `<<id,text>>` or `xref:id[text]`): its target is the ID, or another
     /// document's path (see [`references`](super::references)). The parser adds its text
     pub(crate) fn new_xref_from_token(token: &Token) -> Self {
@@ -756,7 +773,8 @@ impl InlineRef {
                 (inner.split(',').next().unwrap_or(inner), false)
             }
         };
-        let target = xref_target(written, is_macro);
+        // (a title can go on on the next line)
+        let target = xref_target(&written.replace('\n', " "), is_macro);
         InlineRef::new(InlineRefVariant::Xref, target, token.locations())
     }
 
