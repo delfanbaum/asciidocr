@@ -380,7 +380,8 @@ pub enum TokenType {
     LinkMacroWithAttributes, // all of it: https://example.com[text,role=x]
     FootnoteMacro, // requires a second pass? OR: do some kind of `self.last_token` check on the
     PassthroughInlineMacro,
-    InlinePassthrough, // all of it: +++<b>text</b>+++, or +*text*+, whose text is only plain
+    /// all of it: `+++<b>text</b>+++`, `+*text*+`, whose text is only plain, or `pass:q[*text*]`
+    InlinePassthrough,
     InlineMacroClose,
 
     // garden-variety text

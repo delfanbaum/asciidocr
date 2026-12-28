@@ -13,8 +13,6 @@ non-features.
   expects
 * Literal (indented) paragraphs: only the delimited form (`....`) is a literal
   block
-* `+pass:[]+` and `+++text+++` inline passthroughs work, but not `pass:` with
-  substitutions (`+pass:q[]+`)
 
 == Working Caveats
 

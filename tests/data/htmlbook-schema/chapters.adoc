@@ -43,4 +43,4 @@ A link that starts in an attribute: {site}/a[Text], {site}, and an image:{cover}
 
 See xref:anchors-and-links[this section], <<Anchors and Links>>, xref:anchor[] and xref:other.adoc#x[another book].
 
-Plain +*text*+, plain [.role]+text+ with a role, and `+*code*+`.
+Plain +*text*+, plain [.role]+text+ with a role, `+*code*+`, and pass:q[<em>*both*</em>].

@@ -951,6 +951,26 @@ fn test_markup_in_attribute_values(
     common::html::assert_html_eq(&paragraph, &format!("<p>{expected}</p>"));
 }
 
+/// Unlike in Asciidoctor, macros and styles in a passthrough have their own brackets, and escaped
+/// tags don't get in the way of formatting
+#[rstest]
+#[case::style("pass:q[x [.r]#y# z]", "x <span class=\"r\">y</span> z")]
+#[case::link(
+    "pass:q,m[https://a.com[*b*] c]",
+    "<a href=\"https://a.com\"><strong>b</strong></a> c"
+)]
+#[case::escaped_tags("pass:c,q[<u>*x*</u>]", "&lt;u&gt;<strong>x</strong>&lt;/u&gt;")]
+#[case::escaped_reference("pass:c[&copy;]", "&amp;copy;")]
+#[case::in_a_link(
+    "https://a.com[pass:m[https://b.com]]",
+    "<a href=\"https://a.com\">https://b.com</a>"
+)]
+fn test_passthroughs_with_substitutions(#[case] text: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_embedded_from_str(text);
+    let paragraph = common::html::select(&html, "p");
+    common::html::assert_html_eq(&paragraph, &format!("<p>{expected}</p>"));
+}
+
 /// Attributes in email addresses, IDs, and on either side of a dash
 #[rstest]
 #[case::email(
@@ -1013,6 +1033,8 @@ fn test_footnotes_in_attribute_values() {
 #[case::bare_url("{u} after", &[(1, 3), (4, 9)])]
 #[case::link_in_the_value("x {v} after", &[(1, 5), (3, 5), (3, 5), (3, 11)])]
 #[case::passthrough("x {p} after", &[(1, 2), (3, 5), (3, 5), (3, 5), (6, 11)])]
+#[case::pass_macro("x pass:q[a *b*] c", &[(1, 11), (12, 14), (13, 13), (16, 17)])]
+#[case::pass_macro_with_a_value("x pass:a,q[a *{v}*] c", &[(1, 19), (3, 19), (3, 19), (20, 21)])]
 fn test_columns_of_links_from_attributes(#[case] line: &str, #[case] expected: &[(i64, i64)]) {
     let entries = ":u: https://a.b\n:v: see https://a.b[T] now\n:p: pass:q[<b>*x*]";
     let adoc = format!("{entries}\n\n{line}\n");

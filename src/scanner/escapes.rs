@@ -238,7 +238,7 @@ fn character_reference_length(text: &str) -> Option<usize> {
 fn macro_start(text: &str) -> Option<Escape> {
     static START: Lazy<Regex> = Lazy::new(|| {
         Regex::new(
-            r"^(?:https?://[^\s\[\]<>]+|link:(?:[^\s:\[][^\s\[]*)?|mailto:[^\s:\[][^\s\[]*|xref:[\p{Alphabetic}\d_#/.:{][^\[\n]*|image:[^\s:\[][^\[\n]*|footnote:|pass:)\[",
+            r"^(?:https?://[^\s\[\]<>]+|link:(?:[^\s:\[][^\s\[]*)?|mailto:[^\s:\[][^\s\[]*|xref:[\p{Alphabetic}\d_#/.:{][^\[\n]*|image:[^\s:\[][^\[\n]*|footnote:|pass:[a-z,-]*)\[",
         )
         .unwrap()
     });

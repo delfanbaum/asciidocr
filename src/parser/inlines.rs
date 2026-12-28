@@ -199,7 +199,14 @@ impl Parser {
 
     /// `+++<b>text</b>+++`, whose text is output as it is, or `+*text*+` (or `++*text*++`), whose
     /// text is text, without formatting
-    pub(super) fn parse_inline_passthrough(&mut self, token: Token) -> Result<(), ParserError> {
+    pub(super) fn parse_inline_passthrough(
+        &mut self,
+        token: Token,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
+        if token.lexeme.starts_with("pass:") {
+            return self.parse_pass_macro(&token, asg);
+        }
         let lexeme = &token.lexeme;
         let is_raw = lexeme.len() >= 6 && lexeme.starts_with("+++") && lexeme.ends_with("+++");
         let (name, marks) = match lexeme.starts_with("++") {

@@ -17,6 +17,7 @@ use conditionals::{Conditional, is_escaped_directive};
 use escapes::Escape;
 
 use crate::errors::ScannerError;
+use crate::graph::passthrough::Passthrough;
 use crate::graph::references::can_be_target;
 
 /// Windows line endings are line endings: `\r\n` becomes `\n` (the text is only copied when it
@@ -557,6 +558,9 @@ impl<'a> Scanner<'a> {
                 if self.peeks_ahead(5) == "ass:[" {
                     self.current += 5;
                     self.add_token(TokenType::PassthroughInlineMacro, false, 0)
+                } else if let Some(length) = self.pass_macro_length() {
+                    self.current = self.start + length;
+                    self.add_token_over_lines(TokenType::InlinePassthrough)
                 } else {
                     self.add_text_until_next_markup()
                 }
@@ -1103,6 +1107,21 @@ impl<'a> Scanner<'a> {
         let length = text.find("+++")?;
         self.fits_in_paragraph(&text[..length])
             .then_some(length + 6)
+    }
+
+    /// The length of the passthrough with substitutions (`pass:q[*text*]`) that starts at this
+    /// token, if one does
+    fn pass_macro_length(&self) -> Option<usize> {
+        let rest = self.source[self.start..].strip_prefix("pass:")?;
+        let names = &rest[..rest.find('[')?];
+        if self.verbatim.is_some() || Passthrough::from_names(names).is_none() {
+            return None;
+        }
+        let inside = &rest[names.len() + 1..];
+        let paragraph = inside.split("\n\n").next().unwrap_or_default();
+        let length = link_text::closing_bracket(paragraph)?;
+        self.fits_in_paragraph(&inside[..length])
+            .then_some("pass:[]".len() + names.len() + length)
     }
 
     /// The length of the text between plus signs (`+*text*+`, or `++*text*++`, which can be inside

@@ -955,7 +955,7 @@ conformance becomes a number we track.
 * [x] Other things in attributes' values: replacements (`(C)`, `--`, curly
   apostrophes), footnotes and `+pass:[]+`; also an attribute as an anchor's ID
   (`+[[{id}]]+`), and one before an `@` (`+{name}@example.com+`)
-* [ ] `+pass:q[]+` (a passthrough with substitutions) keeps its markup
+* [x] `+pass:q[]+` (a passthrough with substitutions) kept its markup
 * [x] `+=>+` wasn't replaced by an arrow. (In inline code, arrows stay as written)
 * [x] Text between single plus signs (`+text+`) was formatted, and set as code;
   it is output as written, in the ordinary font
