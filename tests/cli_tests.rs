@@ -343,7 +343,10 @@ fn test_unwritable_output_fails(#[case] args: &[&str]) {
     let dir = dir_with("doc.adoc", DOCUMENT);
     let output = run_in(dir.path(), args);
     assert_fails_with(&output, "Error converting document");
-    assert!(!String::from_utf8_lossy(&output.stderr).contains("panicked"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("panicked"));
+    // (the reason, once)
+    assert_eq!(stderr.matches("os error").count(), 1, "{stderr}");
 }
 
 /// `-c` prints the word count and nothing else, and writes no file

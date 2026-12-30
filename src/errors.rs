@@ -102,7 +102,7 @@ pub enum ConversionError {
     /// The output file couldn't be created; holds its path and the reason
     #[cfg(feature = "docx")]
     #[error("Unable to create {0:?}: {1}")]
-    OutputFile(std::path::PathBuf, #[source] std::io::Error),
+    OutputFile(std::path::PathBuf, std::io::Error),
     /// The graph couldn't be written as DOCX
     #[cfg(feature = "docx")]
     #[error(transparent)]

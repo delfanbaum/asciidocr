@@ -1039,7 +1039,7 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 
 === DOCX (S)
 
-* [ ] DOCX: an output file that can't be written is reported with the reason
+* [x] DOCX: an output file that can't be written was reported with the reason
   twice
 
 === GitHub issues (S each)
