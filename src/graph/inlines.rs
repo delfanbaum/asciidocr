@@ -62,6 +62,11 @@ impl PartialEq for Inline {
 }
 
 impl Inline {
+    /// Whether this is text that ends with a newline
+    pub(crate) fn ends_with_newline(&self) -> bool {
+        matches!(self, Inline::InlineLiteral(text) if text.value.ends_with('\n'))
+    }
+
     /// Where the inline starts and ends in the source
     pub fn locations(&self) -> Vec<Location> {
         match &self {

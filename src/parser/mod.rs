@@ -374,9 +374,30 @@ impl Parser {
             token.literal = None;
         }
         let token_type = token.token_type();
+        if token_type == TokenType::NewLineChar && self.follows_included_line() {
+            self.last_token_type = token_type;
+            return Ok(());
+        }
         self.parse_token(token, asg)?;
         self.last_token_type = token_type;
         Ok(())
+    }
+
+    /// Whether the line an include is on has ended already, in text whose newlines all count: the
+    /// file's last line ended with a newline, or there was nothing to include
+    fn follows_included_line(&self) -> bool {
+        if self.last_token_type != TokenType::Include
+            || self.open_parse_after_as_text_type.is_none()
+        {
+            return false;
+        }
+        match (self.inline_stack.back(), self.block_stack.last()) {
+            (Some(inline), _) => inline.ends_with_newline(),
+            (None, Some(Block::LeafBlock(leaf))) => {
+                leaf.last_inline().is_some_and(Inline::ends_with_newline)
+            }
+            _ => false,
+        }
     }
 
     /// Whether this is a delimiter of the kind that the open verbatim block (or verse) has, but

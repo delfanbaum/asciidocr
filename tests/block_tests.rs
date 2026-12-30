@@ -1789,6 +1789,29 @@ fn test_delimited_text_has_no_outer_newlines() {
     assert_eq!(asg["blocks"][0]["inlines"], expected);
 }
 
+/// The newline after an include in a listing isn't one more than the file's own
+#[rstest]
+#[case::text_after("a\nb\n", "c\n", "a\nb\nc")]
+#[case::no_newline_at_the_end("a\nb", "c\n", "a\nb\nc")]
+#[case::nothing_after("a\n", "", "a")]
+#[case::blank_line_at_the_end("a\n\n", "c\n", "a\n\nc")]
+#[case::blank_line_after("a\n", "\nc\n", "a\n\nc")]
+#[case::empty_file("", "c\n", "c")]
+#[case::another_include("a\n", "include::code.rb[]\n", "a\na")]
+fn test_include_in_a_listing(#[case] code: &str, #[case] after: &str, #[case] expected: &str) {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("code.rb"), code).unwrap();
+    let main = directory.path().join("main.adoc");
+    for (delimiter, name) in [("----", "listing"), ("....", "literal")] {
+        let adoc = format!("{delimiter}\ninclude::code.rb[]\n{after}{delimiter}\n");
+        std::fs::write(&main, adoc).unwrap();
+        assert_eq!(
+            block_outline_from_file(main.to_str().unwrap()),
+            format!("{name} \"{expected}\"")
+        );
+    }
+}
+
 /// What follows an include goes on from what the file ends with, as if its lines were the
 /// document's
 #[rstest]

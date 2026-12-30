@@ -72,7 +72,7 @@
         {
           "name": "text",
           "type": "string",
-          "value": "        <the-element-we-want />\n",
+          "value": "        <the-element-we-want />",
           "location": [
             {
               "line": 7,
@@ -80,7 +80,7 @@
             },
             {
               "line": 4,
-              "col": 32,
+              "col": 31,
               "file": [
                 "included.xml"
               ]
