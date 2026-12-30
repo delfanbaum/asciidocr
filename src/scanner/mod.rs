@@ -2562,7 +2562,7 @@ mod tests {
     #[case("footnote:[", TokenType::FootnoteMacro)]
     #[case("pass:[", TokenType::PassthroughInlineMacro)]
     fn inline_macros(#[case] markup_check: &str, #[case] expected_token: TokenType) {
-        let markup = format!("Somx {}bar]", &markup_check);
+        let markup = format!("Somx {}bar]", markup_check);
         let expected_tokens = vec![
             Token::new_default(
                 TokenType::Text,
