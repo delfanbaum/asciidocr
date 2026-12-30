@@ -7,7 +7,7 @@ use crate::errors::{ParserError, ScannerError};
 use crate::graph::{
     asg::Asg,
     attributes::Attributes,
-    blocks::{Block, LeafBlock, ParentBlock, remove_commented_out},
+    blocks::{Block, LeafBlock, ParentBlock, ParentBlockName, remove_commented_out},
     header::Header,
     inlines::{Inline, LineBreak},
     location::Location,
@@ -27,11 +27,11 @@ mod lists;
 mod quotes;
 mod values;
 
-use blocks::styled_leaf;
+use blocks::{styled_leaf, styled_parent};
 use header::{HeaderLine, PresetAttribute};
 use includes::IncludedText;
 use list_context::ListContext;
-use quotes::{take_quoted_paragraph_attribution, undelimited_quote};
+use quotes::{take_quoted_paragraph_attribution, undelimited_parent};
 
 /// An `include::` directive whose file couldn't be found or read, so it was left out
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -955,7 +955,7 @@ impl Parser {
             }
         }
         self.warn_unsupported_block_macro(&para_block);
-        // a styled paragraph: an admonition (`NOTE: text`), or a quote
+        // a styled paragraph: an admonition (`NOTE: text`), or a quote, a sidebar, etc.
         let mut block = para_block;
         let styled = self.pending_admonition.is_some()
             || self
@@ -978,7 +978,7 @@ impl Parser {
             if let Some(citation) = citation {
                 metadata.attributes.insert("citation".to_string(), citation);
             }
-            let mut quote = undelimited_quote(Some(metadata));
+            let mut quote = undelimited_parent(ParentBlockName::Quote, Some(metadata));
             if let Some(title) = title_dropped.take() {
                 quote.title = title;
             }
@@ -996,17 +996,19 @@ impl Parser {
         } else if let Some(ref block_metadata) = self.metadata {
             // check to see if we need to apply metadata to the para block
             let line_above = block.locations().first().map_or(0, |loc| loc.line) + 1;
-            if self.open_delimited_block_lines.last() == Some(&line_above)
-                || block_metadata.declared_type == Some(AttributeType::Quote)
-            {
-                let mut quote = undelimited_quote(None);
-                // the title belongs to the quote, not the paragraph inside it
+            let container = styled_parent(block_metadata.style()).or_else(|| {
+                (self.open_delimited_block_lines.last() == Some(&line_above))
+                    .then_some(ParentBlockName::Quote)
+            });
+            if let Some(name) = container {
+                let mut container = undelimited_parent(name, None);
+                // the title belongs to the block, not the paragraph inside it
                 if let Some(title) = title_dropped.take() {
-                    quote.title = title;
+                    container.title = title;
                 }
-                let mut quote = Block::ParentBlock(quote);
-                quote.push_block(block)?;
-                block = quote;
+                let mut container = Block::ParentBlock(container);
+                container.push_block(block)?;
+                block = container;
             }
         }
         if let Block::LeafBlock(_) = block {

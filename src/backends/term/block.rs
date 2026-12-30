@@ -300,9 +300,14 @@ impl<'a> Renderer<'a> {
         };
         let bar = Run::new("▌ ", color);
         let inner = width.saturating_sub(bar.width());
-        // a delimited admonition's blocks, and its title, are in an example block
+        // a delimited admonition's blocks, and its title, are in an example (or an open) block
         let (title, blocks) = match parent.blocks.as_slice() {
-            [Block::ParentBlock(wrapped)] if wrapped.name == ParentBlockName::Example => {
+            [Block::ParentBlock(wrapped)]
+                if matches!(
+                    wrapped.name,
+                    ParentBlockName::Example | ParentBlockName::Open
+                ) =>
+            {
                 let title = if parent.title.is_empty() {
                     &wrapped.title
                 } else {

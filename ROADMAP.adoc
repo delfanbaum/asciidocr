@@ -983,7 +983,7 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
   (`[loweralpha]`)
 * [x] `[literal]` and `[listing]` on a paragraph, an open block or each other's
   delimiters, and `[pass]` and `[verse]` on an open block
-* [ ] `[abstract]`, `[sidebar]` and `[example]` on a paragraph
+* [x] `[abstract]`, `[sidebar]` and `[example]` on a paragraph
 * [ ] `:notitle:` hides the title in the Asciidoctor-style backend, as it does in
   Asciidoctor and the HTMLBook backend
 * [x] `[source]` on a paragraph, literal or open block makes it a listing, and
@@ -1005,7 +1005,7 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 * [ ] A one-column table's implicit header isn't recognized
 * [ ] After a table in an included file, the next paragraph starts with a stray
   newline
-* [ ] `[sidebar]`, `[abstract]`, `[example]` or `[quote]` above an open block
+* [x] `[sidebar]`, `[abstract]`, `[example]` or `[quote]` above an open block
   (`--`) leaves it an open block; Asciidoctor makes it that kind of block
 
 === Inlines (S each)

@@ -950,3 +950,22 @@ fn test_email() {
         <a href="https://a.com">write to me@example.com now</a></p>"#,
     );
 }
+
+/// A style makes an open block or a paragraph another kind of block
+#[rstest]
+#[case::sidebar(
+    ".T\n[sidebar]\n--\na\n--\n",
+    "<aside data-type=\"sidebar\"><h1>T</h1><p>a</p></aside>"
+)]
+#[case::sidebar_paragraph("[sidebar]\na\n", "<aside data-type=\"sidebar\"><p>a</p></aside>")]
+#[case::example("[example]\na\n", "<div data-type=\"example\"><p>a</p></div>")]
+#[case::quote(
+    "[quote,A]\n--\na\n--\n",
+    "<blockquote><p>a</p><p data-type=\"attribution\">A</p></blockquote>"
+)]
+#[case::abstract_block("[abstract]\n--\na\n--\n", "<div class=\"abstract\"><p>a</p></div>")]
+#[case::abstract_paragraph("[abstract]\na\n", "<div class=\"abstract\"><p>a</p></div>")]
+#[case::admonition("[NOTE]\n--\na\n--\n", "<div data-type=\"note\"><p>a</p></div>")]
+fn test_styled_blocks(#[case] adoc: &str, #[case] expected: &str) {
+    assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
+}

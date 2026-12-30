@@ -51,6 +51,8 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::verbatim_paragraphs("asciidoctor-html/embedded/verbatim-paragraphs")]
 #[case::verbatim_styles("asciidoctor-html/embedded/verbatim-styles")]
 #[case::source_language("asciidoctor-html/embedded/source-language")]
+#[case::styled_open_blocks("asciidoctor-html/embedded/styled-open-blocks")]
+#[case::styled_paragraphs("asciidoctor-html/embedded/styled-paragraphs")]
 #[case::preamble("asciidoctor-html/embedded/preamble")]
 #[case::no_preamble("asciidoctor-html/embedded/no-preamble")]
 #[case::escaping("asciidoctor-html/embedded/escaping")]

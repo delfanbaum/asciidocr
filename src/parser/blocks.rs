@@ -14,7 +14,7 @@ use crate::{
         asg::Asg,
         blocks::{
             Block, BlockMacro, BlockMacroName, Break, Heading, LeafBlock, LeafBlockName,
-            ParentBlock, Section, TableCell,
+            ParentBlock, ParentBlockName, Section, TableCell,
         },
         header::Header,
         location::Location,
@@ -36,8 +36,22 @@ fn warn_unclosed(block: &Block) {
 fn is_closed_by(block: &Block, delimiter: &ParentBlock) -> bool {
     matches!(
         block,
-        Block::ParentBlock(open) if open == delimiter && open.delimiter == delimiter.delimiter
+        // (its style may have made it another kind than its delimiter does)
+        Block::ParentBlock(open)
+            if !open.delimiter.is_empty() && open.delimiter == delimiter.delimiter
     )
+}
+
+/// The kind of block that this style makes of an open block or a paragraph, which hold other blocks.
+/// (An abstract is an open block in the ASG)
+pub(super) fn styled_parent(style: Option<&str>) -> Option<ParentBlockName> {
+    match style? {
+        "quote" => Some(ParentBlockName::Quote),
+        "sidebar" => Some(ParentBlockName::Sidebar),
+        "example" => Some(ParentBlockName::Example),
+        "abstract" => Some(ParentBlockName::Open),
+        _ => None,
+    }
 }
 
 /// The kind of verbatim block (or verse) that this style makes of a block with this delimiter, if
@@ -501,6 +515,12 @@ impl Parser {
                 .map(|start| start.file.clone())
                 .unwrap_or_default(),
         );
+        let style = self.metadata.as_ref().and_then(ElementMetadata::style);
+        if block.name == ParentBlockName::Open
+            && let Some(name) = styled_parent(style)
+        {
+            block.name = name;
+        }
         // the attributes above are the admonition's, if there is one
         if let Some(admonition) = &mut self.pending_admonition
             && let Some(metadata) = self.metadata.take()

@@ -1,0 +1,23 @@
+.Aside
+[sidebar]
+a *b*
+c
+
+.Titled
+[example]
+a
+
+[abstract#x.wide]
+a
+
+* item
++
+[abstract]
+in an item
+
+[abstract]
+--
+one paragraph
+--
+
+After.

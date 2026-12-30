@@ -130,11 +130,14 @@ impl Parser {
     }
 }
 
-/// An empty quote written without delimiters, to hold a paragraph
-pub(super) fn undelimited_quote(metadata: Option<ElementMetadata>) -> ParentBlock {
-    let mut quote = ParentBlock::new(ParentBlockName::Quote, None, "".to_string(), vec![], vec![]);
-    quote.metadata = metadata;
-    quote
+/// An empty quote (or sidebar, etc.) written without delimiters, to hold a paragraph
+pub(super) fn undelimited_parent(
+    name: ParentBlockName,
+    metadata: Option<ElementMetadata>,
+) -> ParentBlock {
+    let mut parent = ParentBlock::new(name, None, "".to_string(), vec![], vec![]);
+    parent.metadata = metadata;
+    parent
 }
 
 /// Takes the quotation marks and the attribution line off a quoted paragraph, as Asciidoctor

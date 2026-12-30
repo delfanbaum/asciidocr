@@ -38,8 +38,7 @@ fn escape_attr(text: &str) -> String {
 }
 
 /// The styles of an open block that Asciidoctor makes it something else, rather than a class
-const OPEN_BLOCK_STYLES: [&str; 11] = [
-    "abstract",
+const OPEN_BLOCK_STYLES: [&str; 10] = [
     "example",
     "literal",
     "pass",
@@ -52,7 +51,7 @@ const OPEN_BLOCK_STYLES: [&str; 11] = [
     "normal",
 ];
 
-/// The class an open block gets from a style we don't know (`[aside]`), if it has one
+/// The class an open block gets from its style (`[abstract]`, or one we don't know), if it has one
 fn open_block_style(block: &Value) -> Option<String> {
     let style = block
         .get_attr("metadata")

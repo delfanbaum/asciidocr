@@ -30,7 +30,9 @@ HTMLBook's.
 {%- elif block.name == "example" -%}
     {{ render_example(block) }}
 {%- elif block.name == "quote" -%}
-    {{ render_quote(block) }}
+    {{ render_quote(block, "quoteblock") }}
+{%- elif block.name == "open" and open_block_style(block) == "abstract" -%}
+    {{ render_quote(block, "quoteblock abstract") }}
 {%- elif block.name == "dlist" -%}
     {{ render_dlist(block) }}
 {%- elif block.name == "table" -%}
@@ -217,6 +219,18 @@ HTMLBook's.
 {%- endif -%}
 {%- endmacro -%}
 
+{#- The blocks in a block. Like Asciidoctor, one written as a paragraph (`[sidebar]`, then text)
+    has the text directly in it -#}
+{%- macro render_children(block) %}
+{%- if not block.delimiter and block.blocks | length == 1 and block.blocks[0].name == "paragraph" %}
+{{ render_inlines(block.blocks[0].inlines) }}
+{%- else %}
+{%- for child in block.blocks %}
+{{ render_block(child) }}
+{%- endfor %}
+{%- endif %}
+{%- endmacro -%}
+
 {#- Sidebars put their title inside the content div; open blocks put it before -#}
 {%- macro render_parent_block(block) %}
 {%- set css_class = "sidebarblock" if block.name == "sidebar" else "openblock" %}
@@ -228,15 +242,13 @@ HTMLBook's.
 {%- if block.name == "open" -%}{{ render_title(block) }}{%- endif %}
 <div class="content">
 {%- if block.name == "sidebar" -%}{{ render_title(block) }}{%- endif -%}
-{%- for child in block.blocks %}
-{{ render_block(child) }}
-{%- endfor %}
+{{ render_children(block) }}
 </div>
 </div>
 {%- endmacro -%}
 
-{#- An admonition has either a paragraph (the "NOTE: text" form) or an example block (the
-    delimited form) as its content; Asciidoctor shows the paragraph's text without the usual
+{#- An admonition has either a paragraph (the "NOTE: text" form) or an example or open block (the
+    delimited forms) as its content; Asciidoctor shows the paragraph's text without the usual
     paragraph wrapper -#}
 {%- macro render_admonition(block) %}
 <div{{ wrapper_attrs(block, "admonitionblock " ~ block.variant) }}>
@@ -246,8 +258,8 @@ HTMLBook's.
 <div class="title">{{ block.variant | capitalize }}</div>
 </td>
 <td class="content">
-{#- the title of a delimited admonition sits on the example block that wraps its content -#}
-{%- set wrapped = block.blocks | selectattr("name", "equalto", "example") | list -%}
+{#- the title of a delimited admonition sits on the block that wraps its content -#}
+{%- set wrapped = block.blocks | selectattr("name", "in", ["example", "open"]) | list -%}
 {%- if block.title %}
 <div class="title">{{ render_inlines(block.title) }}</div>
 {%- elif wrapped and wrapped[0].title %}
@@ -256,7 +268,7 @@ HTMLBook's.
 {%- for child in block.blocks -%}
     {%- if child.name == "paragraph" %}
 {{ render_inlines(child.inlines) }}
-    {%- elif child.name == "example" -%}
+    {%- elif child.name in ["example", "open"] -%}
         {%- for grandchild in child.blocks %}
 {{ render_block(grandchild) }}
         {%- endfor -%}
@@ -276,9 +288,7 @@ HTMLBook's.
 <div class="title">Example {{ next_number("example") }}. {{ render_inlines(block.title) }}</div>
 {%- endif %}
 <div class="content">
-{%- for child in block.blocks %}
-{{ render_block(child) }}
-{%- endfor %}
+{{- render_children(block) }}
 </div>
 </div>
 {%- endmacro -%}
@@ -298,19 +308,13 @@ HTMLBook's.
 {%- endif -%}
 {%- endmacro -%}
 
-{%- macro render_quote(block) %}
+{#- (an abstract is a quote without an attribution) -#}
+{%- macro render_quote(block, css_class) %}
 {%- set attrs = block.metadata.attributes if block.metadata and block.metadata.attributes else {} %}
-<div{{ wrapper_attrs(block, "quoteblock") }}>
+<div{{ wrapper_attrs(block, css_class) }}>
 {{- render_title(block) }}
 <blockquote>
-{#- like Asciidoctor, a quote written as a paragraph has the text directly in the blockquote -#}
-{%- if not block.delimiter and block.blocks | length == 1 and block.blocks[0].name == "paragraph" %}
-{{ render_inlines(block.blocks[0].inlines) }}
-{%- else %}
-{%- for child in block.blocks %}
-{{ render_block(child) }}
-{%- endfor %}
-{%- endif %}
+{{- render_children(block) }}
 </blockquote>
 {{ render_attribution(attrs) }}
 </div>

@@ -62,10 +62,13 @@ impl DocxWriter {
         docx: &mut Docx,
         parent: &ParentBlock,
     ) -> Result<(), DocxRenderError> {
-        // the content of a delimited admonition is wrapped in an example block
+        // the content of a delimited admonition is wrapped in an example (or an open) block
         let (mut title, mut blocks) = (&parent.title, &parent.blocks[..]);
         if let [Block::ParentBlock(wrapper)] = blocks
-            && wrapper.name == ParentBlockName::Example
+            && matches!(
+                wrapper.name,
+                ParentBlockName::Example | ParentBlockName::Open
+            )
         {
             if title.is_empty() {
                 title = &wrapper.title;
