@@ -1,14 +1,15 @@
 //! Conditional directives: whether what they hold is shown (see `scanner/conditionals.rs`)
 
-use log::warn;
+use log::{info, warn};
 
 use crate::errors::ParserError;
 use crate::graph::asg::Asg;
 use crate::graph::blocks::Block;
-use crate::scanner::conditionals::{Conditional, Directive, DirectiveKind};
+use crate::scanner::conditionals::{Conditional, DirectiveKind};
 use crate::scanner::{Scanner, Token, TokenType};
 
 use super::Parser;
+use super::ifeval::Expression;
 use super::includes::IncludedText;
 
 /// How deeply conditionals can nest
@@ -30,7 +31,7 @@ impl Parser {
         if directive_included {
             warn_about(&conditional, token.line);
         }
-        let mut shown = !directive_included || self.is_met(&conditional.directive);
+        let mut shown = !directive_included || self.is_met(&conditional, token.line);
         if shown && self.conditional_depth >= MAX_CONDITIONAL_DEPTH {
             warn!(
                 "Line {}: {} is nested too deeply; leaving out the text it holds",
@@ -58,8 +59,10 @@ impl Parser {
         result
     }
 
-    /// Whether the attributes a directive names are set (or not, for `ifndef`)
-    fn is_met(&self, directive: &Directive) -> bool {
+    /// Whether the attributes a directive names are set (or not, for `ifndef`), or its comparison is
+    /// true
+    fn is_met(&self, conditional: &Conditional, line: usize) -> bool {
+        let directive = &conditional.directive;
         // like Asciidoctor, attribute names have no case
         let is_set = |name: &str| self.document_attributes.is_set(&name.to_lowercase());
         let target = directive.target;
@@ -71,7 +74,16 @@ impl Parser {
         match directive.kind {
             DirectiveKind::Ifdef => all_are_set,
             DirectiveKind::Ifndef => !all_are_set,
-            DirectiveKind::Ifeval => true,
+            DirectiveKind::Ifeval => {
+                let Some(expression) = Expression::new(directive.text) else {
+                    warn!(
+                        "Line {line}: {} isn't a comparison; leaving out the text it holds",
+                        conditional.line
+                    );
+                    return false;
+                };
+                expression.is_true(|text| self.fill_in_attributes_that_are_set(text))
+            }
             DirectiveKind::Endif => false,
         }
     }
@@ -108,8 +120,11 @@ fn warn_about(conditional: &Conditional, line: usize) {
         warn!("Line {line}: {directive} isn't a valid directive; ignoring it");
     } else if conditional.directive.kind == DirectiveKind::Endif {
         warn!("Line {line}: {directive} doesn't end a conditional; ignoring it");
-    } else if conditional.directive.kind == DirectiveKind::Ifeval {
-        warn!("Line {line}: ifeval isn't supported; keeping the text it holds");
+    } else if conditional.directive.kind == DirectiveKind::Ifeval
+        && !conditional.directive.target.is_empty()
+    {
+        // (the specification keeps it for something it may mean later)
+        info!("Line {line}: ifeval has no use for what is before its brackets; ignoring it");
     }
     if !conditional.is_closed {
         warn!("Line {line}: {directive} is never closed; it runs to the end of the file");

@@ -25,6 +25,19 @@ impl Parser {
     /// it refers to. References to attributes that aren't set stay, with a warning, and escaped
     /// ones (`\{name}`) lose their backslash
     pub(super) fn fill_in_attributes(&self, text: &str) -> String {
+        self.fill_in(text, |name| {
+            warn!("Line {}: Missing document attribute: {name}", self.line);
+        })
+    }
+
+    /// Like [`fill_in_attributes`](Self::fill_in_attributes), but without a warning: in a
+    /// comparison, an attribute that isn't set is nothing unusual
+    pub(super) fn fill_in_attributes_that_are_set(&self, text: &str) -> String {
+        self.fill_in(text, |_| {})
+    }
+
+    /// Fills in the attributes that are set, and reports the names of those that aren't
+    fn fill_in(&self, text: &str, report_missing: impl Fn(&str)) -> String {
         static REFERENCE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\\?\{(\w[\w-]*)\}").unwrap());
         if !text.contains('{') {
             return text.to_string();
@@ -35,10 +48,7 @@ impl Parser {
                     return reference.to_string();
                 }
                 self.attribute_value(&found[1]).unwrap_or_else(|| {
-                    warn!(
-                        "Line {}: Missing document attribute: {}",
-                        self.line, &found[1]
-                    );
+                    report_missing(&found[1]);
                     found[0].to_string()
                 })
             })

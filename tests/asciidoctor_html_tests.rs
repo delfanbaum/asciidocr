@@ -113,6 +113,7 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::section_numbers_book("asciidoctor-html/embedded/section-numbers-book")]
 #[case::section_numbers("asciidoctor-html/embedded/section-numbers")]
 #[case::conditionals("asciidoctor-html/embedded/conditionals")]
+#[case::ifeval("asciidoctor-html/embedded/ifeval")]
 #[case::unset_attributes("asciidoctor-html/embedded/unset-attributes")]
 #[case::curly_quotes("asciidoctor-html/embedded/curly-quotes")]
 #[case::escaped_bracket("asciidoctor-html/embedded/escaped-bracket")]

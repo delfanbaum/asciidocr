@@ -411,9 +411,9 @@ fn test_empty_part_warns() {
     "ifdef::[]\nx\n",
     "Line 1: ifdef::[] isn't a valid directive; ignoring it"
 )]
-#[case::ifeval(
-    "ifeval::[1 == 2]\nx\nendif::[]\n",
-    "Line 1: ifeval isn't supported; keeping the text it holds"
+#[case::malformed_ifeval(
+    "a\n\nifeval::[1 = 2]\nx\nendif::[]\n",
+    "Line 3: ifeval::[1 = 2] isn't a comparison; leaving out the text it holds"
 )]
 fn test_conditionals_warn(#[case] adoc: &str, #[case] expected: &str) {
     let mut logger = logger();

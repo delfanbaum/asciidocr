@@ -20,6 +20,7 @@ mod blocks;
 mod cells;
 mod conditionals;
 mod header;
+mod ifeval;
 mod images;
 mod includes;
 mod inlines;

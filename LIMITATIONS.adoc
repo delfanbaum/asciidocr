@@ -110,8 +110,14 @@ stylesheet. Known gaps:
   document (with a warning), even inside another delimited block
 * An attribute's value in a passthrough (`:name: pass:[<b>text</b>]`) is escaped
   if another attribute's value has it
-* `ifdef::` and `ifndef::` only know the attributes that the document (or `-a`) sets, and not
-  the ones Asciidoctor defines itself (`backend-html5`, `doctype-book`, ...)
+* `ifdef::`, `ifndef::` and `ifeval::` only know the attributes that the document (or `-a`)
+  sets, and not the ones Asciidoctor defines itself (`backend`, `backend-html5`,
+  `doctype-book`, ...)
+* `ifeval::` follows the AsciiDoc language's
+  https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang/-/blob/main/spec/sdrs/sdr-009-ifeval-expression-semantics.adoc[own rules]
+  where Asciidoctor's differ: words without quotes are compared as text (in Asciidoctor, any
+  two are equal), a reference to an attribute that isn't set is text rather than nothing (so
+  `"{unset}" == ""` is false), and what isn't a comparison hides its text, with a warning
 * A row that is short of cells, or has one that spans too many columns, is kept,
   where Asciidoctor drops it
 * Formatting can't run from one paragraph of a table cell to the next: its marks
@@ -153,8 +159,6 @@ stylesheet. Known gaps:
 * Substitutions (quote substitutions now working!)
 * `Footnote:id` syntax (this may not happen)
 * Icons
-* https://docs.asciidoctor.org/asciidoc/latest/directives/ifeval/[`ifeval::`]: the
-  text it holds is always kept, with a warning (`ifdef::` and `ifndef::` work)
 * Syntax highlighting for source blocks
 
 == Language Features Not Currently Planned for Inclusion

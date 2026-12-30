@@ -135,7 +135,6 @@ Some things `asciidocr` does _not_ do (yet):
 
 * CSV tables, and nested ones (`!===`)
 * The `subs` attribute on blocks
-* `ifeval::[]` (the other conditionals, `ifdef::` and `ifndef::`, work)
 
 `docx` files leave out inline images, and have only been checked in LibreOffice:
 if one looks wrong in Word, please open an issue.

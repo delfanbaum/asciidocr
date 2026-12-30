@@ -1,0 +1,50 @@
+:level: high
+:count: 9
+:flag: true
+:nothing:
+
+ifeval::["{level}" == "high"]
+Text that is equal.
+endif::[]
+
+ifeval::['{level}' != 'high']
+Hidden: it is equal.
+endif::[]
+
+ifeval::[{count} < 10]
+A smaller number.
+endif::[]
+
+ifeval::[{count} >= 9.5]
+Hidden: a smaller number.
+endif::[]
+
+ifeval::[{flag} == true]
+A flag that is set.
+endif::[]
+
+ifeval::[{unset} == true]
+Hidden: a flag that isn't set.
+endif::[]
+
+ifeval::[{unset} != false]
+A flag that isn't unset on purpose.
+endif::[]
+
+ifeval::["{nothing}" == ""]
+An empty value.
+endif::[]
+
+ifdef::level[]
+ifeval::["{level}" == "low"]
+Hidden, and so is this:
+
+----
+endif::[]
+Nested.
+endif::[]
+
+* One
+ifeval::[{count} == 9]
+* Two
+endif::[]

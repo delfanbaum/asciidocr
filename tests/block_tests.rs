@@ -1949,3 +1949,50 @@ fn test_a_tab_is_like_a_space_after_a_marker(#[case] tab: &str, #[case] space: &
     let render = common::render_asciidoctor_embedded_from_str;
     assert_eq!(render(tab), render(space));
 }
+
+/// `ifeval` shows what it holds if its comparison is true, given the attributes set so far
+#[rstest]
+#[case::text(r#""{x}" == "one""#, true)]
+#[case::other_text(r#""{x}" == "two""#, false)]
+#[case::unquoted("{x} != two", true)]
+#[case::number("{n} < 10", true)]
+#[case::attribute_names_have_no_case("{X} == one", true)]
+#[case::set_later("{later} == yes", false)]
+#[case::empty(r#"{nothing} == """#, true)]
+// a reference to an attribute that isn't set is text
+#[case::unset(r#""{unset}" == """#, false)]
+#[case::unset_is_itself("{unset} == {unset}", true)]
+#[case::unset_flag("{unset} != false", true)]
+#[case::special_characters(r#""{special}" == "a & <b>""#, true)]
+#[case::malformed("{x}", false)]
+#[case::empty_expression("", false)]
+fn test_ifeval(#[case] expression: &str, #[case] is_shown: bool) {
+    let adoc = format!(
+        ":x: one\n:n: 9\n:nothing:\n:special: a & <b>\n\na\n\nifeval::[{expression}]\nb\nendif::[]\n\n:later: yes\n"
+    );
+    let expected = if is_shown {
+        r#"paragraph "a" paragraph "b""#
+    } else {
+        r#"paragraph "a""#
+    };
+    assert_eq!(block_outline(&adoc), expected);
+}
+
+/// `ifeval` nests with the other conditionals, and works in listings
+#[rstest]
+#[case::hidden_in_shown(
+    ":x: 1\n\nifdef::x[]\na\n\nifeval::[{x} == 2]\nb\nendif::[]\nendif::[]\n",
+    r#"paragraph "a""#
+)]
+#[case::malformed_still_ends(
+    "ifeval::[]\nifdef::x[]\na\nendif::[]\nendif::[]\nb\n",
+    r#"paragraph "b""#
+)]
+#[case::target_is_ignored("ifeval::x[1 == 1]\na\nendif::[]\nb\n", "paragraph \"a\nb\"")]
+#[case::listing(
+    "----\na\nifeval::[1 == 2]\nb\nendif::[]\nc\n----\n",
+    "listing \"a\nc\""
+)]
+fn test_ifeval_with_other_blocks(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}

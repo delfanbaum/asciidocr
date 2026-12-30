@@ -38,7 +38,6 @@
 //!
 //! - Some Asciidoctor document attributes (e.g., `:toc:`, `:icons:`, etc.)
 //! - Indented source blocks
-//! - Conditionals (`ifdef`, `ifndef`, `ifeval`)
 //!
 //! It's also important to note that though we have targeted (and are passing) all of the
 //! compatibility tests included in the TCK, there have been areas where we've deviated from the

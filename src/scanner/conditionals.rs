@@ -27,7 +27,7 @@ pub(crate) struct Directive<'a> {
     /// The attribute names, with `,` between them for any of them, or `+` for all
     pub(crate) target: &'a str,
     /// What is in the brackets
-    text: &'a str,
+    pub(crate) text: &'a str,
 }
 
 impl<'a> Directive<'a> {
@@ -54,7 +54,8 @@ impl<'a> Directive<'a> {
     pub(crate) fn is_valid(&self) -> bool {
         match self.kind {
             DirectiveKind::Ifdef | DirectiveKind::Ifndef => !self.target.is_empty(),
-            DirectiveKind::Ifeval => self.target.is_empty() && !self.text.is_empty(),
+            // (one that makes no sense still holds the lines up to its `endif`)
+            DirectiveKind::Ifeval => true,
             DirectiveKind::Endif => self.text.is_empty(),
         }
     }
