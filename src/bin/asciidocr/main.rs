@@ -2,6 +2,8 @@ mod cli;
 mod logger;
 #[cfg(feature = "term")]
 mod pager;
+#[cfg(feature = "json")]
+mod tck;
 #[cfg(feature = "term")]
 mod term;
 
@@ -115,6 +117,16 @@ fn run(args: Cli) -> Result<()> {
     }
 
     let input = read_input(&args);
+    #[cfg(feature = "json")]
+    if matches!(args.backend, Backends::Json)
+        && args.file == "-"
+        && let Some(request) = tck::Request::read(&input)
+    {
+        request.check()?;
+        request.set_attributes(&mut parser);
+        let answer = request.answer(&parser.parse(Scanner::new(&request.contents))?)?;
+        return render_string(serde_json::to_string_pretty(&answer)?, output);
+    }
     #[cfg(feature = "term")]
     let destination = (matches!(args.backend, Backends::Term) && !args.count)
         .then(|| term::Destination::new(&args, output.clone()));

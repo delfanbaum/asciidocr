@@ -33,7 +33,8 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   `Backends` enum in `backends/mod.rs` is also the CLI's `--backend` value enum.
 - `src/errors.rs`: every error type, defined with `thiserror`.
 - `src/bin/asciidocr/`: the CLI (`clap` derive in `cli.rs`), and for `term` its options
-  (`term.rs`) and the handoff to the person's pager (`pager.rs`; we don't write one).
+  (`term.rs`) and the handoff to the person's pager (`pager.rs`; we don't write one), and for
+  `json` the answers to the AsciiDoc TCK's requests (`tck.rs`).
 - `templates/`: HTML templates, embedded at compile time with `include_str!`. Changing a
   template requires a rebuild.
 - `python/`: the Python bindings (PyO3, built with maturin), a workspace member of its own that

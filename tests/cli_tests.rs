@@ -192,6 +192,61 @@ fn test_json_to_stdout() {
     assert_eq!(graph["name"], "document");
 }
 
+/// Runs the `json` backend on one of the AsciiDoc TCK's requests
+#[cfg(feature = "json")]
+fn run_tck_request(kind: &str, contents: &str) -> Output {
+    let request = serde_json::json!({
+        "tck": { "version": "0.1.0" },
+        "test": "name",
+        "context": kind,
+        "type": kind,
+        "path": "name-input.adoc",
+        "contents": contents,
+        "options": { "attributes": { "x": "1", "y": true, "z": false } },
+    });
+    run_asciidocr(&["-b", "json", "-o", "-", "-"], &request.to_string())
+}
+
+/// The `json` backend answers the TCK's requests: with the graph, or with only the inlines
+#[cfg(feature = "json")]
+#[test]
+fn test_tck_requests() {
+    let answer = |kind: &str, contents: &str| -> serde_json::Value {
+        let output = run_tck_request(kind, contents);
+        assert!(output.status.success());
+        serde_json::from_slice(&output.stdout).expect("Not JSON")
+    };
+    let graph = answer("block", ":z: 3\n\n{x}\n\nifdef::y[a]\n\nifdef::z[b]\n");
+    let blocks = graph["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 2, "{graph:#}");
+    assert_eq!(blocks[0]["inlines"][0]["value"], "1");
+    assert_eq!(blocks[1]["inlines"][0]["value"], "a");
+
+    let inlines = answer("inline", "*a* b");
+    assert_eq!(inlines[0]["variant"], "strong");
+    assert_eq!(inlines[1]["value"], " b");
+    assert_eq!(answer("inline", ""), serde_json::json!([]));
+}
+
+/// What the preprocessor makes of a document isn't something we can say
+#[cfg(feature = "json")]
+#[test]
+fn test_tck_preprocessor_requests_fail() {
+    assert_fails_with(
+        &run_tck_request("preprocessor", "a"),
+        "TCK's \"preprocessor\" tests aren't supported",
+    );
+}
+
+/// A document that is JSON, but not a request, is a document
+#[cfg(feature = "json")]
+#[test]
+fn test_json_that_is_not_a_tck_request() {
+    let output = run_asciidocr(&["-b", "json", "-o", "-", "-"], r#"{"contents": "a"}"#);
+    let graph: serde_json::Value = serde_json::from_slice(&output.stdout).expect("Not JSON");
+    assert_eq!(graph["blocks"][0]["name"], "paragraph");
+}
+
 #[cfg(feature = "docx")]
 #[rstest]
 #[case::to_stdout(&["-b", "docx", "-o", "-", "doc.adoc"], "can't send docx backend to stdout")]
