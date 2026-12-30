@@ -1566,6 +1566,18 @@ fn test_conditionals_and_includes(#[case] files: &[(&str, &str)], #[case] expect
     );
 }
 
+/// Callouts and conditionals work in text that only its style makes a listing
+#[rstest]
+#[case::paragraph("[source]\na <1>\nifdef::x[]\nb\nendif::[]\nc\n\n<1> d\n")]
+#[case::open_block("[source]\n--\na <1>\nifdef::x[]\nb\nendif::[]\nc\n--\n<1> d\n")]
+#[case::literal_delimiter("[source]\n....\na <1>\nifdef::x[]\nb\nendif::[]\nc\n....\n<1> d\n")]
+fn test_callouts_in_styled_listings(#[case] adoc: &str) {
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains("class=\"conum\">(1)</"), "{html}");
+    assert!(html.contains("\nc</code></pre>"), "{html}");
+    assert!(html.contains("<p>d</p>"), "{html}");
+}
+
 /// The lines an include asks for, as in Asciidoctor (which can't finish the largest ranges)
 #[rstest]
 #[case::range("2..4", "b|c|d")]

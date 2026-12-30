@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use log::warn;
 
 use crate::graph::asg::Doctype;
-use crate::scanner::{Token, TokenType};
+use crate::scanner::{Token, TokenKind, TokenType};
 use crate::{errors::ParserError, scanner::Scanner};
 use crate::{
     graph::metadata::target_and_attrs_from_token,
@@ -38,6 +38,31 @@ fn is_closed_by(block: &Block, delimiter: &ParentBlock) -> bool {
         block,
         Block::ParentBlock(open) if open == delimiter && open.delimiter == delimiter.delimiter
     )
+}
+
+/// The kind of verbatim block (or verse) that this style makes of a block with this delimiter, if
+/// it isn't the delimiter's own
+pub(super) fn styled_leaf(delimiter: TokenType, style: Option<&str>) -> Option<LeafBlockName> {
+    match (delimiter, style?) {
+        (TokenType::OpenBlock | TokenType::LiteralBlock, "source" | "listing") => {
+            Some(LeafBlockName::Listing)
+        }
+        (TokenType::OpenBlock | TokenType::SourceBlock, "literal") => Some(LeafBlockName::Literal),
+        (TokenType::OpenBlock, "pass") => Some(LeafBlockName::Pass),
+        (TokenType::OpenBlock, "verse") => Some(LeafBlockName::Verse),
+        _ => None,
+    }
+}
+
+/// How the text of this kind of block is read (see `open_parse_after_as_text_type`): as in a block
+/// with this kind of delimiter
+pub(super) fn text_mode(name: &LeafBlockName) -> TokenType {
+    match name {
+        LeafBlockName::Listing => TokenType::SourceBlock,
+        LeafBlockName::Literal => TokenType::LiteralBlock,
+        LeafBlockName::Pass => TokenType::PassthroughBlock,
+        _ => TokenType::QuoteVerseBlock,
+    }
 }
 
 /// The deepest section level, an `h6` in HTML
@@ -362,6 +387,36 @@ impl Parser {
         self.add_to_block_stack_or_graph(asg, Block::BlockMacro(block))
     }
 
+    /// Works out what the attributes above a listing say about it
+    pub(super) fn apply_listing_attributes(&mut self) {
+        if let Some(metadata) = &mut self.metadata {
+            metadata.apply_listing_style();
+        }
+        // (a comment block is parsed as a listing, but has no use for a language)
+        if self.open_parse_after_as_text_type != Some(TokenType::CommentBlock)
+            && let Some(language) = self.document_attributes.get("source-language")
+            && !language.is_empty()
+        {
+            self.metadata
+                .get_or_insert_default()
+                .set_default_language(language);
+        }
+    }
+
+    /// Whether this is the closing delimiter of a block whose style makes it another kind than its
+    /// delimiter does (`[source]` above `....`, say)
+    pub(super) fn closes_styled_leaf(&self, token: &Token) -> bool {
+        token.token_type().kind() == TokenKind::Delimiter
+            && self
+                .open_parse_after_as_text_type
+                .is_some_and(|mode| mode != token.token_type())
+            && matches!(
+                self.block_stack.last(),
+                Some(Block::LeafBlock(LeafBlock { delimiter: Some(delimiter), .. }))
+                    if *delimiter == token.text()
+            )
+    }
+
     pub(super) fn parse_delimited_leaf_block(
         &mut self,
         token: Token,
@@ -380,8 +435,17 @@ impl Parser {
                 None => Err(ParserError::OpenParse(token.line)),
             }
         } else {
-            self.open_parse_after_as_text_type = Some(token.token_type());
-            let mut block = LeafBlock::new_from_token(token)?;
+            let style = self.metadata.as_ref().and_then(ElementMetadata::style);
+            let mut block = match styled_leaf(token.token_type(), style) {
+                Some(name) => {
+                    self.open_parse_after_as_text_type = Some(text_mode(&name));
+                    LeafBlock::new_delimited_block(token, name)
+                }
+                None => {
+                    self.open_parse_after_as_text_type = Some(token.token_type());
+                    LeafBlock::new_from_token(token)?
+                }
+            };
             // a pending block title belongs to this block (and must not linger, or it will
             // swallow the inlines that follow)
             if let Some(title) = self.block_title.take() {
@@ -390,10 +454,8 @@ impl Parser {
             // the block is open (it takes the text that follows), so even after a `+` it stays
             // on the stack until it closes; only then is it attached
             self.open_pending_admonition();
-            if block.name == LeafBlockName::Listing
-                && let Some(metadata) = &mut self.metadata
-            {
-                metadata.apply_listing_style();
+            if block.name == LeafBlockName::Listing {
+                self.apply_listing_attributes();
             }
             self.push_block_to_stack(Block::LeafBlock(block))?;
             // note that we're to just add

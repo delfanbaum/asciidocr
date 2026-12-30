@@ -1260,7 +1260,8 @@ impl LeafBlock {
         }
     }
 
-    fn new_delimited_block(token: Token, name: LeafBlockName) -> Self {
+    /// Creates a delimited block of this kind, whichever kind of delimiter it has
+    pub(crate) fn new_delimited_block(token: Token, name: LeafBlockName) -> Self {
         LeafBlock {
             name,
             node_type: NodeTypes::Block,

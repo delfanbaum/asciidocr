@@ -981,10 +981,12 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 * [ ] `:lang:` in the Asciidoctor-style output, which always says `lang="en"`
 * [ ] Ordered lists: `[start=4]`, `[%reversed]` and the numbering styles
   (`[loweralpha]`)
-* [ ] `[literal]`, `[listing]` and `[abstract]` on a paragraph
+* [x] `[literal]` and `[listing]` on a paragraph, an open block or each other's
+  delimiters, and `[pass]` and `[verse]` on an open block
+* [ ] `[abstract]`, `[sidebar]` and `[example]` on a paragraph
 * [ ] `:notitle:` hides the title in the Asciidoctor-style backend, as it does in
   Asciidoctor and the HTMLBook backend
-* [ ] `[source]` on a paragraph, literal or open block makes it a listing, and
+* [x] `[source]` on a paragraph, literal or open block makes it a listing, and
   `:source-language:` makes every listing a source block
 * [ ] Callout lists: the parser should produce `ListVariant::Callout`, which is
   what the ASG schema has, and both HTML backends need to tell callout lists
@@ -1003,7 +1005,7 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 * [ ] A one-column table's implicit header isn't recognized
 * [ ] After a table in an included file, the next paragraph starts with a stray
   newline
-* [ ] `[sidebar]`, `[abstract]`, `[example]` or `[source]` above an open block
+* [ ] `[sidebar]`, `[abstract]`, `[example]` or `[quote]` above an open block
   (`--`) leaves it an open block; Asciidoctor makes it that kind of block
 
 === Inlines (S each)

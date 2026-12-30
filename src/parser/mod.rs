@@ -27,6 +27,7 @@ mod lists;
 mod quotes;
 mod values;
 
+use blocks::styled_leaf;
 use header::{HeaderLine, PresetAttribute};
 use includes::IncludedText;
 use list_context::ListContext;
@@ -325,6 +326,10 @@ impl Parser {
             self.check_and_move_header(asg)?;
         }
         self.open_or_close_text_paragraph(&token, asg)?;
+        if self.closes_styled_leaf(&token) {
+            self.last_token_type = token.token_type();
+            return self.parse_delimited_leaf_block(token, asg);
+        }
         if token.token_type() == TokenType::BlockContinuation {
             self.make_text_if_not_a_continuation(&mut token, asg)?;
         }
@@ -352,6 +357,10 @@ impl Parser {
     /// Whether this is a delimiter of the kind that the open verbatim block (or verse) has, but
     /// of another length, which makes it part of the block's text
     fn is_text_in_open_leaf(&self, token: &Token) -> bool {
+        if self.in_text_paragraph {
+            // (a paragraph has no delimiter to close it)
+            return self.open_parse_after_as_text_type == Some(token.token_type());
+        }
         matches!(
             self.block_stack.last(),
             Some(Block::LeafBlock(LeafBlock { delimiter: Some(delimiter), .. }))
@@ -520,6 +529,15 @@ impl Parser {
                 Ok(())
             }
             // delimited blocks
+            TokenType::OpenBlock
+                if styled_leaf(
+                    TokenType::OpenBlock,
+                    self.metadata.as_ref().and_then(ElementMetadata::style),
+                )
+                .is_some() =>
+            {
+                self.parse_delimited_leaf_block(token, asg)
+            }
             TokenType::SidebarBlock
             | TokenType::OpenBlock
             | TokenType::ExampleBlock

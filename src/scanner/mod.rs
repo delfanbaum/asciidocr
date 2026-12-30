@@ -46,8 +46,11 @@ pub struct Scanner<'a> {
     /// delimiters, every `|` starts a cell
     table_delimiter: Option<usize>,
     /// the delimited verbatim or comment block being scanned, if any, and the length of its
-    /// delimiter: its `|===` lines are only text
+    /// delimiter: its `|===` lines are only text. The length is 0 for a paragraph with a verbatim
+    /// style, which a blank line ends
     verbatim: Option<(TokenType, usize)>,
+    /// the kind of verbatim block that the style above the next block (`[source]`) makes it
+    verbatim_style: Option<TokenType>,
     /// where the closing marks are of the curly quotes (``"`text`"`` and ``'`text`'``) that are open
     double_quote_end: Option<usize>,
     single_quote_end: Option<usize>,
@@ -143,6 +146,38 @@ fn is_in_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || matches!(c, '\u{300}'..='\u{36f}')
 }
 
+/// The kind of verbatim block that a style makes a paragraph or an open block (as its delimiter,
+/// if it had one of its own)
+fn verbatim_style(style: &str) -> Option<TokenType> {
+    match style {
+        "source" | "listing" => Some(TokenType::SourceBlock),
+        "literal" => Some(TokenType::LiteralBlock),
+        "pass" => Some(TokenType::PassthroughBlock),
+        _ => None,
+    }
+}
+
+/// Whether this line is a heading (`== Title`)
+fn is_heading_line(line: &str) -> bool {
+    let title = line.trim_start_matches('=');
+    title.len() < line.len() && title.starts_with(' ')
+}
+
+/// Whether this line is a block's delimiter: four or more of one character, or a table's
+fn is_delimiter_line(line: &str) -> bool {
+    let Some(mark) = line
+        .chars()
+        .next()
+        .filter(|mark| "+*-_/=.|".contains(*mark))
+    else {
+        return false;
+    };
+    if mark == '|' {
+        return line.len() >= 4 && line[1..].chars().all(|c| c == '=');
+    }
+    line.len() >= 4 && line.chars().all(|c| c == mark)
+}
+
 impl<'a> Scanner<'a> {
     /// A scanner over a document's source. Pass it to
     /// [`Parser::parse`](crate::parser::Parser::parse)
@@ -157,6 +192,7 @@ impl<'a> Scanner<'a> {
             expecting_tag_end: false,
             table_delimiter: None,
             verbatim: None,
+            verbatim_style: None,
             double_quote_end: None,
             single_quote_end: None,
             escaped_marks: vec![],
@@ -176,6 +212,7 @@ impl<'a> Scanner<'a> {
             expecting_tag_end: false,
             table_delimiter: None,
             verbatim: None,
+            verbatim_style: None,
             double_quote_end: None,
             single_quote_end: None,
             escaped_marks: vec![],
@@ -221,8 +258,13 @@ impl<'a> Scanner<'a> {
         if self.in_table() {
             return;
         }
+        let has_verbatim_style = self.verbatim.is_none() && self.verbatim_style.take().is_some();
         if self.verbatim == Some((delimiter, length)) {
             self.verbatim = None;
+        } else if delimiter == TokenType::OpenBlock {
+            if has_verbatim_style {
+                self.verbatim = Some((delimiter, length));
+            }
         } else if self.verbatim.is_none()
             && matches!(
                 delimiter,
@@ -234,6 +276,44 @@ impl<'a> Scanner<'a> {
         {
             self.verbatim = Some((delimiter, length));
         }
+    }
+
+    /// At the start of a line, sees whether a paragraph with a verbatim style starts or ends there.
+    /// As in Asciidoctor, only a blank line or a `+` ends one: its delimiters are text
+    fn track_verbatim_paragraph(&mut self) {
+        if !self.starts_new_line() || self.in_table() {
+            return;
+        }
+        if let Some((_, 0)) = self.verbatim {
+            let line = self.peek_line_from(self.start);
+            if line.trim().is_empty() || line.trim_end() == "+" {
+                self.verbatim = None;
+            }
+        } else if self.verbatim.is_none()
+            && let Some(style) = self.verbatim_style
+        {
+            let line = self.peek_line_from(self.start).trim_end();
+            // what can come between a block and its style
+            let is_above_block = line.is_empty()
+                || line.starts_with('[') && line.ends_with(']')
+                || line.starts_with("//") && !line.starts_with("///")
+                || line.starts_with(':')
+                || line.starts_with('.') && !line.starts_with("..") && !line.starts_with(". ");
+            let is_other_block = line == "--"
+                || line == "+"
+                || line.starts_with("include::")
+                || is_heading_line(line)
+                || is_delimiter_line(line);
+            if !is_above_block && !is_other_block {
+                self.verbatim = Some((style, 0));
+                self.verbatim_style = None;
+            }
+        }
+    }
+
+    /// The rest of the line from here, without its newline
+    fn peek_line_from(&self, from: usize) -> &str {
+        self.source[from..].split('\n').next().unwrap_or_default()
     }
 
     /// Skips a cell specifier (`2+|`, `^|`, `h|`: spans, alignment and styles, none of which
@@ -286,6 +366,7 @@ impl<'a> Scanner<'a> {
         if let Some(conditional) = self.conditional() {
             return conditional;
         }
+        self.track_verbatim_paragraph();
         self.skip_cell_specifier();
         let c = self.source.as_bytes()[self.current] as char;
         self.current += 1; // this instead of the "advance" function in "Crafting Interpreters"
@@ -394,6 +475,7 @@ impl<'a> Scanner<'a> {
                                 self.add_token(TokenType::CharRef, false, 0)
                             } else if self.starts_open_block_line() {
                                 self.current += 1;
+                                self.track_verbatim_block(TokenType::OpenBlock, 2);
                                 // since we consume the newline as a part of the block, add a line
                                 self.add_delimiter(TokenType::OpenBlock)
                             } else if self.starts_text_symbol_replace_emdash() {
@@ -480,6 +562,10 @@ impl<'a> Scanner<'a> {
                         "WARNING" => TokenType::WarningPara,
                         _ => TokenType::ElementAttributes,
                     };
+                    let style = label.unwrap_or_default().trim().to_string();
+                    if self.verbatim.is_none() && !style.is_empty() {
+                        self.verbatim_style = verbatim_style(&style);
+                    }
                     self.add_token(token_type, true, 0)
                 } else if self.starts_inline_style() {
                     self.add_inline_style()

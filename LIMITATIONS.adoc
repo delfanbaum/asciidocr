@@ -92,8 +92,6 @@ stylesheet. Known gaps:
 * In code, an apostrophe (`` `foo's` ``) stays straight, and `(C)`, `(R)` and
   `(TM)` (`` `f(C)` ``) stay as written, where Asciidoctor replaces them:
   replacing them changes the code
-* A `[source]` block without a language is rendered like any other listing
-  (as `<pre>`, not `<pre class="highlight"><code>`)
 * Checklists and admonition icons
 * Block markup in a table cell is output as text (there are no AsciiDoc `a|`
   cells)

@@ -4,7 +4,7 @@ use log::warn;
 
 use crate::errors::ParserError;
 use crate::graph::asg::Asg;
-use crate::graph::blocks::{Block, LeafBlock};
+use crate::graph::blocks::Block;
 use crate::scanner::conditionals::{Conditional, Directive, DirectiveKind};
 use crate::scanner::{Scanner, Token, TokenType};
 
@@ -78,20 +78,26 @@ impl Parser {
 
     /// The kind and length of the open verbatim block's delimiter, if there is one
     fn open_verbatim_delimiter(&self) -> Option<(TokenType, usize)> {
-        match (self.open_parse_after_as_text_type, self.block_stack.last()) {
-            (
-                Some(
-                    kind @ (TokenType::SourceBlock
-                    | TokenType::LiteralBlock
-                    | TokenType::PassthroughBlock),
-                ),
-                Some(Block::LeafBlock(LeafBlock {
-                    delimiter: Some(delimiter),
-                    ..
-                })),
-            ) => Some((kind, delimiter.len())),
-            _ => None,
-        }
+        let mode = self.open_parse_after_as_text_type.filter(|mode| {
+            matches!(
+                mode,
+                TokenType::SourceBlock | TokenType::LiteralBlock | TokenType::PassthroughBlock
+            )
+        })?;
+        let Some(Block::LeafBlock(leaf)) = self.block_stack.last() else {
+            return None;
+        };
+        let Some(delimiter) = &leaf.delimiter else {
+            // a paragraph (see `Scanner::verbatim`)
+            return self.in_text_paragraph.then_some((mode, 0));
+        };
+        // (its style can make a block another kind than its delimiter does)
+        let kind = match delimiter.as_bytes() {
+            b"--" => TokenType::OpenBlock,
+            [mark, ..] => TokenType::block_from_char(char::from(*mark)).ok()?,
+            [] => return None,
+        };
+        Some((kind, delimiter.len()))
     }
 }
 

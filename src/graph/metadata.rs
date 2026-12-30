@@ -149,6 +149,27 @@ impl ElementMetadata {
         new_block_metadata
     }
 
+    /// The style the attributes give a block (`source`, `abstract`, ...)
+    pub(crate) fn style(&self) -> Option<&str> {
+        match self.declared_type {
+            Some(AttributeType::Quote) => Some("quote"),
+            Some(AttributeType::Verse) => Some("verse"),
+            Some(AttributeType::Source) => Some("source"),
+            None => self.attributes.get("positional_1").map(String::as_str),
+        }
+    }
+
+    /// The language of a source block that doesn't say (`:source-language:`). A block with
+    /// another style (`[listing]`) isn't source
+    pub(crate) fn set_default_language(&mut self, language: &str) {
+        if matches!(self.style(), None | Some("source"))
+            && !self.attributes.contains_key("language")
+        {
+            self.attributes
+                .insert("language".to_string(), language.to_string());
+        }
+    }
+
     /// What a listing block's attributes mean: a language alone (`[,sh]`) makes it a source
     /// block, as `[source,sh]` does, and a source block without one keeps its style, which is
     /// all that says it is code

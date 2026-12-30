@@ -1,0 +1,51 @@
+[source,ruby]
+--
+a *b*
+
+----
+c
+----
+--
+
+[listing]
+--
+a
+
+b
+--
+
+[literal]
+--
+a
+--
+
+[verse,Ada,Notes]
+--
+a *b*
+
+  c
+--
+
+[pass]
+--
+<b>x</b>
+--
+
+[source,ruby]
+....
+a *b*
+....
+
+Text.
+
+[listing]
+....
+a
+....
+
+[literal]
+----
+a
+----
+
+Back to *text*.
