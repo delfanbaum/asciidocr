@@ -12,12 +12,16 @@ use crate::errors::BlockError;
 use crate::graph::{
     NodeTypes,
     ids::{IdSettings, generate_id, title_for_id, unique_id},
-    inlines::{Inline, InlineRefVariant, take_title_anchor},
+    inlines::{
+        Inline, InlineRefVariant, InlineSpan, InlineSpanForm, InlineSpanVariant, take_title_anchor,
+    },
     lists::{DList, DListItem, List, ListItem},
     location::Location,
     metadata::ElementMetadata,
     sections::{Numbering, SectionKind},
-    tables::{CellSpecifier, is_one},
+    tables::{
+        CellSpecifier, CellStyle, HorizontalAlignment, VerticalAlignment, is_default, is_one,
+    },
 };
 use crate::scanner::{Token, TokenType};
 
@@ -238,7 +242,7 @@ impl Block {
             }
             cells_in_first_row += 1;
             if let Block::TableCell(cell) = cell {
-                columns_in_first_row += cell.repeats * cell.colspan;
+                columns_in_first_row += cell.specifier.repeats * cell.colspan;
             }
             first_row_end = cell
                 .inlines()
@@ -274,9 +278,10 @@ impl Block {
                 .options
                 .push("header".to_string());
         }
-        table.set_columns(columns_in_first_row);
+        let columns = table.set_columns(columns_in_first_row);
         table.repeat_cells();
         table.fit_spans();
+        table.set_appearances(&columns);
         Ok(())
     }
 
@@ -1556,15 +1561,24 @@ pub struct TableCell {
     /// There is a blank line in or after the cell
     #[serde(skip)]
     before_blank_line: bool,
-    /// How many of this cell there are; the parser makes them cells of their own
+    /// What was before the cell's `|`; the parser applies it when the table is complete
     #[serde(skip)]
-    pub(super) repeats: usize,
+    pub(super) specifier: CellSpecifier,
     /// How many columns the cell takes (`2+|`)
     #[serde(skip_serializing_if = "is_one")]
     pub colspan: usize,
     /// How many rows the cell takes (`.2+|`)
     #[serde(skip_serializing_if = "is_one")]
     pub rowspan: usize,
+    /// Where the text is, from side to side (`^|`)
+    #[serde(skip_serializing_if = "is_default")]
+    pub halign: HorizontalAlignment,
+    /// Where the text is, from top to bottom (`.^|`)
+    #[serde(skip_serializing_if = "is_default")]
+    pub valign: VerticalAlignment,
+    /// What kind of cell it is, if it isn't an ordinary one
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<CellStyle>,
     /// The cell's attributes
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<ElementMetadata>,
@@ -1610,6 +1624,31 @@ impl TableCell {
             .collect()
     }
 
+    /// Puts formatting around each of the cell's paragraphs, less the space around its text
+    pub(super) fn format(&mut self, variant: InlineSpanVariant) {
+        let mut formatted = vec![];
+        for paragraph in self.paragraphs() {
+            let mut inlines = paragraph.to_vec();
+            if let Some(Inline::InlineLiteral(first)) = inlines.first_mut() {
+                first.trim_start();
+            }
+            if let Some(Inline::InlineLiteral(last)) = inlines.last_mut() {
+                let spaces = last.value().len() - last.value().trim_end().len();
+                last.remove_from_end(spaces);
+            }
+            let locations = inlines.iter().fold(vec![], |locations, inline| {
+                Location::reconcile(locations, inline.locations())
+            });
+            let mut span =
+                InlineSpan::new(variant.clone(), InlineSpanForm::Unconstrained, locations);
+            span.inlines = inlines;
+            span.open = false;
+            formatted.push(Inline::InlineSpan(span));
+        }
+        self.paragraph_starts = (1..formatted.len()).collect();
+        self.inlines = formatted;
+    }
+
     /// Ends the current paragraph at a blank line; one before any text ends nothing
     pub(crate) fn end_paragraph(&mut self) {
         self.paragraph_ended = !self.inlines.is_empty();
@@ -1627,9 +1666,12 @@ impl TableCell {
             paragraph_starts: vec![],
             paragraph_ended: false,
             before_blank_line: false,
-            repeats: specifier.repeats,
+            specifier,
             colspan: specifier.colspan,
             rowspan: specifier.rowspan,
+            halign: HorizontalAlignment::default(),
+            valign: VerticalAlignment::default(),
+            style: None,
             metadata: None,
             location: token.locations(),
         }

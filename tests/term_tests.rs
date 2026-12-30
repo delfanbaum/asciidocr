@@ -420,3 +420,16 @@ fn test_table_spans() {
 ";
     assert_eq!(plain(adoc), expected);
 }
+
+#[test]
+fn test_table_alignment() {
+    let adoc = "[cols=\"^,>\"]\n|===\n|centered |right\n|ab |c\n|===\n";
+    let expected = "\
+┌──────────┬───────┐
+│ centered │ right │
+├──────────┼───────┤
+│    ab    │     c │
+└──────────┴───────┘
+";
+    assert_eq!(plain(adoc), expected);
+}

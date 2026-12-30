@@ -490,7 +490,7 @@ loading code simple.
     {%- for row in rows %}
         <tr>
         {%- for cell in row %}
-        {{ process_table_cell(cell, tag="th" if section == "thead" else "td") }}
+        {{ process_table_cell(cell, tag="th" if section == "thead" or cell.style == "header" else "td") }}
         {%- endfor %}
         </tr>
     {%- endfor -%}
@@ -501,7 +501,9 @@ loading code simple.
 {%- endmacro -%}
 
 {%- macro process_table_cell(cell, tag) -%}
-    <{{tag}}{% if cell.colspan %} colspan="{{ cell.colspan }}"{% endif %}{% if cell.rowspan %} rowspan="{{ cell.rowspan }}"{% endif %}>
+    {%- set alignment = (["text-align: " ~ cell.halign] if cell.halign else [])
+        + (["vertical-align: " ~ cell.valign] if cell.valign else []) -%}
+    <{{tag}}{% if cell.colspan %} colspan="{{ cell.colspan }}"{% endif %}{% if cell.rowspan %} rowspan="{{ cell.rowspan }}"{% endif %}{% if alignment %} style="{{ alignment | join("; ") }}"{% endif %}>
     {%- if cell.inlines -%}
     {#- a header cell can't hold paragraphs -#}
     {%- set split = cell.paragraph_starts and tag == "td" -%}

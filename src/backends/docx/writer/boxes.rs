@@ -2,14 +2,14 @@
 
 use super::{Context, append};
 use docx_rs::{
-    DocumentChild, Docx, LineSpacing, LineSpacingType, Paragraph, Run, Table, TableBorder,
-    TableBorderPosition, TableBorders, TableCell, TableCellContent, TableCellMargins, TableRow,
-    VMergeType, WidthType,
+    AlignmentType, DocumentChild, Docx, LineSpacing, LineSpacingType, Paragraph, Run, Table,
+    TableBorder, TableBorderPosition, TableBorders, TableCell, TableCellContent, TableCellMargins,
+    TableRow, VAlignType, VMergeType, WidthType,
 };
 
 use crate::errors::DocxRenderError;
 use crate::graph::blocks::{Block, LeafBlockName, ParentBlock, ParentBlockName};
-use crate::graph::tables::{even_widths, grid};
+use crate::graph::tables::{CellStyle, HorizontalAlignment, VerticalAlignment, even_widths, grid};
 
 use crate::backends::docx::page::TEXT_WIDTH;
 use crate::backends::docx::styles::DocumentStyles;
@@ -216,7 +216,7 @@ impl DocxWriter {
         for (row_number, row) in grid.iter().enumerate() {
             let is_header = table.has_header() && row_number == 0;
             let is_footer = table.has_footer() && row_number == last;
-            let style = if is_header || is_footer {
+            let row_style = if is_header || is_footer {
                 DocumentStyles::TableHeader
             } else {
                 DocumentStyles::Table
@@ -239,7 +239,22 @@ impl DocxWriter {
                 }
                 column += slots.len();
                 let mut paragraphs = vec![];
+                let mut style = &row_style;
+                let mut alignment = None;
                 if let Some(index) = slots[0] {
+                    alignment = match cells[index].halign {
+                        HorizontalAlignment::Left => None,
+                        HorizontalAlignment::Center => Some(AlignmentType::Center),
+                        HorizontalAlignment::Right => Some(AlignmentType::Right),
+                    };
+                    cell = match cells[index].valign {
+                        VerticalAlignment::Top => cell,
+                        VerticalAlignment::Middle => cell.vertical_align(VAlignType::Center),
+                        VerticalAlignment::Bottom => cell.vertical_align(VAlignType::Bottom),
+                    };
+                    if cells[index].style == Some(CellStyle::Header) {
+                        style = &DocumentStyles::TableHeader;
+                    }
                     let starts_here = places[index].row == row_number;
                     if places[index].rowspan > 1 {
                         // Word has the lower part of a cell that spans rows as cells of their own
@@ -258,7 +273,10 @@ impl DocxWriter {
                     paragraphs.push(&[]);
                 }
                 for inlines in paragraphs {
-                    let para = Paragraph::new().style(&style.style_id());
+                    let mut para = Paragraph::new().style(&style.style_id());
+                    if let Some(alignment) = alignment {
+                        para = para.align(alignment);
+                    }
                     cell = cell.add_paragraph(self.add_inlines_to_para(para, inlines));
                 }
                 written.push(cell);

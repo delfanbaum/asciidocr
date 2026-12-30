@@ -101,8 +101,7 @@ The Asciidoctor-style backend (`-b asciidoctor`) produces the markup and
 classes Asciidoctor produces (checked against Asciidoctor 2.0.17), without its
 stylesheet. Known gaps:
 
-* A table's `frame`, `grid`, `stripes` and `float` are ignored, and table cell
-  alignment and styles are not supported
+* A table's `frame`, `grid`, `stripes` and `float` are ignored
 * In code, an apostrophe (`` `foo's` ``) stays straight, and `(C)`, `(R)` and
   `(TM)` (`` `f(C)` ``) stay as written, where Asciidoctor replaces them:
   replacing them changes the code

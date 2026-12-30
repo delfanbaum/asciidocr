@@ -424,3 +424,28 @@ fn cells_span_columns_and_rows() {
     ];
     assert_eq!(cells, expected);
 }
+
+#[test]
+fn cells_have_their_alignment_and_style() {
+    let adoc = "|===\n^.^|a >.>h|b |c\n|===\n";
+    let document = rendered_docx_part(adoc, "word/document.xml");
+    let doc = roxmltree::Document::parse(&document).unwrap();
+    let cells: Vec<_> = doc
+        .descendants()
+        .filter(|node| node.tag_name().name() == "tc")
+        .map(|cell| {
+            (
+                inner_attr(cell, "jc", "val"),
+                inner_attr(cell, "vAlign", "val"),
+            )
+        })
+        .collect();
+    let value = |value: &str| Some(value.to_string());
+    let expected = [
+        (value("center"), value("center")),
+        (value("right"), value("bottom")),
+        (None, None),
+    ];
+    assert_eq!(cells, expected);
+    assert_eq!(cell_styles(adoc), ["Table", "Table Header", "Table"]);
+}

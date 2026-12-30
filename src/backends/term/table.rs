@@ -3,7 +3,7 @@
 use anstyle::Style;
 
 use crate::graph::blocks::{ParentBlock, TableCell};
-use crate::graph::tables::{Place, grid, rows};
+use crate::graph::tables::{CellStyle, HorizontalAlignment, Place, grid, rows};
 
 use super::block::Renderer;
 use super::inline::Context;
@@ -31,7 +31,9 @@ impl Renderer<'_> {
             .into_iter()
             .zip(&places)
             .map(|(cell, place)| {
-                let is_bold = (header && place.row == 0) || (footer && place.row == last);
+                let is_bold = cell.style == Some(CellStyle::Header)
+                    || (header && place.row == 0)
+                    || (footer && place.row == last);
                 let style = if is_bold {
                     style::over(base, style::BOLD)
                 } else {
@@ -40,6 +42,8 @@ impl Renderer<'_> {
                 self.cell(cell, style)
             })
             .collect();
+        let alignments: Vec<HorizontalAlignment> =
+            table.cells().iter().map(|cell| cell.halign).collect();
         // (a column that no row reaches isn't drawn)
         let columns = places
             .iter()
@@ -54,6 +58,7 @@ impl Renderer<'_> {
             lines.extend(records(&cells, &places, header, width));
         } else {
             let grid = Grid {
+                alignments: &alignments,
                 cells: &cells,
                 places: &places,
                 slots: grid(&places, columns),
@@ -145,6 +150,8 @@ fn spanned_width(widths: &[usize], place: &Place) -> usize {
 struct Grid<'a> {
     cells: &'a [Cell],
     places: &'a [Place],
+    /// each cell's
+    alignments: &'a [HorizontalAlignment],
     /// the cell in each column of each row
     slots: Vec<Vec<Option<usize>>>,
     widths: Vec<usize>,
@@ -211,7 +218,7 @@ impl Grid<'_> {
 
     /// The lines of a row's text. A cell that spans rows has its text in the first
     fn row(&self, row: usize) -> Vec<Line> {
-        let mut parts: Vec<(usize, Vec<Line>)> = vec![];
+        let mut parts: Vec<(usize, HorizontalAlignment, Vec<Line>)> = vec![];
         let mut column = 0;
         while let Some(slot) = self.slots[row].get(column) {
             match slot.map(|cell| (cell, &self.places[cell])) {
@@ -222,31 +229,35 @@ impl Grid<'_> {
                     } else {
                         vec![]
                     };
-                    parts.push((width, lines));
+                    parts.push((width, self.alignments[cell], lines));
                     column += place.colspan;
                 }
                 None => {
-                    parts.push((self.widths[column], vec![]));
+                    parts.push((self.widths[column], HorizontalAlignment::Left, vec![]));
                     column += 1;
                 }
             }
         }
         let bar = || Run::new("│", style::DIM);
-        let height = parts.iter().map(|(_, lines)| lines.len()).max();
+        let height = parts.iter().map(|(_, _, lines)| lines.len()).max();
         (0..height.unwrap_or(0).max(1))
             .map(|at| {
                 let mut runs = vec![bar()];
                 let mut source = None;
-                for (width, lines) in &parts {
-                    runs.push(Run::new(" ", style::PLAIN));
-                    let mut used = 0;
-                    if let Some(line) = lines.get(at) {
-                        used = line.width();
+                for (width, alignment, lines) in &parts {
+                    let line = lines.get(at);
+                    let spare = width.saturating_sub(line.map_or(0, Line::width));
+                    let before = match alignment {
+                        HorizontalAlignment::Left => 0,
+                        HorizontalAlignment::Center => spare / 2,
+                        HorizontalAlignment::Right => spare,
+                    };
+                    runs.push(Run::new(" ".repeat(before + 1), style::PLAIN));
+                    if let Some(line) = line {
                         source = source.or(line.source);
                         runs.extend(line.runs.iter().cloned());
                     }
-                    let padding = width.saturating_sub(used) + 1;
-                    runs.push(Run::new(" ".repeat(padding), style::PLAIN));
+                    runs.push(Run::new(" ".repeat(spare - before + 1), style::PLAIN));
                     runs.push(bar());
                 }
                 Line { runs, source }

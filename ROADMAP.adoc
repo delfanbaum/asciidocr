@@ -995,7 +995,8 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
   and as `<!--1-->`; `\<1>` and one at the end of a paragraph's line are text
 * [x] Table column widths (`cols="3,1,1"`)
 * [x] Column and row spanning in tables (`2+|`, `.2+|`), and repeated cells (`3*|`)
-* [ ] Table cell alignment and styles (`a|`, `^`, `>`)
+* [x] Table cell alignment and styles (`^|`, `.>|`, `h|`, `e|`, `m|`, `s|`)
+* [ ] Literal and AsciiDoc cells (`l|`, `a|`)
 * [x] `[%footer]` on a table, which makes its last row a footer
 * [x] Checklists (`+* [x]+`, `+* [ ]+`)
 * [x] The hardbreaks option (`[%hardbreaks]`, `:hardbreaks-option:`), for our

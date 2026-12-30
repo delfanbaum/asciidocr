@@ -5,27 +5,115 @@ use std::ops::Range;
 use log::warn;
 use once_cell::sync::Lazy;
 use regex::Regex;
+use serde::Serialize;
 
 use super::blocks::{Block, ParentBlock, TableCell};
+use super::inlines::InlineSpanVariant;
 
 /// A column in a table's `cols`: a repeat count, alignment, width and style, all optional
 static RE_COLUMN_SPEC: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"^(?:(\d+)\*)?[<^>]?(?:\.[<^>])?(\d+(?:\.\d+)?%?|~)?[adehlms]?$").unwrap()
+    Regex::new(r"^(?:(\d+)\*)?([<^>]?(?:\.[<^>])?)(\d+(?:\.\d+)?%?|~)?([adehlms]?)$").unwrap()
 });
 /// More columns than this are taken for a mistake
 const MAX_COLUMNS: usize = 1000;
 /// The most rows that HTML lets a cell span
 const MAX_ROWSPAN: usize = 65534;
 
+/// Where a cell's text is, from side to side
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum HorizontalAlignment {
+    /// `<`
+    #[default]
+    Left,
+    /// `^`
+    Center,
+    /// `>`
+    Right,
+}
+
+/// Where a cell's text is, from top to bottom
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum VerticalAlignment {
+    /// `.<`
+    #[default]
+    Top,
+    /// `.^`
+    Middle,
+    /// `.>`
+    Bottom,
+}
+
+/// What kind of cell one is, if it isn't one of ordinary text. (There is none for a cell whose text
+/// is all emphasized, monospaced or strong: that is formatting around its text)
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum CellStyle {
+    /// A header, like those in a header row (`h|`)
+    Header,
+}
+
+/// The style and alignment in a cell's or a column's specifier: those it has
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Appearance {
+    halign: Option<HorizontalAlignment>,
+    valign: Option<VerticalAlignment>,
+    /// The style's letter
+    style: Option<char>,
+}
+
+impl Appearance {
+    /// Reads alignments (`^.>`) and a style's letter
+    fn new(alignments: &str, style: &str) -> Self {
+        let (horizontal, vertical) = alignments.split_once('.').unwrap_or((alignments, ""));
+        Appearance {
+            halign: match horizontal {
+                "<" => Some(HorizontalAlignment::Left),
+                "^" => Some(HorizontalAlignment::Center),
+                ">" => Some(HorizontalAlignment::Right),
+                _ => None,
+            },
+            valign: match vertical {
+                "<" => Some(VerticalAlignment::Top),
+                "^" => Some(VerticalAlignment::Middle),
+                ">" => Some(VerticalAlignment::Bottom),
+                _ => None,
+            },
+            style: style.chars().next(),
+        }
+    }
+
+    /// A cell's own, or else its column's
+    fn or(self, column: Self) -> Self {
+        Appearance {
+            halign: self.halign.or(column.halign),
+            valign: self.valign.or(column.valign),
+            style: self.style.or(column.style),
+        }
+    }
+}
+
 /// What `cols` says about a column
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Column {
     /// Its share of the table's width, or none if it's as wide as its cells need (`~`)
     width: Option<f64>,
+    appearance: Appearance,
 }
 
 impl Column {
-    const DEFAULT: Self = Column { width: Some(1.0) };
+    const DEFAULT: Self = Column {
+        width: Some(1.0),
+        appearance: Appearance {
+            halign: None,
+            valign: None,
+            style: None,
+        },
+    };
 }
 
 /// Reads a `cols` value: a number of columns, or a list of columns (`1,2`, `2*a;>1`). None if it
@@ -51,12 +139,18 @@ fn parse_columns(cols: &str) -> Option<Vec<Column>> {
         if repeats > MAX_COLUMNS || columns.len() + repeats > MAX_COLUMNS {
             return None;
         }
-        let width = match captures.get(2).map(|width| width.as_str()) {
+        let width = match captures.get(3).map(|width| width.as_str()) {
             None => Some(1.0),
             Some("~") => None,
             Some(width) => Some(width.trim_end_matches('%').parse().ok()?),
         };
-        columns.extend(std::iter::repeat_n(Column { width }, repeats));
+        columns.extend(std::iter::repeat_n(
+            Column {
+                width,
+                appearance: Appearance::new(&captures[2], &captures[4]),
+            },
+            repeats,
+        ));
     }
     is_allowed(columns.len()).then_some(columns)
 }
@@ -127,32 +221,38 @@ pub(crate) struct CellSpecifier {
     pub repeats: usize,
     pub colspan: usize,
     pub rowspan: usize,
+    pub appearance: Appearance,
 }
 
 impl CellSpecifier {
     /// Reads a specifier, which the scanner has checked. The numbers that make no sense (0) or are
     /// more than a table can have are the nearest that do
     pub fn new(specifier: &str) -> Self {
-        static SPANS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(\d+)?(?:\.(\d+))?([+*])").unwrap());
-        let captures = SPANS.captures(specifier);
-        let number = |group: usize, most: usize| {
-            captures
-                .as_ref()
-                .and_then(|captures| captures.get(group))
-                .map_or(1, |digits| digits.as_str().parse().unwrap_or(most))
-                .clamp(1, most)
+        static PARTS: Lazy<Regex> =
+            Lazy::new(|| Regex::new(r"^(?:(\d+)?(?:\.(\d+))?[+*])?([<^>.]*)([a-z]?)$").unwrap());
+        let captures = PARTS.captures(specifier);
+        let part = |group: usize| {
+            let part = captures.as_ref().and_then(|captures| captures.get(group));
+            part.map_or("", |part| part.as_str())
+        };
+        let appearance = Appearance::new(part(3), part(4));
+        let number = |group: usize, most: usize| match part(group) {
+            "" => 1,
+            digits => digits.parse().unwrap_or(most).clamp(1, most),
         };
         if specifier.contains('*') {
             CellSpecifier {
                 repeats: number(1, MAX_COLUMNS),
                 colspan: 1,
                 rowspan: 1,
+                appearance,
             }
         } else {
             CellSpecifier {
                 repeats: 1,
                 colspan: number(1, MAX_COLUMNS),
                 rowspan: number(2, MAX_ROWSPAN),
+                appearance,
             }
         }
     }
@@ -247,10 +347,15 @@ pub(super) fn is_one(span: &usize) -> bool {
     *span == 1
 }
 
+/// For serializing only the alignments that aren't the default
+pub(super) fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
 impl ParentBlock {
     /// Works out a table's columns from its `cols`, which becomes their number. Without one (or with
     /// one that can't be read, which is reported), as in Asciidoctor, they are the first row's cells
-    pub(super) fn set_columns(&mut self, first_row: usize) {
+    pub(super) fn set_columns(&mut self, first_row: usize) -> Vec<Column> {
         let line = self.location.first().map_or(0, |start| start.line);
         let metadata = self.metadata.get_or_insert_with(Default::default);
         let value = metadata.attributes.get("cols");
@@ -264,9 +369,10 @@ impl ParentBlock {
         metadata
             .attributes
             .insert("cols".to_string(), columns.len().to_string());
-        if columns.iter().any(|column| *column != Column::DEFAULT) {
+        if columns.iter().any(|column| column.width != Some(1.0)) {
             self.column_widths = widths(&columns);
         }
+        columns
     }
 
     /// The widths of a table's columns, in percent of the table's (or none for a column that is as
@@ -294,7 +400,7 @@ impl ParentBlock {
         let cells = std::mem::take(&mut self.blocks);
         for cell in cells {
             let repeats = match &cell {
-                Block::TableCell(cell) => cell.repeats,
+                Block::TableCell(cell) => cell.specifier.repeats,
                 _ => 1,
             };
             self.blocks.extend(std::iter::repeat_n(cell, repeats));
@@ -316,6 +422,34 @@ impl ParentBlock {
             }
             cell.colspan = place.colspan;
             cell.rowspan = place.rowspan;
+        }
+    }
+
+    /// Gives the cells their own style and alignment, or their column's. Like in Asciidoctor, the
+    /// cells in a header row only have the alignment
+    pub(super) fn set_appearances(&mut self, columns: &[Column]) {
+        let has_header = self.has_header();
+        let places = self.places();
+        for (block, place) in self.blocks.iter_mut().zip(places) {
+            let Block::TableCell(cell) = block else {
+                continue;
+            };
+            let appearance = cell
+                .specifier
+                .appearance
+                .or(columns[place.column].appearance);
+            cell.halign = appearance.halign.unwrap_or_default();
+            cell.valign = appearance.valign.unwrap_or_default();
+            if has_header && place.row == 0 {
+                continue;
+            }
+            match appearance.style {
+                Some('h') => cell.style = Some(CellStyle::Header),
+                Some('e') => cell.format(InlineSpanVariant::Emphasis),
+                Some('m') => cell.format(InlineSpanVariant::Code),
+                Some('s') => cell.format(InlineSpanVariant::Strong),
+                _ => {}
+            }
         }
     }
 
@@ -413,6 +547,25 @@ mod tests {
         let places = place([(1, 2), (1, 1), (1, 1), (1, 5)], 2);
         let expected = [[Some(0), Some(1)], [Some(0), Some(2)], [Some(3), None]];
         assert_eq!(grid(&places, 2), expected);
+    }
+
+    #[test]
+    fn test_cell_specifier() {
+        let expected = CellSpecifier {
+            repeats: 1,
+            colspan: 2,
+            rowspan: 3,
+            appearance: Appearance {
+                halign: Some(HorizontalAlignment::Center),
+                valign: Some(VerticalAlignment::Bottom),
+                style: Some('s'),
+            },
+        };
+        assert_eq!(CellSpecifier::new("2.3+^.>s"), expected);
+        assert_eq!(CellSpecifier::new("4*").repeats, 4);
+        assert_eq!(CellSpecifier::new(".2+").rowspan, 2);
+        assert_eq!(CellSpecifier::new("0+").colspan, 1);
+        assert_eq!(CellSpecifier::new("").appearance, Appearance::default());
     }
 
     #[rstest]

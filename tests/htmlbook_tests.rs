@@ -1042,3 +1042,19 @@ fn test_table_spans() {
          <tr><td>c</td><td>c</td></tr></table>",
     );
 }
+
+#[rstest]
+#[case::alignment(
+    "|===\n^.>|a\n|===\n",
+    "<td style=\"text-align: center; vertical-align: bottom\">a</td>"
+)]
+#[case::header("|===\nh|a\n|===\n", "<th>a</th>")]
+#[case::strong("|===\ns|a\n|===\n", "<td><strong>a</strong></td>")]
+#[case::column(
+    "[cols=\">e\"]\n|===\n|a\n|===\n",
+    "<td style=\"text-align: right\"><em>a</em></td>"
+)]
+fn test_table_cell_styles(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_htmlbook_embedded_from_str(adoc);
+    assert_html_eq(&select(&html, "td, th"), expected);
+}

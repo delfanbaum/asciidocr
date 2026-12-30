@@ -1,0 +1,46 @@
+[cols="<,^,>"]
+|===
+|a |b |c
+
+|d |e |f
+|===
+
+[cols="2*^.>,.^2e"]
+|===
+|a |b |c
+|===
+
+[cols="h,m,s"]
+|===
+|a |b |c
+
+|d |e |f
+|===
+
+[cols="^h,1"]
+|===
+|a >m|b
+d|plain <.<|c
+|===
+
+|===
+|a |b
+^|c >|d
+.^|e .>|f
+^.^|g <.<|h
+|===
+
+|===
+|a |b
+e|c s|d with `code`
+m|e h|f
+2+^.>s|two
+
+paragraphs
+|===
+
+[%footer,cols="s,1"]
+|===
+|a |
+|b |c
+|===
