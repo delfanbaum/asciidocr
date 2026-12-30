@@ -11,8 +11,6 @@ non-features.
   changes partway through a document, its last value counts for every section.
   The generated IDs are not part of the `json` output, as the AsciiDoc TCK
   expects
-* Literal (indented) paragraphs: only the delimited form (`....`) is a literal
-  block
 
 == Working Caveats
 
@@ -21,6 +19,12 @@ currently respect column width designations; `cols="3,1,1"` will still produce a
 three-column table, but with columns of "default" widths. Tables also do not
 currently support spanning columns or rows; if you require this functionality,
 please use an HTML table in a passthrough block.
+
+Indented paragraphs:: As in Asciidoctor, a paragraph whose first line is indented is
+a literal block, and belongs to the list item before it, if there is one. In a list,
+though, a line with a list marker directly after one is the next item, where
+Asciidoctor makes it more of the literal text. To indent an ordinary paragraph in the
+source, put `[normal]` above it.
 
 Block titles:: Titles on listing, literal and verse blocks, tables,
 admonitions, examples, sidebars and images are rendered. Titles on passthrough

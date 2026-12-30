@@ -1,0 +1,48 @@
+{
+  "name": "document",
+  "type": "block",
+  "blocks": [
+    {
+      "name": "literal",
+      "type": "block",
+      "form": "indented",
+      "inlines": [
+        {
+          "name": "text",
+          "type": "string",
+          "value": "a *b*\n  c",
+          "location": [
+            {
+              "line": 1,
+              "col": 1
+            },
+            {
+              "line": 2,
+              "col": 5
+            }
+          ]
+        }
+      ],
+      "location": [
+        {
+          "line": 1,
+          "col": 1
+        },
+        {
+          "line": 2,
+          "col": 5
+        }
+      ]
+    }
+  ],
+  "location": [
+    {
+      "line": 1,
+      "col": 1
+    },
+    {
+      "line": 2,
+      "col": 5
+    }
+  ]
+}

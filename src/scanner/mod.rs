@@ -68,8 +68,12 @@ impl Iterator for Scanner<'_> {
         self.skip_blank_line();
         if !self.is_at_end() {
             self.start = self.current;
-
-            return Some(self.scan_token());
+            let is_indented = self.starts_indented_text();
+            let token = self.scan_token();
+            return Some(token.map(|token| Token {
+                is_indented,
+                ..token
+            }));
         }
         if self.scanning {
             self.scanning = false;
@@ -292,6 +296,18 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    /// Whether an indented line of text starts here: not a list item, nor a description list's term
+    fn starts_indented_text(&self) -> bool {
+        static TERM: Lazy<Regex> = Lazy::new(|| Regex::new(r"[^\s](:{2,4}|;;)(\s|$)").unwrap());
+        self.starts_new_line()
+            && matches!(self.source.as_bytes()[self.start], b' ' | b'\t')
+            && self.verbatim.is_none()
+            && !self.in_table()
+            && !self.ignores_conditionals
+            && self.list_item_marker_at_line_start().is_none()
+            && !TERM.is_match(self.peek_line_from(self.start))
+    }
+
     /// Skips what is on a line of nothing but spaces and tabs, which is as good as empty (except in
     /// a verbatim block, or in text from inside a line)
     fn skip_blank_line(&mut self) {
@@ -461,11 +477,8 @@ impl<'a> Scanner<'a> {
                     self.add_cross_reference()
                 } else if let Some(length) = self.bracketed_url_length() {
                     self.current = self.start + length;
-                    let mut token = self.add_token(TokenType::Hyperlink, true, 0)?;
-                    let url = token.lexeme[1..length - 1].to_string();
-                    token.lexeme = url.clone();
-                    token.literal = Some(url);
-                    Ok(token)
+                    // (the parser takes the brackets off, if it isn't in verbatim text)
+                    self.add_token(TokenType::Hyperlink, true, 0)
                 } else if self.starts_new_line() && self.starts_code_callout_list_item() {
                     self.current += 1; // consume the space char
                     self.add_token(TokenType::CodeCalloutListItem, true, 0)
@@ -910,6 +923,7 @@ impl<'a> Scanner<'a> {
                 file_stack: self.file_stack.clone(),
                 can_close: true,
                 close_only: false,
+                is_indented: false,
             }
         } else {
             self.startcol = token_start + text.len();
@@ -923,6 +937,7 @@ impl<'a> Scanner<'a> {
                 file_stack: self.file_stack.clone(),
                 can_close: true,
                 close_only: false,
+                is_indented: false,
             }
         }
         token.validate();
@@ -2655,14 +2670,17 @@ mod tests {
     fn inline_formatting_by_self_is_text(#[case] markup_char: char) {
         let markup = format!(" {} ", markup_char);
         let expected_tokens = vec![
-            Token::new_default(
-                TokenType::Text,
-                " ".to_string(),
-                Some(" ".to_string()),
-                1,
-                1,
-                1,
-            ),
+            Token {
+                is_indented: true,
+                ..Token::new_default(
+                    TokenType::Text,
+                    " ".to_string(),
+                    Some(" ".to_string()),
+                    1,
+                    1,
+                    1,
+                )
+            },
             Token::new_default(
                 TokenType::Text,
                 format!("{} ", markup_char),
@@ -3566,6 +3584,7 @@ mod tests {
                 file_stack: vec![],
                 can_close: true,
                 close_only: false,
+                is_indented: false,
             },
             Token {
                 token_type: TokenType::Text,
@@ -3577,6 +3596,7 @@ mod tests {
                 file_stack: vec![],
                 can_close: true,
                 close_only: false,
+                is_indented: false,
             },
             Token {
                 token_type: TokenType::Text,
@@ -3588,6 +3608,7 @@ mod tests {
                 file_stack: vec![],
                 can_close: true,
                 close_only: false,
+                is_indented: false,
             },
             Token {
                 token_type: TokenType::NewLineChar,
@@ -3599,6 +3620,7 @@ mod tests {
                 file_stack: vec![],
                 can_close: true,
                 close_only: false,
+                is_indented: false,
             },
         ];
         scan_and_assert_eq(markup, expected_tokens);

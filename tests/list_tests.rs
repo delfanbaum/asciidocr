@@ -459,3 +459,16 @@ fn test_lines_after_term_line() {
 fn test_list_interrupting_paragraph(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline_with_timeout(adoc), expected);
 }
+
+/// An indented paragraph after an item is the item's, but (unlike in Asciidoctor) the next item
+/// needs no blank line before it
+#[rstest]
+#[case::next_item("* a\n\n  b\n* c\n", "list(* \"a\"(literal \"b\"), * \"c\")")]
+#[case::nested_item("* a\n\n  b\n** c\n", "list(* \"a\"(literal \"b\", list(** \"c\")))")]
+#[case::after_nested(
+    "* a\n** b\n\n  c\n\n* d\n",
+    "list(* \"a\"(list(** \"b\"(literal \"c\"))), * \"d\")"
+)]
+fn test_literal_paragraphs_in_lists(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}

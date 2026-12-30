@@ -997,9 +997,9 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 * [ ] Checklists (`+* [x]+`, `+* [ ]+`)
 * [ ] The hardbreaks option (`[%hardbreaks]`, `:hardbreaks-option:`), for our
   poet friends who don't want to wrap everything in `[verse]`
-* [ ] Literal paragraphs (a paragraph whose first line is indented) aren't
-  recognized; Asciidoctor makes them literal blocks, and attaches one to a list
-  item after a blank line (`+* a+`, a blank line, `  literal`)
+* [x] Literal paragraphs (a paragraph whose first line is indented) weren't
+  recognized. One after a list item and a blank line is the item's (`+* a+`, a
+  blank line, `  literal`)
 * [ ] A listing's text in the ASG starts with the newline after the opening
   delimiter (`"\ncode\n"`); check against the ASG schema
 * [ ] A one-column table's implicit header isn't recognized

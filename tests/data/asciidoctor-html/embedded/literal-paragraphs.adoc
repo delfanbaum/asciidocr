@@ -1,0 +1,54 @@
+  first *line*
+    more "`text`" <https://example.com>
+{name} // c
+
+.Titled
+[.role#id]
+  a
+* b
+== c
+
+Not this
+  one.
+
+  ends at a delimiter
+----
+listing
+----
+  after a block
+
+* item
+  still its text
+
+  $ ls *
+
+  again
+
+* next
+** nested
+
+  in nested
++
+in nested, too
+
+term:: text
+
+  in the description
+
+other::
+
+  its text, *not* literal
+
+====
+	tab
+====
+
+[quote]
+  a quote
+
+[normal]
+  a paragraph
+
+  term:: in a list
+
+Text.

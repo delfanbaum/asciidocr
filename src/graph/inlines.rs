@@ -1258,6 +1258,7 @@ mod tests {
             file_stack: vec![],
             can_close: true,
             close_only: false,
+            is_indented: false,
         };
         let inline = InlineRef::new_xref_from_token(&token);
         assert_eq!(inline.variant, InlineRefVariant::Xref);

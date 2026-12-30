@@ -23,6 +23,9 @@ pub struct Token {
     pub(crate) can_close: bool,
     /// Whether a constrained mark can only close a span: it is text if none of its kind is open
     pub(crate) close_only: bool,
+    /// Whether this starts a line of text that is indented, which makes it a literal paragraph if it
+    /// is the first line of one
+    pub(crate) is_indented: bool,
 }
 
 impl Default for Token {
@@ -38,6 +41,7 @@ impl Default for Token {
             file_stack: vec![],
             can_close: true,
             close_only: false,
+            is_indented: false,
         }
     }
 }
@@ -64,6 +68,7 @@ impl Token {
             file_stack,
             can_close: true,
             close_only: false,
+            is_indented: false,
         }
     }
 
@@ -87,6 +92,7 @@ impl Token {
             file_stack: vec![],
             can_close: true,
             close_only: false,
+            is_indented: false,
         }
     }
 
@@ -101,6 +107,7 @@ impl Token {
             file_stack,
             can_close: true,
             close_only: false,
+            is_indented: false,
         }
     }
 

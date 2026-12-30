@@ -186,9 +186,10 @@ fn test_block_meta_appropriately_affects_leaf_blocks() {
     assert_parsed_doc_matches_expected_asg(&adoc_fn, &asg_json_fn)
 }
 
-#[test]
-fn test_literal() {
-    let fn_pattern = "blocks/literal";
+#[rstest]
+#[case::delimited("blocks/literal")]
+#[case::paragraph("blocks/literal-paragraph")]
+fn test_literal(#[case] fn_pattern: &str) {
     let adoc_fn = format!("{}.adoc", fn_pattern);
     let asg_json_fn = format!("{}.json", fn_pattern);
     assert_parsed_doc_matches_expected_asg(&adoc_fn, &asg_json_fn)

@@ -322,7 +322,10 @@ impl Parser {
         let fits_header = token.token_type().can_be_in_document_header()
             || (self.header_line == HeaderLine::Title
                 && token.token_type().can_be_in_document_title());
-        if self.document_header.is_some() && !fits_header && !self.is_comment(&token) {
+        if self.document_header.is_some()
+            && (!fits_header || token.is_indented)
+            && !self.is_comment(&token)
+        {
             self.check_and_move_header(asg)?;
         }
         self.open_or_close_text_paragraph(&token, asg)?;

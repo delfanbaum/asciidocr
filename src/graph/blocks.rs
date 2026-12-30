@@ -1221,7 +1221,7 @@ pub enum LeafBlockName {
 pub enum LeafBlockForm {
     /// Between delimiter lines
     Delimited,
-    /// As indented lines (not parsed yet)
+    /// As indented lines, which are a literal paragraph
     Indented,
     /// As a plain paragraph
     Paragraph,
@@ -1287,6 +1287,48 @@ impl LeafBlock {
                 Ok(Self::new_delimited_block(token, LeafBlockName::Verse))
             }
             _ => Err(BlockError::InvalidToken),
+        }
+    }
+
+    /// Whether this is a literal paragraph that only its indentation makes one
+    pub(crate) fn is_indented(&self) -> bool {
+        matches!(self.form, LeafBlockForm::Indented)
+    }
+
+    /// Takes off the indentation that all the lines have
+    pub(crate) fn remove_indentation(&mut self) {
+        let text: String = self
+            .inlines
+            .iter()
+            .map(Inline::extract_values_to_string)
+            .collect();
+        let is_space = |c: &char| matches!(c, ' ' | '\t');
+        let indent = text
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| line.chars().take_while(is_space).count())
+            .min()
+            .unwrap_or(0);
+        // how much is still to go from the line that the last inline ended on
+        let mut left = indent;
+        for inline in self.inlines.iter_mut() {
+            let Inline::InlineLiteral(literal) = inline else {
+                left = 0;
+                continue;
+            };
+            let mut value = String::new();
+            for c in literal.value().chars() {
+                if c == '\n' {
+                    left = indent;
+                } else if left > 0 && is_space(&c) {
+                    left -= 1;
+                    continue;
+                } else {
+                    left = 0;
+                }
+                value.push(c);
+            }
+            *literal = literal.with_value(value);
         }
     }
 

@@ -191,7 +191,16 @@ impl Parser {
         Ok(())
     }
 
-    pub(super) fn parse_hyperlink(&mut self, token: Token) -> Result<(), ParserError> {
+    pub(super) fn parse_hyperlink(&mut self, mut token: Token) -> Result<(), ParserError> {
+        // `<https://example.com>`
+        if let Some(url) = token
+            .lexeme
+            .strip_prefix('<')
+            .and_then(|rest| rest.strip_suffix('>'))
+        {
+            token.lexeme = url.to_string();
+            token.literal = Some(token.lexeme.clone());
+        }
         let link = Inline::InlineRef(InlineRef::new_link_from_token(token));
         self.push_inline(link);
         Ok(())
