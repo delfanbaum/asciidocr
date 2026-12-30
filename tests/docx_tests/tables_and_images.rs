@@ -377,3 +377,23 @@ fn images_are_found_in_the_images_directory() {
     });
     assert_eq!(pictures.count(), 1);
 }
+
+/// A table whose `cols` has widths is as wide as the text (9360 twentieths of a point), and its
+/// columns share it
+#[rstest]
+#[case::shares("3,1", &["7020", "2340"])]
+#[case::automatic("~,25%", &["7020", "2340"])]
+fn columns_have_their_widths(#[case] cols: &str, #[case] expected: &[&str]) {
+    let adoc = format!("[cols=\"{cols}\"]\n|===\n|a |b\n|===\n");
+    let document = rendered_docx_part(&adoc, "word/document.xml");
+    let doc = roxmltree::Document::parse(&document).unwrap();
+    let widths = |tag: &str| -> Vec<String> {
+        doc.descendants()
+            .filter(|node| node.tag_name().name() == tag)
+            .filter_map(|node| node.attributes().find(|a| a.name() == "w"))
+            .map(|width| width.value().to_string())
+            .collect()
+    };
+    assert_eq!(widths("gridCol"), expected);
+    assert_eq!(widths("tcW"), expected);
+}

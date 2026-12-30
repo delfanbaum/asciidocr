@@ -58,6 +58,7 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::checklists("asciidoctor-html/embedded/checklists")]
 #[case::callouts("asciidoctor-html/embedded/callouts")]
 #[case::table_footers("asciidoctor-html/embedded/table-footers")]
+#[case::table_widths("asciidoctor-html/embedded/table-widths")]
 #[case::hardbreaks("asciidoctor-html/embedded/hardbreaks")]
 #[case::preamble("asciidoctor-html/embedded/preamble")]
 #[case::no_preamble("asciidoctor-html/embedded/no-preamble")]

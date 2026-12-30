@@ -1016,3 +1016,20 @@ fn test_callout_list_with_a_role() {
 fn test_table_footer(#[case] adoc: &str, #[case] expected: &str) {
     assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
 }
+
+/// Only a table whose `cols` has widths says how wide its columns are
+#[rstest]
+#[case::widths(
+    "[cols=\"3,1\"]\n|===\n|a |b\n|===\n",
+    "<colgroup><col style=\"width: 75%\"/><col style=\"width: 25%\"/></colgroup>"
+)]
+#[case::automatic(
+    "[cols=\"~,25%\"]\n|===\n|a |b\n|===\n",
+    "<colgroup><col/><col style=\"width: 25%\"/></colgroup>"
+)]
+#[case::even("[cols=\"2*\"]\n|===\n|a |b\n|===\n", "")]
+#[case::autowidth("[%autowidth,cols=\"3,1\"]\n|===\n|a |b\n|===\n", "")]
+fn test_table_column_widths(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_htmlbook_embedded_from_str(adoc);
+    assert_html_eq(&select(&html, "colgroup"), expected);
+}

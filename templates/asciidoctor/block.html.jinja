@@ -374,14 +374,16 @@ HTMLBook's.
 
 {%- macro render_table(block) %}
 {%- set sections = table_sections(block) %}
-{%- set columns = sections.columns %}
-<table{{ wrapper_attrs(block, "tableblock frame-all grid-all stretch") }}>
+{%- set width = (block.metadata.attributes.width or "") | replace("%", "") if block.metadata and block.metadata.attributes else "" %}
+{%- set fits_content = has_option(block, "autowidth") and not width %}
+{%- set size = " fit-content" if fits_content else (" stretch" if width in ["", "100"] else "") %}
+<table{{ wrapper_attrs(block, "tableblock frame-all grid-all" ~ size) }}{% if not size %} style="width: {{ width | escape_attr }}%;"{% endif %}>
 {%- if block.title %}
 <caption class="title">Table {{ next_number("table") }}. {{ render_inlines(block.title) }}</caption>
 {%- endif %}
 <colgroup>
-{%- for _ in range(columns) %}
-<col style="width: {{ (100 / columns) | round(4) | string | replace(".0", "") }}%;">
+{%- for column_width in sections.widths %}
+<col{% if column_width %} style="width: {{ column_width }}%;"{% endif %}>
 {%- endfor %}
 </colgroup>
 {{- render_rows("thead", sections.head) }}

@@ -993,7 +993,8 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
   from ordered lists (*decided* 2026-12-27)
 * [x] Callouts work in literal blocks and paragraphs, several to a line, as `<.>`
   and as `<!--1-->`; `\<1>` and one at the end of a paragraph's line are text
-* [ ] Table column widths (`cols="3,1,1"`), then column and row spanning (`2+|`,
+* [x] Table column widths (`cols="3,1,1"`)
+* [ ] Column and row spanning in tables (`2+|`,
   `.2+|`), then cell alignment and styles (`a|`, `^`, `>`)
 * [x] `[%footer]` on a table, which makes its last row a footer
 * [x] Checklists (`+* [x]+`, `+* [ ]+`)

@@ -68,6 +68,10 @@ which logs a warning instead.
 Titles on paragraphs:: Not supported, and not planned. The paragraph is kept,
 and the title is dropped with a warning.
 
+Table column widths:: Widths (`cols="3,1"`) are ignored in the terminal, where
+columns fit their content. A table's own `width` only makes a difference in the
+Asciidoctor-style backend.
+
 List numbering:: In DOCX, `[lowergreek]` lists are numbered 1, 2, 3, and a list
 can't start below 0, as Word has neither. In HTMLBook, a nested list's numbers
 are up to the stylesheet unless the list has a style (`[loweralpha]`).
@@ -97,8 +101,8 @@ The Asciidoctor-style backend (`-b asciidoctor`) produces the markup and
 classes Asciidoctor produces (checked against Asciidoctor 2.0.17), without its
 stylesheet. Known gaps:
 
-* Table column widths are always shared out evenly, and table cell alignment and
-  styles are not supported
+* A table's `frame`, `grid`, `stripes` and `float` are ignored, and table cell
+  alignment and styles are not supported
 * In code, an apostrophe (`` `foo's` ``) stays straight, and `(C)`, `(R)` and
   `(TM)` (`` `f(C)` ``) stay as written, where Asciidoctor replaces them:
   replacing them changes the code

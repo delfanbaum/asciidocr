@@ -132,9 +132,26 @@ fn table_sections(table: &Value) -> Value {
         has_option(table, "header"),
         has_option(table, "footer"),
     );
+    // each column's width, as a percentage, or none
+    let given = table
+        .get_attr("column_widths")
+        .ok()
+        .filter(|widths| !widths.is_undefined())
+        .and_then(|widths| widths.try_iter().ok());
+    let widths: Vec<Option<f64>> = if has_option(table, "autowidth") {
+        vec![None; columns.max(1)]
+    } else if let Some(given) = given {
+        given.map(|width| f64::try_from(width).ok()).collect()
+    } else {
+        tables::even_widths(columns.max(1))
+    };
+    let widths: Vec<Option<String>> = widths
+        .into_iter()
+        .map(|width| width.map(|width| width.to_string()))
+        .collect();
     let one_row = |row: Option<Value>| row.into_iter().collect::<Vec<_>>();
     context! {
-        columns => columns.max(1),
+        widths,
         head => one_row(sections.head),
         body => sections.body,
         foot => one_row(sections.foot),

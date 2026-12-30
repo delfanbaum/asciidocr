@@ -468,6 +468,13 @@ loading code simple.
         {{- render_inline(inline) -}}
     {%- endfor -%}</caption>
     {%- endif -%}
+    {%- if block.column_widths and not has_option(block, "autowidth") %}
+    <colgroup>
+        {%- for column_width in sections.widths -%}
+        <col{% if column_width %} style="width: {{ column_width }}%"{% endif %} />
+        {%- endfor -%}
+    </colgroup>
+    {%- endif -%}
     {{- render_rows("thead", sections.head) -}}
     {#- a table with neither a header nor a footer is only rows -#}
     {{- render_rows("tbody" if sections.head or sections.foot else none, sections.body) -}}

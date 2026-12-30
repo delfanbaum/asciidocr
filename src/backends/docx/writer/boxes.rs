@@ -9,6 +9,7 @@ use docx_rs::{
 
 use crate::errors::DocxRenderError;
 use crate::graph::blocks::{Block, LeafBlockName, ParentBlock, ParentBlockName};
+use crate::graph::tables::even_widths;
 
 use crate::backends::docx::page::TEXT_WIDTH;
 use crate::backends::docx::styles::DocumentStyles;
@@ -202,11 +203,11 @@ impl DocxWriter {
     pub(super) fn add_table(
         &mut self,
         docx: &mut Docx,
-        table_block: &ParentBlock,
+        table: &ParentBlock,
     ) -> Result<(), DocxRenderError> {
-        let table = table_block;
         self.add_style(docx, DocumentStyles::Table.generate());
         self.add_style(docx, DocumentStyles::TableHeader.generate());
+        let columns = self.column_widths(table);
         let cells = table.rows();
         let last = cells.len().saturating_sub(1);
         let mut rows: Vec<TableRow> = vec![];
@@ -220,13 +221,18 @@ impl DocxWriter {
                 DocumentStyles::Table
             };
             let mut cells: Vec<TableCell> = vec![];
-            for cell in row {
+            for (column, cell) in row.into_iter().enumerate() {
                 // an empty cell still needs a paragraph
                 let mut paragraphs = cell.paragraphs();
                 if paragraphs.is_empty() {
                     paragraphs.push(&[]);
                 }
                 let mut cell = TableCell::new();
+                if let Some(columns) = &columns
+                    && let Some(width) = columns.get(column)
+                {
+                    cell = cell.width(*width, WidthType::Dxa);
+                }
                 for inlines in paragraphs {
                     let para = Paragraph::new().style(&style.style_id());
                     cell = cell.add_paragraph(self.add_inlines_to_para(para, inlines));
@@ -253,20 +259,44 @@ impl DocxWriter {
         }
         let mut table = Table::new(rows).set_borders(table_borders());
         let indent = self.context.block_indent;
-        if indent > 0 || self.context.line_width < TEXT_WIDTH {
-            // (the columns share what's left of the line)
-            let width = self.room(indent);
-            let columns = table_block.columns();
+        if let Some(columns) = columns {
             table = table
                 .indent(indent)
-                .width(width, WidthType::Dxa)
-                .set_grid(vec![width / columns; columns]);
+                .width(columns.iter().sum(), WidthType::Dxa)
+                .set_grid(columns);
         }
         self.break_page_before_table(docx);
         append(docx, |docx| {
             docx.add_table(table).add_paragraph(space_after_table())
         });
         Ok(())
+    }
+
+    /// The widths of a table's columns, in twentieths of a point, if it has to have any: its own,
+    /// or, where the line is short, even ones. Without them, Word fits the columns to their text
+    fn column_widths(&self, table: &ParentBlock) -> Option<Vec<usize>> {
+        let indent = self.context.block_indent;
+        let has_widths = !table.column_widths.is_empty() && !table.has_option("autowidth");
+        if !has_widths && indent == 0 && self.context.line_width >= TEXT_WIDTH {
+            return None;
+        }
+        let room = self.room(indent);
+        let widths = if has_widths {
+            table.widths()
+        } else {
+            even_widths(table.columns())
+        };
+        // columns with no width of their own share what the others leave
+        let given: f64 = widths.iter().flatten().sum();
+        let automatic = widths.iter().filter(|width| width.is_none()).count().max(1);
+        let rest = (100.0 - given).max(0.0) / automatic as f64;
+        let in_twips = |width: f64| ((room as f64 * width / 100.0) as usize).max(1);
+        Some(
+            widths
+                .into_iter()
+                .map(|width| in_twips(width.unwrap_or(rest)))
+                .collect(),
+        )
     }
 
     /// A page break goes on the paragraph that follows it, which a table doesn't have, so one

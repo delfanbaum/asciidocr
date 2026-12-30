@@ -214,8 +214,10 @@ impl Block {
         };
         let Some(first_cell) = table.blocks.first() else {
             // (`cols` still has to be a number)
-            if let Some(metadata) = &mut table.metadata {
-                metadata.simplify_cols(0, table.location[0].line);
+            if let Some(metadata) = &table.metadata
+                && metadata.attributes.contains_key("cols")
+            {
+                table.set_columns(0);
             }
             return Ok(());
         };
@@ -267,15 +269,7 @@ impl Block {
                 .options
                 .push("header".to_string());
         }
-        // as in Asciidoctor, unless `cols` says otherwise, the first row's cells are the
-        // columns (one, if there is a cell per line)
-        let metadata = table.metadata.get_or_insert_with(ElementMetadata::default);
-        metadata
-            .attributes
-            .entry("cols".to_string())
-            .or_insert_with(|| format!("{cells_in_first_row}"));
-        // FOR NOW, make the cols an integer for easier templating.
-        metadata.simplify_cols(cells_in_first_row, table.location[0].line);
+        table.set_columns(cells_in_first_row);
         Ok(())
     }
 
@@ -1359,6 +1353,10 @@ pub struct ParentBlock {
     /// The block's attributes, roles and options
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<ElementMetadata>,
+    /// The widths of a table's columns, in percent of the table's, if its `cols` gives any (see
+    /// [`ParentBlock::widths`])
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub column_widths: Vec<Option<f64>>,
     /// Where the block starts and ends in the source
     pub location: Vec<Location>,
 }
@@ -1443,6 +1441,7 @@ impl ParentBlock {
             blocks,
             title: vec![],
             metadata: None,
+            column_widths: vec![],
             location,
         }
     }
