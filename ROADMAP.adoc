@@ -1007,6 +1007,8 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 * [x] A listing's text in the ASG had the newlines next to its delimiters
   (`"\ncode\n"`), which the TCK's doesn't
 * [x] A one-column table's implicit header isn't recognized
+* [x] A verse can include a file, and a `[source]`, `[literal]` or `[verse]` paragraph
+  goes on after an include
 * [x] Code after an `include::` in a listing had a blank line before it
 * [x] After an included file that ends with a block (a table, say), a paragraph
   directly under the include starts with a stray newline

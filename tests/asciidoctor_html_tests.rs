@@ -395,3 +395,16 @@ fn test_language(#[case] adoc: &str, #[case] expected: &str) {
     let html = render_asciidoctor_from_str(adoc);
     assert!(html.contains(expected), "{html}");
 }
+
+/// The parts of a passthrough's text (an included file, say) keep the newlines between them
+#[test]
+fn test_include_in_a_passthrough() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("x.html"), "x\n").unwrap();
+    let adoc = "++++\n<pre>\ninclude::x.html[]\n</pre>\n++++\n";
+    let graph = asciidocr::parser::Parser::new(directory.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new(adoc))
+        .unwrap();
+    let html = asciidocr::backends::asciidoctor::render_asciidoctor_html_embedded(&graph).unwrap();
+    assert!(html.contains("<pre>\nx\n</pre>"), "{html}");
+}

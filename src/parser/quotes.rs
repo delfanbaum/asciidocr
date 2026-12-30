@@ -44,7 +44,8 @@ impl Parser {
                 );
             let ends = match token_type {
                 TokenType::NewLineChar => self.last_token_type == TokenType::NewLineChar,
-                TokenType::Eof => true,
+                // (the end of an included file isn't the end of the document)
+                TokenType::Eof => self.active_includes.is_empty(),
                 _ if is_verbatim => token_type == TokenType::BlockContinuation,
                 TokenType::BlockContinuation if is_indented => true,
                 TokenType::UnorderedListItem

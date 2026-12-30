@@ -1812,6 +1812,30 @@ fn test_include_in_a_listing(#[case] code: &str, #[case] after: &str, #[case] ex
     }
 }
 
+/// A verse can include a file, and a paragraph with a style goes on after one
+#[rstest]
+#[case::verse("[verse]\n____\na\ninclude::x.txt[]\nb\n____\n", "verse \"a\nx\nb\"")]
+#[case::verse_paragraph(
+    "[verse]\ninclude::x.txt[]\nb\n\nc\n",
+    "verse \"x\nb\" paragraph \"c\""
+)]
+#[case::source_paragraph(
+    "[source]\ninclude::x.txt[]\nb\n\nc\n",
+    "listing \"x\nb\" paragraph \"c\""
+)]
+#[case::literal_paragraph(
+    " a\ninclude::x.txt[]\nb\n\nc\n",
+    "literal \" a\nx\nb\" paragraph \"c\""
+)]
+#[case::blank_line_after("[source]\ninclude::x.txt[]\n\nc\n", "listing \"x\" paragraph \"c\"")]
+fn test_text_blocks_go_on_after_an_include(#[case] adoc: &str, #[case] expected: &str) {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("x.txt"), "x\n").unwrap();
+    let main = directory.path().join("main.adoc");
+    std::fs::write(&main, adoc).unwrap();
+    assert_eq!(block_outline_from_file(main.to_str().unwrap()), expected);
+}
+
 /// What follows an include goes on from what the file ends with, as if its lines were the
 /// document's
 #[rstest]

@@ -419,7 +419,8 @@ impl Parser {
         if let Some(token_type) = self.open_parse_after_as_text_type {
             match token_type {
                 TokenType::QuoteVerseBlock => {
-                    if token.token_type() == TokenType::QuoteVerseBlock
+                    if [TokenType::QuoteVerseBlock, TokenType::Include]
+                        .contains(&token.token_type())
                         || token.token_type().is_markup_in_verse()
                     {
                         self.open_parse_after_as_text_type = Some(token_type);

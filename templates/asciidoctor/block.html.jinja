@@ -22,7 +22,8 @@ HTMLBook's.
     {{ render_verse(block) }}
 {%- elif block.name == "pass" -%}
     {#- passthrough content is output exactly as written (Asciidoctor drops only the delimiter newlines) -#}
-    {%- for inline in block.inlines %}{{ inline.value | trim("\n") }}{%- endfor -%}
+    {%- set content %}{% for inline in block.inlines %}{{ inline.value }}{% endfor %}{% endset -%}
+    {{ content | trim("\n") }}
 {%- elif block.name == "break" -%}
     {{ render_break(block) }}
 {%- elif block.name == "admonition" -%}
