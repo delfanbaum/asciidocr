@@ -1919,6 +1919,28 @@ fn test_attributes_in_cells() {
     assert_eq!(block_outline(adoc), expected);
 }
 
+/// What the caller has locked stays locked in an AsciiDoc cell, and a default (`@`) is one that
+/// the document, or the cell, may change
+#[rstest]
+#[case::locked(false, "|===\na|:x: doc\n\n{x}\n|===\n\n{x}\n", "cli", "cli")]
+#[case::locked_unset(false, "|===\na|:x!:\n\n{x}\n|===\n\n{x}\n", "cli", "cli")]
+#[case::default_changed_by_cell(true, "|===\na|:x: doc\n\n{x}\n|===\n\n{x}\n", "doc", "cli")]
+#[case::default_changed_before_table(true, ":x: doc\n\n|===\na|{x}\n|===\n\n{x}\n", "doc", "doc")]
+fn test_preset_attributes_in_cells(
+    #[case] is_default: bool,
+    #[case] adoc: &str,
+    #[case] in_cell: &str,
+    #[case] after: &str,
+) {
+    let mut parser = Parser::default();
+    parser.set_attribute("x", Some("cli"), is_default);
+    let asg = parser.parse(Scanner::new(adoc)).unwrap();
+    let asg = serde_json::to_value(asg).unwrap();
+    let cell = &asg["blocks"][0]["blocks"][0]["blocks"][0];
+    assert_eq!(cell["inlines"][0]["value"], in_cell, "{asg}");
+    assert_eq!(asg["blocks"][1]["inlines"][0]["value"], after, "{asg}");
+}
+
 /// The blocks in a cell are where they are in the document
 #[test]
 fn test_locations_in_cells() {

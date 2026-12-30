@@ -100,6 +100,9 @@ impl Parser {
         inner.active_includes = self.active_includes.clone();
         inner.file_stack = self.file_stack.clone();
         inner.document_attributes = self.document_attributes.clone();
+        // (what the caller has locked; `token_into` doesn't apply them again, so a default that
+        // the document has changed keeps the document's value)
+        inner.preset_attributes = self.preset_attributes.clone();
         inner.conditional_depth = self.conditional_depth;
         inner.level_offset = self.level_offset;
         inner.line = self.line;
