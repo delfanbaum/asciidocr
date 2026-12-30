@@ -194,6 +194,11 @@ pub fn number_format(adoc: &str, num_id: &str, level: &str) -> Option<String> {
     numbering_value(adoc, num_id, level, "numFmt")
 }
 
+/// The bullet (or the pattern of the number) of a numbering's level, from numbering.xml
+pub fn number_text(adoc: &str, num_id: &str, level: &str) -> Option<String> {
+    numbering_value(adoc, num_id, level, "lvlText")
+}
+
 /// The number that a numbering's level starts at, from numbering.xml
 pub fn number_start(adoc: &str, num_id: &str, level: &str) -> Option<String> {
     numbering_value(adoc, num_id, level, "start")

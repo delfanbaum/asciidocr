@@ -83,6 +83,13 @@ impl List {
             .is_some_and(|metadata| metadata.has_option("reversed"))
     }
 
+    /// Whether any of the items has a checkbox (`* [x] done`)
+    pub fn is_checklist(&self) -> bool {
+        self.items
+            .iter()
+            .any(|item| matches!(item, Block::ListItem(item) if item.checked().is_some()))
+    }
+
     /// The number of the item at this index. Like HTML's, a reversed list without a start counts
     /// down to 1
     #[cfg_attr(not(any(feature = "docx", feature = "term")), allow(dead_code))]
@@ -246,6 +253,30 @@ impl ListItem {
 
     pub(crate) fn add_inline(&mut self, inline: Inline) {
         self.principal.push(inline)
+    }
+
+    /// Gives the item a checkbox. Like Asciidoctor, it's kept as attributes: `checkbox`, and
+    /// `checked` if it is
+    pub(crate) fn add_checkbox(&mut self, checked: bool, token: &Token) {
+        let mut metadata = ElementMetadata {
+            line: token.line,
+            location: token.locations(),
+            ..Default::default()
+        };
+        let mut set = |name: &str| metadata.attributes.insert(name.to_string(), String::new());
+        set("checkbox");
+        if checked {
+            set("checked");
+        }
+        self.metadata = Some(metadata);
+    }
+
+    /// Whether the item's checkbox is checked, if it has one (`* [x] done`, `* [ ] to do`)
+    pub fn checked(&self) -> Option<bool> {
+        let attributes = &self.metadata.as_ref()?.attributes;
+        attributes
+            .contains_key("checkbox")
+            .then(|| attributes.contains_key("checked"))
     }
 
     /// The item's own text

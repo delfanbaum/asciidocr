@@ -36,9 +36,13 @@ fn level(level: usize, format: &str, text: String, start: usize) -> Level {
     )
 }
 
+/// Bullets by depth
+pub const BULLETS: [&str; 3] = ["•", "◦", "▪"];
+/// What a checklist's items have for a bullet, at any depth: to do, and done
+pub const CHECKBOXES: [&str; 2] = ["☐", "☑"];
+
 /// Bullets, which alternate by depth
-pub fn bullet_abstract_numbering(id: usize) -> AbstractNumbering {
-    let bullets = ["•", "◦", "▪"];
+pub fn bullet_abstract_numbering(id: usize, bullets: [&str; 3]) -> AbstractNumbering {
     (0..LEVELS).fold(AbstractNumbering::new(id), |numbering, depth| {
         numbering.add_level(level(depth, "bullet", bullets[depth % 3].to_string(), 1))
     })

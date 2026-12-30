@@ -119,8 +119,8 @@ ____
 === Lists and tables
 
 .An unrendered list title
-* one
-* two
+* [x] one
+* [ ] two
 +
 with a paragraph
 ** nested

@@ -111,6 +111,8 @@ pub struct DocxWriter {
     next_numbering_id: usize,
     /// the definition all bulleted lists share, once there is one
     bullet_numbering: Option<usize>,
+    /// The numberings of checklist items that are to do, and done
+    checkbox_numbering: [Option<usize>; 2],
     /// the directory the document's images are found from
     base_directory: PathBuf,
     /// whether to leave images out rather than read their files
@@ -151,6 +153,7 @@ impl DocxWriter {
             picture_count: 0,
             next_numbering_id: 2,
             bullet_numbering: None,
+            checkbox_numbering: [None, None],
             base_directory: PathBuf::new(),
             skip_images: false,
         }

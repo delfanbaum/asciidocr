@@ -112,6 +112,18 @@ fn list_numbering(block: &Value) -> Value {
     }
 }
 
+/// Whether a list item's checkbox is checked, or none if it doesn't have one
+fn checked(item: &Value) -> Option<bool> {
+    attribute(item, "checkbox").map(|_| attribute(item, "checked").is_some())
+}
+
+/// Whether any of a list's items has a checkbox
+fn is_checklist(list: &Value) -> bool {
+    list.get_attr("items")
+        .and_then(|items| items.try_iter())
+        .is_ok_and(|mut items| items.any(|item| checked(&item).is_some()))
+}
+
 /// Where a block starts, as a key to find it by
 pub(super) fn location_key(line: usize, col: usize, files: &[String]) -> String {
     format!("{line}:{col}:{}", files.join("\u{0}"))
@@ -256,6 +268,11 @@ pub(super) fn render(
     // The parser leaves special characters in text as they were written (and makes character
     // references of replacements, which must not be escaped again), so templates escape text and
     // attribute values themselves
+    env.add_function("has_option", |block: Value, name: String| {
+        has_option(&block, &name)
+    });
+    env.add_function("checked", |item: Value| checked(&item));
+    env.add_function("is_checklist", |list: Value| is_checklist(&list));
     env.add_function("list_numbering", |block: Value| list_numbering(&block));
     env.add_filter("escape_text", |text: String| escape_text(&text));
     env.add_filter("escape_attr", |text: String| escape_attr(&text));

@@ -263,9 +263,16 @@ impl Parser {
         // clear any dangling newlines
         self.dangling_newline = None;
         let depth = self.block_stack.len();
-        let marker = token.lexeme.trim().to_string();
+        let (marker, checkbox) = match token.lexeme.trim().split_once([' ', '\t']) {
+            Some((marker, checkbox)) => (marker.to_string(), Some(checkbox.trim_start())),
+            None => (token.lexeme.trim().to_string(), None),
+        };
         let key = marker_key(&marker);
-        let item = Block::ListItem(ListItem::new(token.lexeme.clone(), token.locations()));
+        let mut item = ListItem::new(marker.clone(), token.locations());
+        if let Some(checkbox) = checkbox {
+            item.add_checkbox(checkbox != "[ ]", &token);
+        }
+        let item = Block::ListItem(item);
         // the previous item's text (or the paragraph attached to it), or whatever came before the
         // list (e.g., a section title), is complete
         self.add_inlines_to_block_stack()?;

@@ -13,7 +13,8 @@ use crate::graph::{
 };
 
 use crate::backends::docx::numbering::{
-    LEVELS, bullet_abstract_numbering, level_indent, ordered_abstract_numbering,
+    BULLETS, CHECKBOXES, LEVELS, bullet_abstract_numbering, level_indent,
+    ordered_abstract_numbering,
 };
 use crate::backends::docx::styles::DocumentStyles;
 
@@ -54,7 +55,7 @@ impl DocxWriter {
             ListVariant::Unordered => match self.bullet_numbering {
                 Some(id) => id,
                 None => {
-                    let definition = bullet_abstract_numbering(numbering);
+                    let definition = bullet_abstract_numbering(numbering, BULLETS);
                     append(docx, |docx| docx.add_abstract_numbering(definition));
                     self.bullet_numbering = Some(numbering);
                     numbering
@@ -79,6 +80,10 @@ impl DocxWriter {
             }
             match (item, &list.variant) {
                 (Block::ListItem(item), ListVariant::Unordered) => {
+                    self.context.numbering = match item.checked() {
+                        Some(checked) => self.checkbox_numbering(docx, checked),
+                        None => numbering,
+                    };
                     self.add_list_item(docx, item, DocumentStyles::ListParagraph)?
                 }
                 (Block::ListItem(item), _) => {
@@ -88,6 +93,23 @@ impl DocxWriter {
             }
         }
         Ok(())
+    }
+
+    /// The numbering that has a checkbox for a bullet, which is defined when it's first needed
+    fn checkbox_numbering(&mut self, docx: &mut Docx, checked: bool) -> usize {
+        let kind = usize::from(checked);
+        if let Some(id) = self.checkbox_numbering[kind] {
+            return id;
+        }
+        let id = self.next_numbering_id;
+        self.next_numbering_id += 1;
+        let definition = bullet_abstract_numbering(id, [CHECKBOXES[kind]; 3]);
+        append(docx, |docx| {
+            docx.add_abstract_numbering(definition)
+                .add_numbering(Numbering::new(id, id))
+        });
+        self.checkbox_numbering[kind] = Some(id);
+        id
     }
 
     pub(super) fn add_list_item(

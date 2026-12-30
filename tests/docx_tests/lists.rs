@@ -318,3 +318,15 @@ fn description_lists() {
     assert!(style_properties("x:: a\n", "Definition Term").contains(&"b".to_string()));
     assert!(style_properties("x:: a\n", "Definition").contains(&"ind left=720".to_string()));
 }
+
+/// A checklist's items have checkboxes for bullets, and the others keep theirs
+#[test]
+fn checklist_items_have_checkboxes() {
+    let adoc = "* [x] a\n* [ ] b\n** c\n* d\n";
+    let paragraphs = docx_paragraphs(adoc);
+    let bullet = |text: &str| {
+        let (id, level) = numbering_of(&paragraphs, text);
+        number_text(adoc, &id, &level).unwrap()
+    };
+    assert_eq!(["a", "b", "c", "d"].map(bullet), ["☑", "☐", "◦", "•"]);
+}

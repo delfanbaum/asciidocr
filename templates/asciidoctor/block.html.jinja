@@ -147,6 +147,16 @@ HTMLBook's.
 {%- endmacro -%}
 
 {#- Like Asciidoctor, an ordered list is numbered by its marker, not by its depth -#}
+{%- macro render_checkbox(item, interactive) -%}
+{%- set state = checked(item) -%}
+{%- if state is none -%}
+{%- elif interactive -%}
+<input type="checkbox" data-item-complete="{{ 1 if state else 0 }}"{% if state %} checked{% endif %}>{{ " " }}
+{%- else -%}
+{{ "&#10003; " if state else "&#10063; " }}
+{%- endif -%}
+{%- endmacro -%}
+
 {%- macro render_list(block, in_bibliography=false) %}
 {%- set ordered = block.variant == "ordered" -%}
 {#- a bibliography is an unordered list marked as one, or one without a style directly in a
@@ -154,10 +164,13 @@ HTMLBook's.
 {%- set style = block.metadata.attributes.positional_1 if block.metadata and block.metadata.attributes else none %}
 {%- set bibliography = not ordered and (style == "bibliography" or (in_bibliography and not style)) %}
 {%- set numbering = list_numbering(block) -%}
+{%- set checklist = not ordered and is_checklist(block) -%}
 {%- set class = numbering.style if ordered else ("bibliography" if bibliography else style) -%}
+{%- set wrapper_class = ("checklist " if checklist) ~ (class or "") -%}
+{%- if checklist -%}{%- set class = "checklist" -%}{%- endif -%}
 {#- Asciidoctor adds a `type` only for the dot markers (`..`), not the lettered ones (`a.`) -#}
 {%- set numeral_type = numbering.type if block.marker[:1] == "." or not numbering.from_marker -%}
-<div{{ wrapper_attrs(block, ("olist" if ordered else "ulist") ~ (" " ~ (class | escape_attr) if class else "")) }}>
+<div{{ wrapper_attrs(block, ("olist" if ordered else "ulist") ~ (" " ~ (wrapper_class | trim | escape_attr) if wrapper_class else "")) }}>
 {{- render_title(block) }}
 {%- if ordered %}
 <ol class="{{ class | escape_attr }}"
@@ -167,9 +180,10 @@ HTMLBook's.
 {%- else %}
 <ul{% if class %} class="{{ class | escape_attr }}"{% endif %}>
 {%- endif -%}
+{%- set interactive = has_option(block, "interactive") -%}
 {%- for item in block.items %}
 <li>
-<p>{{ render_inlines(item.principal) }}</p>
+<p>{{ render_checkbox(item, interactive) }}{{ render_inlines(item.principal) }}</p>
 {%- for child in item.blocks %}
 {{ render_block(child) }}
 {%- endfor %}

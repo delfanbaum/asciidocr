@@ -385,3 +385,9 @@ fn test_images_directory() {
 fn test_list_numbering(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(plain(adoc), expected);
 }
+
+#[test]
+fn test_checklist() {
+    let rendered = plain("* [x] a\n* [ ] b\n* c\n");
+    assert_eq!(rendered, "☑ a\n☐ b\n• c\n");
+}

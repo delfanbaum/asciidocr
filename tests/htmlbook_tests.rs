@@ -984,3 +984,12 @@ fn test_styled_blocks(#[case] adoc: &str, #[case] expected: &str) {
 fn test_list_numbering(#[case] adoc: &str, #[case] expected: &str) {
     assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
 }
+
+#[test]
+fn test_checklist() {
+    assert_html_eq(
+        &render_htmlbook_embedded_from_str("[.r]\n* [x] a\n* [ ] b\n* c\n"),
+        "<ul class=\"checklist r\"><li><p>&#10003; a</p></li><li><p>&#10063; b</p></li>\
+         <li><p>c</p></li></ul>",
+    );
+}

@@ -1,0 +1,43 @@
+* [x] done
+* [*] also *done*
+* [ ] to do
+* not a checkbox
+** [x] nested
+
+- [x] with a dash
++
+attached
+
+//-
+
+[.role]
+.Title
+*  [ ] more space
+and another line
+
+//-
+
+[%interactive]
+* [x] done
+* [ ] to do
+
+//-
+
+[square]
+* [x] square
+
+//-
+
+* [X] a
+* [x]a
+* [x]
+* a [x] b
+* [] a
+* \[x] a
+
+. [x] numbered
+
+term:: [x] description
+
+text
+* [x] a

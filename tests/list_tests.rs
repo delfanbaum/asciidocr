@@ -513,3 +513,25 @@ fn test_attributes_above_an_item_of_an_open_list_are_dropped() {
     assert!(asg["blocks"][0].get("metadata").is_none(), "{asg}");
     assert!(asg["blocks"][1].get("metadata").is_none(), "{asg}");
 }
+
+/// A checkbox isn't part of its item's text or marker; the item has attributes for it
+#[test]
+fn test_checkboxes() {
+    let asg = parsed_asg("* [x] a\n* [ ] b\n* c\n");
+    let items = &asg["blocks"][0]["items"];
+    let attributes = |item: usize| &items[item]["metadata"]["attributes"];
+    assert_eq!(attributes(0).to_string(), r#"{"checkbox":"","checked":""}"#);
+    assert_eq!(attributes(1).to_string(), r#"{"checkbox":""}"#);
+    assert!(items[2].get("metadata").is_none());
+    assert_eq!(items[0]["marker"], "*");
+    assert_eq!(items[0]["principal"][0]["value"], "a");
+    assert_eq!(items[0]["principal"][0]["location"][0]["col"], 7);
+}
+
+/// Where a list marker is text, so is its checkbox
+#[rstest]
+#[case::paragraph("text\n* [x] a\n", "paragraph \"text\n* [x] a\"")]
+#[case::listing("----\n* [x] a\n----\n", "listing \"\n* [x] a\n\"")]
+fn test_checkboxes_in_text(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}

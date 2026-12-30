@@ -244,7 +244,9 @@ loading code simple.
     {{- warn_unrendered_list_title(block) -}}
     {%- set tag = "ul" if block.variant == "unordered" else "ol" -%}
     <{{tag}}
-    {%- if block.metadata and block.metadata.roles %} class="{{ block.metadata.roles | join(" ") | escape_attr }}"{%- endif -%}
+    {%- set roles = block.metadata.roles if block.metadata and block.metadata.roles else [] -%}
+    {%- set classes = (["checklist"] if is_checklist(block) else []) + roles -%}
+    {%- if classes %} class="{{ classes | join(" ") | escape_attr }}"{%- endif -%}
     {{- id_attr(block) -}}
     {%- if block.variant == "ordered" -%}
         {#- without a style, how lists nested by marker (`..`) are numbered is up to the stylesheet -#}
@@ -261,7 +263,9 @@ loading code simple.
 
 {%- macro render_principal(block) -%}
     {%- if block.principal -%}
-        <p>{%- for inline in block.principal -%}
+        <p>
+        {%- if checked(block) is not none -%}{{ "&#10003; " if checked(block) else "&#10063; " }}{%- endif -%}
+        {%- for inline in block.principal -%}
             {{- render_inline(inline) -}}
         {%- endfor -%}</p>
     {%- endif -%}

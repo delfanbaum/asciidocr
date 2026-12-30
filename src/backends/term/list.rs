@@ -16,6 +16,9 @@ use super::wrap::wrap;
 /// The bullets, by depth
 const BULLETS: [&str; 3] = ["•", "◦", "▪"];
 
+/// What a checklist's items have for a bullet: to do, and done
+const CHECKBOXES: [&str; 2] = ["☐", "☑"];
+
 impl Renderer<'_> {
     /// An item's blocks under its text. Nested lists follow it directly, and other attached
     /// blocks have a blank line before them, as does a list after one of those
@@ -46,8 +49,16 @@ impl Renderer<'_> {
             .is_some_and(|metadata| metadata.roles.iter().any(|role| role == "colist"));
         let bulleted = !callouts && list.variant == ListVariant::Unordered;
         let numbering = list.numeral_style().unwrap_or(NumeralStyle::Arabic);
-        let markers: Vec<String> = (0..list.items.len())
-            .map(|index| {
+        let markers: Vec<String> = list
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                if let Block::ListItem(item) = item
+                    && let Some(checked) = item.checked()
+                {
+                    return CHECKBOXES[usize::from(checked)].to_string();
+                }
                 let number = list.item_number(index);
                 if callouts {
                     circled(u32::try_from(number).unwrap_or(u32::MAX))

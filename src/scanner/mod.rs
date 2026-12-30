@@ -971,14 +971,36 @@ impl<'a> Scanner<'a> {
     }
 
     /// Adds the list item token, whose lexeme is the marker with any indentation before it and
-    /// the space after it (the parser trims these)
+    /// the space after it (the parser trims these), and an unordered item's checkbox (`[x] `), if
+    /// it has one
     fn add_list_item(
         &mut self,
         list_item_token: TokenType,
         marker_len: usize,
     ) -> Result<Token, ScannerError> {
         self.current = self.start + marker_len;
+        if list_item_token == TokenType::UnorderedListItem {
+            self.current += self.checkbox_length();
+        }
         self.add_token(list_item_token, false, 0)
+    }
+
+    /// The length of the checkbox here, after a list marker, with the spaces around it. As in
+    /// Asciidoctor, it's `[x]`, `[*]` or `[ ]`, then a space and the item's text
+    fn checkbox_length(&self) -> usize {
+        let rest = &self.source[self.current..];
+        let line = rest.split('\n').next().unwrap_or_default();
+        let checkbox = line.trim_start_matches([' ', '\t']);
+        let is_checkbox = ["[x] ", "[*] ", "[ ] "].iter().any(|start| {
+            checkbox
+                .strip_prefix(start)
+                .is_some_and(|text| !text.trim().is_empty())
+        });
+        if is_checkbox {
+            line.len() - checkbox.len() + "[x] ".len()
+        } else {
+            0
+        }
     }
 
     /// Checks for a list item marker at the start of a line: one to five `*`, a `-`, one to five
