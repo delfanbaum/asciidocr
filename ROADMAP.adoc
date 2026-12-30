@@ -1105,8 +1105,7 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   (and `Term ;; def`) a description list, while we keep it as text (see
   `description_list_mark_not_if_space_before`)
 * [ ] `pass` blocks with roles
-* [ ] List marker edge cases that differ from Asciidoctor: a tab after the
-  marker (`+*<TAB>a+`) isn't an item; six or more dots (`......`) are an
+* [ ] List marker edge cases that differ from Asciidoctor: six or more dots (`......`) are an
   ellipsis rather than a marker; `+* +` with no text, then `+* b+`, gives
   "* * b" (Asciidoctor: "** b")
 * [ ] Three or more `+` lines in a row in a list item make two paragraphs;
@@ -1118,8 +1117,6 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   goes on dropping it, as Asciidoctor does
 * [ ] A `//` line in a verse is dropped, in both forms; Asciidoctor keeps it as
   text
-* [ ] An `include::` line in a verse is output as text, in both forms;
-  Asciidoctor includes the file
 * [ ] A `+` line that opens a verse paragraph ends up as a paragraph after the
   verse; Asciidoctor keeps it as the verse's first line
 * [ ] `[TIP]` (or another admonition label) above a listing or literal block
@@ -1175,6 +1172,18 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 * [ ] Revisit that look and its styles once it can be seen in real documents,
   and for other places epigraphs go: a page of several epigraphs at the front of
   a book, for example
+
+=== From the 0.7.1 code review (S each)
+
+* [ ] In the JSON output, the text of a literal table cell (`l|`) starts at the
+  cell's `|`, where other cells' text starts after it
+* [ ] In the JSON output, an ordinary table cell that runs on to a second line
+  ends on its first one, though its text ends later
+* [ ] A conditional on an AsciiDoc cell's first line (`a|ifdef::x[]`) works;
+  Asciidoctor doesn't take it for a directive there, nor will the specification
+  (SDR-10)
+* [ ] `<!--1--> <2>` at the end of a line of code is two callouts; Asciidoctor
+  only takes the second for one, and keeps `<!--1-->` as text
 
 === From the 0.7 code review (S each)
 
