@@ -1022,9 +1022,10 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 
 === Inlines (S each)
 
-* [ ] Some highlights with a role (`+([.note]#text#)+`) in a long document are
-  left as text; not yet reduced to a small example. (One with a footnote, an
-  image or a line break in it was, which is fixed; check that document again)
+* [x] Some highlights with a role (`+([.note]#text#)+`) in a long document were left as
+  text: a mark directly before a `[` or `{` (`+#a#[b]+`) didn't close its span, and then the
+  marks after it were off by one. (To be checked against that document)
+* [x] A style (`[.note]`) was dropped if the mark after it turned out to be text
 
 === Robustness (S each)
 

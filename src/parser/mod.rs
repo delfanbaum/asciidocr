@@ -117,7 +117,7 @@ pub struct Parser {
     /// holding ground for block metadata, to be applied to the subsequent block
     metadata: Option<ElementMetadata>,
     /// an inline style (`[.role]`), to be applied to the span that follows it
-    inline_style: Option<ElementMetadata>,
+    inline_style: Option<Token>,
     /// counts in/out delimited blocks by line reference; allows us to warn/error if they are
     /// unclosed at the end of the document
     open_delimited_block_lines: Vec<usize>,

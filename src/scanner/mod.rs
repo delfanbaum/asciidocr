@@ -1936,8 +1936,8 @@ impl<'a> Scanner<'a> {
                 || is_other_punctuation(self.peek())
                 || beginning_of_inline_markers.contains(&self.peek_back())
                 || is_other_punctuation(self.peek_back());
-            // or a hyphen follows what may close a span (`_semi_-formal`)
-            if !at_edge && self.peek() != '-' {
+            // or other punctuation follows what may close a span (`_semi_-formal`, `*a*[b]`)
+            if !at_edge && !self.mark_can_close() {
                 return self.add_text_until_next_markup();
             }
             // (`^` and `~` mark text inside words, so they can always close)

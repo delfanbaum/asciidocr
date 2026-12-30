@@ -1,6 +1,7 @@
 pub mod common;
 use std::fs;
 
+use common::html::{assert_html_eq, select};
 use common::{
     assert_parsed_doc_matches_expected_asg, assert_parsed_doc_matches_expected_asg_from_str,
     parsed_text, render_asciidoctor_embedded_from_str,
@@ -1039,4 +1040,31 @@ fn test_columns_of_links_from_attributes(#[case] line: &str, #[case] expected: &
     let entries = ":u: https://a.b\n:v: see https://a.b[T] now\n:p: pass:q[<b>*x*]";
     let adoc = format!("{entries}\n\n{line}\n");
     assert_eq!(columns(&adoc), expected);
+}
+
+/// A mark can close a span right before a bracket or a brace, as before other punctuation
+#[rstest]
+#[case::highlight("#c#[x] #a#\n", "<mark>c</mark>[x] <mark>a</mark>")]
+#[case::strong("*c*[x]\n", "<strong>c</strong>[x]")]
+#[case::before_a_style(
+    "[.s]#t#[.q]*r*\n",
+    "<span class=\"s\">t</span><strong class=\"q\">r</strong>"
+)]
+#[case::reference("_c_{empty}.\n", "<em>c</em>.")]
+#[case::not_an_opening_mark("a*[x] b*\n", "a*[x] b*")]
+fn test_marks_before_brackets(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_embedded_from_str(adoc);
+    assert_html_eq(&select(&html, "p"), &format!("<p>{expected}</p>"));
+}
+
+/// A style before a mark that turns out to be text is text too
+#[rstest]
+#[case::cannot_close("#c [.r]#a#\n", "<mark>c [.r]#a</mark>")]
+#[case::closing("#c [.r]#\n", "<mark>c [.r]</mark>")]
+#[case::never_closed("a [.r]#b\n", "a [.r]#b")]
+#[case::closed_around("*b [.r]#a* c\n", "<strong>b [.r]#a</strong> c")]
+#[case::before_a_space("a [.r]# b\n", "a [.r]# b")]
+fn test_style_before_text(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_embedded_from_str(adoc);
+    assert_html_eq(&select(&html, "p"), &format!("<p>{expected}</p>"));
 }

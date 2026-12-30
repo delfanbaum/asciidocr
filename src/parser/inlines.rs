@@ -79,7 +79,7 @@ impl Parser {
         token: Token,
     ) -> Result<(), ParserError> {
         // kept apart from the block's metadata, which is waiting for the block to be complete
-        self.inline_style = Some(ElementMetadata::new_inline_meta_from_token(token));
+        self.inline_style = Some(token);
         Ok(())
     }
 
@@ -90,9 +90,19 @@ impl Parser {
     pub(super) fn parse_inline_span(&mut self, token: Token) -> Result<(), ParserError> {
         let can_close = token.can_close;
         let mut inline = Inline::InlineSpan(InlineSpan::inline_span_from_token(token.clone()));
-        // the style written before a mark (`[.role]#text#`) is that span's
-        if let Some(style) = self.inline_style.take() {
-            inline.add_metadata(style);
+        // the style written before a mark (`[.role]#text#`) is that span's, if it opens one
+        let style = self.inline_style.take();
+        if let Inline::InlineSpan(mark) = &inline {
+            let open_span = self.inline_stack.back().and_then(Inline::open_span);
+            let is_open = open_span.is_some_and(|open| open.open_depth_of(mark).is_some());
+            if (is_open || token.close_only)
+                && let Some(style) = &style
+            {
+                self.parse_text(style.clone())?;
+            }
+        }
+        if let Some(style) = style {
+            inline.add_style(style);
         }
         // Only a span that is still open can be closed by, or contain, the incoming span. A newline
         // is held back as "dangling" rather than pushed as text, so after "*a*\n" the closed
@@ -247,7 +257,10 @@ impl Parser {
         }
         let text = InlineLiteral::new(name, inside, location);
         let inline = match self.inline_style.take() {
-            Some(style) => Inline::InlineSpan(InlineSpan::new_styled(text, style)),
+            Some(style) => Inline::InlineSpan(InlineSpan::new_styled(
+                text,
+                ElementMetadata::new_inline_meta_from_token(style),
+            )),
             None => Inline::InlineLiteral(text),
         };
         self.push_inline(inline);

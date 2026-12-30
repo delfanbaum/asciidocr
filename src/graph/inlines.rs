@@ -62,6 +62,14 @@ impl PartialEq for Inline {
 }
 
 impl Inline {
+    /// Gives a span the style written before it (`[.role]`)
+    pub(crate) fn add_style(&mut self, style: Token) {
+        if let Inline::InlineSpan(span) = self {
+            span.style = Some(InlineLiteral::new_text_from_token(&style));
+        }
+        self.add_metadata(ElementMetadata::new_inline_meta_from_token(style));
+    }
+
     /// Whether this is text that ends with a newline
     pub(crate) fn ends_with_newline(&self) -> bool {
         matches!(self, Inline::InlineLiteral(text) if text.value.ends_with('\n'))
@@ -298,8 +306,14 @@ impl Inline {
     }
 
     pub(crate) fn children_with_markup_as_text(&mut self) -> VecDeque<Inline> {
-        let markup = self.produce_literal_from_self();
-        let locations = self.locations();
+        let mut markup = self.produce_literal_from_self();
+        let mut locations = self.locations();
+        if let Inline::InlineSpan(span) = self
+            && let Some(style) = &span.style
+        {
+            markup.insert_str(0, &style.value);
+            locations = Location::reconcile(style.location.clone(), locations);
+        }
         let mut children = self.extract_child_inlines();
         match children.front_mut() {
             Some(Inline::InlineLiteral(literal))
@@ -446,6 +460,9 @@ pub struct InlineSpan {
     /// back as text if the span is never closed
     #[serde(skip)]
     markup: String,
+    /// The style before the mark, as written, which is text if the span is never closed
+    #[serde(skip)]
+    style: Option<InlineLiteral>,
 }
 
 /// These inlines, with any that are still open as the text they turned out to be
@@ -492,6 +509,7 @@ impl InlineSpan {
             location,
             open: true,
             markup: String::new(),
+            style: None,
         }
     }
 
