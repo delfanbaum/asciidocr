@@ -1566,6 +1566,35 @@ fn test_conditionals_and_includes(#[case] files: &[(&str, &str)], #[case] expect
     );
 }
 
+/// The lines an include asks for, as in Asciidoctor (which can't finish the largest ranges)
+#[rstest]
+#[case::range("2..4", "b|c|d")]
+#[case::to_end("4..", "d|e")]
+#[case::to_end_as_minus_one("4..-1", "d|e")]
+#[case::to_end_before_others("4..;1", "a|d|e")]
+#[case::out_of_order("5,1..2", "a|b|e")]
+#[case::overlapping("2;2..3", "b|c")]
+#[case::past_the_end("4..200", "d|e")]
+#[case::largest_i32("4..2147483647", "d|e")]
+#[case::end_too_large_for_a_number("4..99999999999999999999", "d|e")]
+#[case::start_too_large_for_a_number("99999999999999999999..", "")]
+#[case::no_value("", "a|b|c|d|e")]
+#[case::backwards("4..2", "a|b|c|d|e")]
+#[case::no_such_line("-1", "")]
+fn test_include_line_ranges(#[case] lines: &str, #[case] expected: &str) {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    fs::write(dir.path().join("a.rs"), "a\nb\nc\nd\ne\n").expect("Unable to write a file");
+    let main = format!("----\ninclude::a.rs[lines=\"{lines}\"]\n----\n");
+    let graph = asciidocr::parser::Parser::new(dir.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new(&main))
+        .expect("Failed to parse document");
+    let text = graph.blocks[0].block_text();
+    assert_eq!(
+        text.split_whitespace().collect::<Vec<_>>().join("|"),
+        expected
+    );
+}
+
 /// Text after a conditional, and in it, is where it is in the document
 #[test]
 fn test_conditionals_keep_line_numbers() {
