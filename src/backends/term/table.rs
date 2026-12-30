@@ -15,8 +15,30 @@ use super::wrap::wrap;
 /// doesn't fit
 const NARROWEST: usize = 8;
 
-/// A cell's runs
-type Cell = Vec<Run>;
+/// What is in a cell
+enum Cell {
+    /// text, to be wrapped
+    Text(Vec<Run>),
+    /// blocks, or literal text, laid out for the cell's width
+    Lines(Vec<Line>),
+}
+
+impl Cell {
+    fn lines(&self, width: usize) -> Vec<Line> {
+        match self {
+            Cell::Text(runs) => wrap(runs, width),
+            Cell::Lines(lines) => lines.clone(),
+        }
+    }
+
+    /// The cell's text as a label
+    fn runs(&self) -> &[Run] {
+        match self {
+            Cell::Text(runs) => runs,
+            Cell::Lines(_) => &[],
+        }
+    }
+}
 
 impl Renderer<'_> {
     pub(super) fn table(&mut self, table: &ParentBlock, width: usize, base: Style) -> Vec<Line> {
@@ -26,22 +48,14 @@ impl Renderer<'_> {
             return lines;
         };
         let (header, footer) = (table.has_header(), table.has_footer());
-        let cells: Vec<Cell> = table
+        // blocks have to be laid out to know how wide they are, and then again for the width they
+        // get, which has to number the same things
+        let has_blocks = table
             .cells()
-            .into_iter()
-            .zip(&places)
-            .map(|(cell, place)| {
-                let is_bold = cell.style == Some(CellStyle::Header)
-                    || (header && place.row == 0)
-                    || (footer && place.row == last);
-                let style = if is_bold {
-                    style::over(base, style::BOLD)
-                } else {
-                    base
-                };
-                self.cell(cell, style)
-            })
-            .collect();
+            .iter()
+            .any(|cell| cell.style == Some(CellStyle::AsciiDoc));
+        let counts = has_blocks.then(|| self.counts());
+        let mut cells = self.cells(table, &places, base, |_| width);
         let alignments: Vec<HorizontalAlignment> =
             table.cells().iter().map(|cell| cell.halign).collect();
         // (a column that no row reaches isn't drawn)
@@ -54,7 +68,16 @@ impl Renderer<'_> {
         // each column has a line before it and a space on either side, and one line ends the row
         let room = width.saturating_sub(3 * columns + 1);
         let narrowest: usize = natural.iter().map(|width| (*width).min(NARROWEST)).sum();
-        if narrowest > room {
+        let is_drawn = narrowest <= room;
+        let widths = fit(&natural, room);
+        if let Some(counts) = counts {
+            self.set_counts(counts);
+            cells = self.cells(table, &places, base, |place| match is_drawn {
+                true => spanned_width(&widths, place),
+                false => width,
+            });
+        }
+        if !is_drawn {
             lines.extend(records(&cells, &places, header, width));
         } else {
             let grid = Grid {
@@ -62,7 +85,7 @@ impl Renderer<'_> {
                 cells: &cells,
                 places: &places,
                 slots: grid(&places, columns),
-                widths: fit(&natural, room),
+                widths,
                 double_rules: [
                     header.then_some(1),
                     footer.then_some(last).filter(|last| *last > 0),
@@ -73,8 +96,44 @@ impl Renderer<'_> {
         lines
     }
 
-    fn cell(&mut self, cell: &TableCell, style: Style) -> Cell {
-        let mut runs = Cell::new();
+    /// The table's cells, with blocks laid out for the width of the cell in each place
+    fn cells(
+        &mut self,
+        table: &ParentBlock,
+        places: &[Place],
+        base: Style,
+        width: impl Fn(&Place) -> usize,
+    ) -> Vec<Cell> {
+        let last = places.last().map_or(0, |place| place.row);
+        table
+            .cells()
+            .into_iter()
+            .zip(places)
+            .map(|(cell, place)| {
+                let is_bold = cell.style == Some(CellStyle::Header)
+                    || (table.has_header() && place.row == 0)
+                    || (table.has_footer() && place.row == last);
+                let style = if is_bold {
+                    style::over(base, style::BOLD)
+                } else {
+                    base
+                };
+                self.cell(cell, style, width(place))
+            })
+            .collect()
+    }
+
+    fn cell(&mut self, cell: &TableCell, style: Style, width: usize) -> Cell {
+        match cell.style {
+            Some(CellStyle::AsciiDoc) => {
+                return Cell::Lines(self.blocks(&cell.blocks, width, style));
+            }
+            Some(CellStyle::Literal) => {
+                return Cell::Lines(self.preformatted(&cell.inlines, width, style));
+            }
+            _ => {}
+        }
+        let mut runs = vec![];
         for paragraph in cell.paragraphs() {
             if !runs.is_empty() {
                 // a blank line between paragraphs
@@ -82,12 +141,12 @@ impl Renderer<'_> {
             }
             runs.extend(trimmed(self.runs(paragraph, Context::new(style))));
         }
-        runs
+        Cell::Text(runs)
     }
 }
 
 /// Without the space around a cell's text, which would show before the colon of a label
-fn trimmed(mut cell: Cell) -> Cell {
+fn trimmed(mut cell: Vec<Run>) -> Vec<Run> {
     if let Some(first) = cell.first_mut() {
         first.text = first.text.trim_start().to_string();
     }
@@ -129,7 +188,8 @@ fn natural_widths(cells: &[Cell], places: &[Place], columns: usize) -> Vec<usize
     let mut placed: Vec<(&Cell, &Place)> = cells.iter().zip(places).collect();
     placed.sort_by_key(|(_, place)| place.colspan);
     for (cell, place) in placed {
-        let wanted = wrap(cell, usize::MAX)
+        let wanted = cell
+            .lines(usize::MAX)
             .iter()
             .map(Line::width)
             .max()
@@ -225,7 +285,7 @@ impl Grid<'_> {
                 Some((cell, place)) => {
                     let width = spanned_width(&self.widths, place);
                     let lines = if place.row == row {
-                        wrap(&self.cells[cell], width)
+                        self.cells[cell].lines(width)
                     } else {
                         vec![]
                     };
@@ -367,14 +427,23 @@ fn records(cells: &[Cell], places: &[Place], header: bool, width: usize) -> Vec<
         for cell in row.clone() {
             let mut runs = vec![];
             if let Some(label) = label(places[cell].column) {
-                runs.extend(cells[label].iter().cloned().map(|mut run| {
+                runs.extend(cells[label].runs().iter().cloned().map(|mut run| {
                     // the label is from the header's line, not this row's
                     run.line = 0;
                     run
                 }));
                 runs.push(Run::new(": ", style::BOLD));
             }
-            runs.extend(cells[cell].iter().cloned());
+            match &cells[cell] {
+                Cell::Text(text) => runs.extend(text.iter().cloned()),
+                // blocks go under their label
+                Cell::Lines(_) if runs.is_empty() => {}
+                Cell::Lines(_) => lines.extend(wrap(&runs, width)),
+            }
+            if let Cell::Lines(blocks) = &cells[cell] {
+                lines.extend(blocks.iter().cloned());
+                continue;
+            }
             lines.extend(wrap(&runs, width));
         }
     }

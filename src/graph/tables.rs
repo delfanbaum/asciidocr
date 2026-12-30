@@ -55,6 +55,10 @@ pub enum VerticalAlignment {
 pub enum CellStyle {
     /// A header, like those in a header row (`h|`)
     Header,
+    /// Text that is kept as it is written (`l|`)
+    Literal,
+    /// AsciiDoc: the cell has blocks, and no inlines of its own (`a|`)
+    AsciiDoc,
 }
 
 /// The style and alignment in a cell's or a column's specifier: those it has
@@ -85,6 +89,11 @@ impl Appearance {
             },
             style: style.chars().next(),
         }
+    }
+
+    /// Whether the style is one whose text isn't ordinary text: literal or AsciiDoc
+    pub fn keeps_source(&self) -> bool {
+        matches!(self.style, Some('a' | 'l'))
     }
 
     /// A cell's own, or else its column's
@@ -440,17 +449,44 @@ impl ParentBlock {
                 .or(columns[place.column].appearance);
             cell.halign = appearance.halign.unwrap_or_default();
             cell.valign = appearance.valign.unwrap_or_default();
+            cell.specifier.appearance = appearance;
             if has_header && place.row == 0 {
-                continue;
+                cell.specifier.appearance.style = None;
             }
-            match appearance.style {
-                Some('h') => cell.style = Some(CellStyle::Header),
+            cell.style = match cell.specifier.appearance.style {
+                Some('h') => Some(CellStyle::Header),
+                Some('l') => Some(CellStyle::Literal),
+                Some('a') => Some(CellStyle::AsciiDoc),
+                _ => None,
+            };
+        }
+    }
+
+    /// Formats the text of the cells whose style is formatting
+    pub(crate) fn format_cells(&mut self) {
+        for block in &mut self.blocks {
+            let Block::TableCell(cell) = block else {
+                continue;
+            };
+            match cell.specifier.appearance.style {
                 Some('e') => cell.format(InlineSpanVariant::Emphasis),
                 Some('m') => cell.format(InlineSpanVariant::Code),
                 Some('s') => cell.format(InlineSpanVariant::Strong),
                 _ => {}
             }
         }
+    }
+
+    /// Whether any column's cells are literal or AsciiDoc, unless they say otherwise
+    pub(crate) fn has_source_columns(&self) -> bool {
+        self.metadata
+            .as_ref()
+            .and_then(|metadata| parse_columns(metadata.attributes.get("cols")?))
+            .is_some_and(|columns| {
+                columns
+                    .iter()
+                    .any(|column| column.appearance.keeps_source())
+            })
     }
 
     /// A table's cells, in order

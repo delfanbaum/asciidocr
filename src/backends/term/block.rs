@@ -63,7 +63,29 @@ pub(super) fn append(lines: &mut Vec<Line>, block: Vec<Line>) {
     lines.extend(block);
 }
 
+/// How far the numbering has got
+pub(super) struct Counts {
+    footnotes: usize,
+    examples: usize,
+    figures: usize,
+}
+
 impl<'a> Renderer<'a> {
+    pub(super) fn counts(&self) -> Counts {
+        Counts {
+            footnotes: self.footnotes.len(),
+            examples: self.examples,
+            figures: self.figures,
+        }
+    }
+
+    /// Goes back to where the numbering was, to lay something out again
+    pub(super) fn set_counts(&mut self, counts: Counts) {
+        self.footnotes.truncate(counts.footnotes);
+        self.examples = counts.examples;
+        self.figures = counts.figures;
+    }
+
     pub(super) fn new(options: &'a TermOptions) -> Self {
         Renderer {
             options,

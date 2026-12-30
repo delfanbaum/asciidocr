@@ -449,3 +449,34 @@ fn cells_have_their_alignment_and_style() {
     assert_eq!(cells, expected);
     assert_eq!(cell_styles(adoc), ["Table", "Table Header", "Table"]);
 }
+
+/// An AsciiDoc cell has its blocks' paragraphs (and tables) in it, and a literal one its lines
+#[test]
+fn cells_hold_blocks_and_literal_text() {
+    let adoc = "|===\na|* x\n\ny\n\n****\nboxed\n****\nl|  a\n b\n|===\n";
+    let document = rendered_docx_part(adoc, "word/document.xml");
+    let doc = roxmltree::Document::parse(&document).unwrap();
+    let has = |node: &roxmltree::Node, name: &str| {
+        node.children()
+            .filter(|child| child.tag_name().name() == name)
+            .count()
+    };
+    let cells: Vec<_> = doc
+        .descendants()
+        .filter(|node| node.tag_name().name() == "tc")
+        .collect();
+    assert_eq!(cells.len(), 3);
+    assert_eq!(has(&cells[0], "tbl"), 1);
+    // the two paragraphs, and the one that has to come after a table
+    assert_eq!(has(&cells[0], "p"), 3);
+    let breaks = cells[2]
+        .descendants()
+        .filter(|node| node.tag_name().name() == "br");
+    assert_eq!(breaks.count(), 1);
+    let text: String = cells[2]
+        .descendants()
+        .filter(|node| node.is_text())
+        .filter_map(|node| node.text())
+        .collect();
+    assert_eq!(text, "  a b");
+}

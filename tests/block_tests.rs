@@ -876,7 +876,7 @@ fn test_table_rows_in_include() {
 )]
 #[case::style(
     "|===\n|a h|b\na|c\n|===\n",
-    "table(tableCell \"a \", tableCell \"b\", tableCell \"c\")"
+    "table(tableCell \"a \", tableCell \"b\", tableCell(paragraph \"c\"))"
 )]
 #[case::words(
     "|===\n|plan a\n|vitamin|b\n|===\n",
@@ -1779,4 +1779,53 @@ fn test_line_after_an_include(#[case] included: &str, #[case] expected: &str) {
         block_outline_from_file(main.to_str().unwrap()),
         format!("section \"S\"({expected}, paragraph \"para\")")
     );
+}
+
+/// AsciiDoc cells (`a|`) hold blocks. Whether a cell is one can depend on its column, and cells in
+/// a header are never
+#[rstest]
+#[case::list(
+    "|===\na|* x\n* y\n|z\n|===\n",
+    r#"table(tableCell(list(* "x", * "y")), tableCell "z")"#
+)]
+#[case::column("[cols=1a]\n|===\n|* x\n|===\n", r#"table(tableCell(list(* "x")))"#)]
+#[case::header("[%header,cols=1a]\n|===\n|* x\n|===\n", r#"table(tableCell "* x")"#)]
+#[case::delimiter_of_the_block_around_it(
+    "====\n|===\na|====\nx\n====\n|===\n====\n",
+    r#"example(table(tableCell(example(paragraph "x"))))"#
+)]
+#[case::unclosed(
+    "|===\na|====\nx\n|y\n|===\n\nz\n",
+    r#"table(tableCell(example(paragraph "x")), tableCell "y") paragraph "z""#
+)]
+fn test_asciidoc_cells(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// What an AsciiDoc cell sets is only for that cell
+#[test]
+fn test_attributes_in_cells() {
+    let adoc = ":x: out\n\n|===\na|:x: in\n\n{x}\n|===\n\n{x}\n";
+    let expected = r#"table(tableCell(paragraph "in")) paragraph "out""#;
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// The blocks in a cell are where they are in the document
+#[test]
+fn test_locations_in_cells() {
+    let asg = common::parsed_asg("|===\n|a a|b\n\nc\n|===\n");
+    let blocks = &asg["blocks"][0]["blocks"][1]["blocks"];
+    let locations: Vec<_> = blocks
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|block| &block["location"][0])
+        .map(|start| {
+            (
+                start["line"].as_u64().unwrap(),
+                start["col"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(locations, [(2, 6), (4, 1)]);
 }

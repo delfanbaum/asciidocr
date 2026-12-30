@@ -148,7 +148,12 @@ with two |b
 
 2+^.^h|c and d
 
-|e |f
+a|* e
+
+para
+l|f
+
+|g |h
 |===
 
 .A figure

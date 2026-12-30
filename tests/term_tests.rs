@@ -433,3 +433,28 @@ fn test_table_alignment() {
 ";
     assert_eq!(plain(adoc), expected);
 }
+
+/// Blocks are laid out twice to fit their cell, but are only counted once
+#[test]
+fn test_table_cells_with_blocks() {
+    let adoc =
+        "|===\na|* one\n* twofootnote:[note]\n|x\nl|  a\n b\n|===\n\nlast.footnote:[other]\n";
+    let expected = "\
+┌──────────┐
+│ • one    │
+│ • two[1] │
+├──────────┤
+│ x        │
+├──────────┤
+│   a      │
+│  b       │
+└──────────┘
+
+last.[2]
+
+────────────────
+[1] note
+[2] other
+";
+    assert_eq!(plain(adoc), expected);
+}

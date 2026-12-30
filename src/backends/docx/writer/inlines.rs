@@ -169,6 +169,11 @@ impl DocxWriter {
         {
             last.remove_from_end(1);
         }
+        self.pieces_as_written(&inlines)
+    }
+
+    /// Text whose line breaks and spaces are kept
+    pub(super) fn pieces_as_written(&mut self, inlines: &[Inline]) -> Vec<Piece> {
         // a line break that ended the text before this isn't one of its own
         self.text.after_line_break = false;
         self.text.verbatim = true;

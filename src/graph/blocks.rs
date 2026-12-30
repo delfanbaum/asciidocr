@@ -243,6 +243,9 @@ impl Block {
             cells_in_first_row += 1;
             if let Block::TableCell(cell) = cell {
                 columns_in_first_row += cell.specifier.repeats * cell.colspan;
+                if let Some(source) = &cell.source {
+                    first_row_end = first_row_end.max(source.last_line);
+                }
             }
             first_row_end = cell
                 .inlines()
@@ -365,7 +368,12 @@ impl Block {
                 inlines.extend(block.title.clone());
                 inlines.extend(block.inlines.clone())
             }
-            Block::TableCell(block) => inlines.extend(block.inlines.clone()),
+            Block::TableCell(block) => {
+                inlines.extend(block.inlines.clone());
+                for child in block.blocks.iter() {
+                    inlines.extend(child.inlines())
+                }
+            }
             _ => {} // remaining blocks don't have inlines
         }
 
@@ -417,7 +425,12 @@ impl Block {
                 inlines.extend(block.title.iter_mut());
                 inlines.extend(block.inlines.iter_mut())
             }
-            Block::TableCell(block) => inlines.extend(block.inlines.iter_mut()),
+            Block::TableCell(block) => {
+                inlines.extend(block.inlines.iter_mut());
+                for child in block.blocks.iter_mut() {
+                    inlines.extend(child.inlines_mut())
+                }
+            }
             Block::BlockMacro(block) => inlines.extend(block.caption.iter_mut()),
             _ => {} // remaining blocks don't have inlines
         }
@@ -434,6 +447,7 @@ impl Block {
             Block::DList(block) => &block.items,
             Block::ListItem(block) => &block.blocks,
             Block::DListItem(block) => &block.blocks,
+            Block::TableCell(block) => &block.blocks,
             _ => &[],
         }
     }
@@ -464,6 +478,7 @@ impl Block {
             Block::DList(block) => Some(&mut block.items),
             Block::ListItem(block) => Some(&mut block.blocks),
             Block::DListItem(block) => Some(&mut block.blocks),
+            Block::TableCell(block) => Some(&mut block.blocks),
             _ => None,
         }
     }
@@ -506,16 +521,7 @@ impl Block {
                 *generated_id = Some(id);
             }
         }
-        let children: &mut Vec<Block> = match self {
-            Block::Section(block) => &mut block.blocks,
-            Block::ParentBlock(block) => &mut block.blocks,
-            Block::List(block) => &mut block.items,
-            Block::DList(block) => &mut block.items,
-            Block::ListItem(block) => &mut block.blocks,
-            Block::DListItem(block) => &mut block.blocks,
-            _ => return,
-        };
-        for child in children.iter_mut() {
+        for child in self.child_blocks_mut().into_iter().flatten() {
             child.generate_section_ids(settings, taken, titles);
         }
     }
@@ -603,6 +609,11 @@ impl Block {
                 }
             }
             Block::ListItem(block) => {
+                for child in block.blocks.iter() {
+                    block_id_hash.extend(child.id_hashes());
+                }
+            }
+            Block::TableCell(block) => {
                 for child in block.blocks.iter() {
                     block_id_hash.extend(child.id_hashes());
                 }
@@ -898,6 +909,9 @@ impl Block {
             Block::TableCell(block) => {
                 for inline in block.inlines.iter() {
                     block_text.push_str(&inline.extract_values_to_string())
+                }
+                for block in block.blocks.iter() {
+                    block_text.push_str(&block.block_text())
                 }
             }
         }
@@ -1543,6 +1557,16 @@ impl ParentBlock {
     }
 }
 
+/// A cell's text as written
+#[derive(Clone, Debug)]
+pub(crate) struct CellSource {
+    pub text: String,
+    /// The column of the cell's `|`
+    pub column: usize,
+    /// The last line of the cell's file that has any of it
+    pub last_line: usize,
+}
+
 /// A table cell
 #[derive(Serialize, Clone, Debug)]
 #[non_exhaustive]
@@ -1552,6 +1576,13 @@ pub struct TableCell {
     node_type: NodeTypes,
     /// The cell's text, all of its paragraphs
     pub inlines: Vec<Inline>,
+    /// What is in an AsciiDoc cell (`a|`)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<Block>,
+    /// The cell's text as written, until the parser knows what kind of cell it is, if it can be a
+    /// literal or an AsciiDoc one
+    #[serde(skip)]
+    pub(crate) source: Option<CellSource>,
     /// Where in `inlines` each paragraph after the first starts (see [`TableCell::paragraphs`])
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub paragraph_starts: Vec<usize>,
@@ -1649,6 +1680,11 @@ impl TableCell {
         self.inlines = formatted;
     }
 
+    /// Whether the cell's own specifier says it is a literal or an AsciiDoc one
+    pub(crate) fn asks_for_source(&self) -> bool {
+        self.specifier.appearance.keeps_source()
+    }
+
     /// Ends the current paragraph at a blank line; one before any text ends nothing
     pub(crate) fn end_paragraph(&mut self) {
         self.paragraph_ended = !self.inlines.is_empty();
@@ -1663,6 +1699,8 @@ impl TableCell {
             name: "tableCell".to_string(),
             node_type: NodeTypes::Block,
             inlines: vec![],
+            blocks: vec![],
+            source: None,
             paragraph_starts: vec![],
             paragraph_ended: false,
             before_blank_line: false,

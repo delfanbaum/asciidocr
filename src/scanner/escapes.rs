@@ -4,6 +4,7 @@
 //! otherwise: in `C:\dir` or `\*` alone, it is text. Unlike in Asciidoctor, one is enough for
 //! doubled marks (`\**text**`), though two work as well.
 
+use super::conditionals::is_escaped_directive;
 use once_cell::sync::Lazy;
 use regex::Regex;
 
@@ -86,6 +87,15 @@ pub(super) fn is_include(before: &str, text: &str) -> bool {
         && line.starts_with("include::")
         && line.contains('[')
         && line.ends_with(']')
+}
+
+/// Whether this line is an include or a conditional directive with a backslash before it, which
+/// makes it text
+pub(crate) fn is_escaped_line(line: &str) -> bool {
+    is_escaped_directive(line)
+        || line
+            .strip_prefix('\\')
+            .is_some_and(|line| is_include("", line))
 }
 
 /// Marks that also work inside words: `**`, or the three of a passthrough

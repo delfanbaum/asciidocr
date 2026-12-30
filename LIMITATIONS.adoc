@@ -14,11 +14,9 @@ non-features.
 
 == Working Caveats
 
-Tables:: Tables are rendered as expected, save that `asciidocr` does not
-currently respect column width designations; `cols="3,1,1"` will still produce a
-three-column table, but with columns of "default" widths. Tables also do not
-currently support spanning columns or rows; if you require this functionality,
-please use an HTML table in a passthrough block.
+Tables:: Tables in other formats (CSV, or `format="csv"`), with another separator
+(`separator="!"`), and nested ones (`!===`) are not supported. A table in an AsciiDoc
+cell (`a|`) can have the usual delimiter, if each `|` in it is escaped (`\|===`).
 
 Indented paragraphs:: As in Asciidoctor, a paragraph whose first line is indented is
 a literal block, and belongs to the list item before it, if there is one. In a list,
@@ -68,9 +66,8 @@ which logs a warning instead.
 Titles on paragraphs:: Not supported, and not planned. The paragraph is kept,
 and the title is dropped with a warning.
 
-Table column widths:: Widths (`cols="3,1"`) are ignored in the terminal, where
-columns fit their content. A table's own `width` only makes a difference in the
-Asciidoctor-style backend.
+Table widths:: A table's own `width` only makes a difference in the Asciidoctor-style
+backend.
 
 List numbering:: In DOCX, `[lowergreek]` lists are numbered 1, 2, 3, and a list
 can't start below 0, as Word has neither. In HTMLBook, a nested list's numbers
@@ -107,8 +104,8 @@ stylesheet. Known gaps:
   replacing them changes the code
 * A callout list isn't checked against the callouts in the code
 * Icons (`:icons:`), for admonitions, checklists and callouts
-* Block markup in a table cell is output as text (there are no AsciiDoc `a|`
-  cells)
+* The footnotes in an AsciiDoc table cell are listed with the document's, where Asciidoctor
+  lists them in the cell
 * A listing or other verbatim block that is never closed runs to the end of the
   document (with a warning), even inside another delimited block
 * An attribute's value in a passthrough (`:name: pass:[<b>text</b>]`) is escaped
@@ -218,8 +215,7 @@ moment, we're targeting document creation.
 
 == Limitations of the Terminal Backend
 
-* Table titles aren't numbered, and column widths, spans and cell alignment are
-  ignored
+* Table titles aren't numbered, and column widths and vertical alignment are ignored
 * A table with no header row that is too wide to draw is shown one cell per
   line, so which column a cell was in is lost
 * Source code isn't highlighted, and images are a placeholder with their alt

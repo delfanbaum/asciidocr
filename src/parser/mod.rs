@@ -17,6 +17,7 @@ use crate::scanner::{Token, TokenType};
 
 mod attributes;
 mod blocks;
+mod cells;
 mod conditionals;
 mod header;
 mod images;
@@ -83,6 +84,8 @@ pub struct Parser {
     attribute_place: Option<(usize, usize, usize)>,
     /// whether a blank line comes before the first cell of the open table
     table_starts_with_blank_line: bool,
+    /// whether the open table has literal or AsciiDoc columns
+    table_has_source_columns: bool,
     /// holding ground for graph blocks until it's time to push to the main graph
     block_stack: Vec<Block>,
     /// the open lists, kept off the block stack until they are complete
@@ -181,6 +184,7 @@ impl Parser {
             conditional_depth: 0,
             attribute_place: None,
             table_starts_with_blank_line: false,
+            table_has_source_columns: false,
             block_stack: vec![],
             lists: ListContext::default(),
             inline_stack: VecDeque::new(),
@@ -254,39 +258,7 @@ impl Parser {
             }
         }
 
-        // like Asciidoctor, a comment block that was never closed comments out the rest
-        self.discard_unclosed_comment();
-        // (a header can end in such a comment)
-        if self.document_header.is_some() {
-            self.check_and_move_header(&mut asg)?;
-        }
-        // add any dangling inlines
-        if self.section_title_open {
-            // a heading on the last line, with no newline to end its title
-            self.in_block_line = false;
-        }
-        self.add_inlines_to_block_stack()?;
-        self.complete_heading(&mut asg)?;
-        self.add_empty_admonition(&mut asg)?;
-        // a delimited block that was never closed runs to the end of the document
-        self.close_unclosed_blocks(&mut asg)?;
-        // and any open lists
-        self.close_lists(&mut asg)?;
-        // add any dangling blocks (most often sections); a block left open in a list item (an
-        // unclosed listing, say) goes to its item
-        while !self.block_stack.is_empty() {
-            self.add_last_block_to_graph(&mut asg)?;
-        }
-        // which leaves the lists at the top level open (inside an unclosed delimited block, a
-        // closed list goes onto the stack, so it is drained again)
-        self.close_lists(&mut asg)?;
-        while !self.block_stack.is_empty() {
-            self.add_last_block_to_graph(&mut asg)?;
-        }
-        debug_assert!(
-            self.lists.is_empty(),
-            "Lists left open inside closed blocks"
-        );
+        self.finish_blocks(&mut asg)?;
         // paragraphs and open blocks in the `comment` style are left out
         remove_commented_out(&mut asg.blocks);
         // cleanup the final tree locations and xrefs
@@ -298,6 +270,44 @@ impl Parser {
         self.resolve_titles(&mut asg)?;
         asg.consolidate();
         Ok(asg)
+    }
+
+    /// Completes the blocks that are still open at the end of the text
+    fn finish_blocks(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
+        // like Asciidoctor, a comment block that was never closed comments out the rest
+        self.discard_unclosed_comment();
+        // (a header can end in such a comment)
+        if self.document_header.is_some() {
+            self.check_and_move_header(asg)?;
+        }
+        // add any dangling inlines
+        if self.section_title_open {
+            // a heading on the last line, with no newline to end its title
+            self.in_block_line = false;
+        }
+        self.add_inlines_to_block_stack()?;
+        self.complete_heading(asg)?;
+        self.add_empty_admonition(asg)?;
+        // a delimited block that was never closed runs to the end of the document
+        self.close_unclosed_blocks(asg)?;
+        // and any open lists
+        self.close_lists(asg)?;
+        // add any dangling blocks (most often sections); a block left open in a list item (an
+        // unclosed listing, say) goes to its item
+        while !self.block_stack.is_empty() {
+            self.add_last_block_to_graph(asg)?;
+        }
+        // which leaves the lists at the top level open (inside an unclosed delimited block, a
+        // closed list goes onto the stack, so it is drained again)
+        self.close_lists(asg)?;
+        while !self.block_stack.is_empty() {
+            self.add_last_block_to_graph(asg)?;
+        }
+        debug_assert!(
+            self.lists.is_empty(),
+            "Lists left open inside closed blocks"
+        );
+        Ok(())
     }
 
     /// Forgets everything about the last document, keeping the parser's settings
@@ -317,6 +327,10 @@ impl Parser {
     fn token_into(&mut self, mut token: Token, asg: &mut Asg) -> Result<(), ParserError> {
         if let Some((line, startcol, endcol)) = self.attribute_place {
             (token.line, token.startcol, token.endcol) = (line, startcol, endcol);
+        }
+        if self.add_to_cell_source(&token) {
+            self.last_token_type = token.token_type();
+            return Ok(());
         }
         if token.token_type() == TokenType::Conditional {
             return self.parse_conditional(&token, true, &mut IncludedText::everything(), asg);

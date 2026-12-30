@@ -1058,3 +1058,12 @@ fn test_table_cell_styles(#[case] adoc: &str, #[case] expected: &str) {
     let html = render_htmlbook_embedded_from_str(adoc);
     assert_html_eq(&select(&html, "td, th"), expected);
 }
+
+#[test]
+fn test_table_cells_with_blocks() {
+    let html = render_htmlbook_embedded_from_str("|===\na|* x\n\ny\nl|  z *z*\n  zz\n|===\n");
+    assert_html_eq(
+        &select(&html, "td"),
+        "<td><ul><li><p>x</p></li></ul><p>y</p></td><td><pre>  z *z*\n  zz</pre></td>",
+    );
+}

@@ -13,8 +13,8 @@ use crate::{
     graph::{
         asg::Asg,
         blocks::{
-            Block, BlockMacro, BlockMacroName, Break, Heading, LeafBlock, LeafBlockName,
-            ParentBlock, ParentBlockName, Section, TableCell,
+            Block, BlockMacro, BlockMacroName, Break, CellSource, Heading, LeafBlock,
+            LeafBlockName, ParentBlock, ParentBlockName, Section, TableCell,
         },
         header::Header,
         location::Location,
@@ -528,7 +528,13 @@ impl Parser {
             admonition.metadata = Some(metadata).filter(|metadata| !metadata.is_empty());
         }
         self.open_pending_admonition();
-        self.push_block_to_stack(Block::ParentBlock(block))
+        self.push_block_to_stack(Block::ParentBlock(block))?;
+        if let Some(Block::ParentBlock(block)) = self.block_stack.last()
+            && block.name == ParentBlockName::Table
+        {
+            self.table_has_source_columns = block.has_source_columns();
+        }
+        Ok(())
     }
 
     /// Whether a delimited block with this one's delimiter is still open
@@ -608,6 +614,7 @@ impl Parser {
         if delimited_block.is_table() {
             let starts_with_blank_line = std::mem::take(&mut self.table_starts_with_blank_line);
             delimited_block.consolidate_table_info(starts_with_blank_line)?;
+            self.parse_cell_sources(&mut delimited_block, asg)?;
         }
         self.complete_block(delimited_block, asg)
     }
@@ -696,7 +703,17 @@ impl Parser {
         if matches!(self.block_stack.last(), Some(Block::TableCell(_))) {
             self.add_inlines_to_block_stack()?;
         }
-        self.push_block_to_stack(Block::TableCell(TableCell::new_from_token(token)))?;
+        let mut cell = TableCell::new_from_token(token);
+        if self.table_has_source_columns || cell.asks_for_source() {
+            cell.source = Some(CellSource {
+                text: contents.to_string(),
+                column: cell_col,
+                last_line: cell_line,
+            });
+            self.dangling_newline = None;
+            return self.push_block_to_stack(Block::TableCell(cell));
+        }
+        self.push_block_to_stack(Block::TableCell(cell))?;
 
         // create new inlines from the stack, clearing any dangling newlines
         self.dangling_newline = None;

@@ -504,7 +504,13 @@ loading code simple.
     {%- set alignment = (["text-align: " ~ cell.halign] if cell.halign else [])
         + (["vertical-align: " ~ cell.valign] if cell.valign else []) -%}
     <{{tag}}{% if cell.colspan %} colspan="{{ cell.colspan }}"{% endif %}{% if cell.rowspan %} rowspan="{{ cell.rowspan }}"{% endif %}{% if alignment %} style="{{ alignment | join("; ") }}"{% endif %}>
-    {%- if cell.inlines -%}
+    {%- if cell.style == "asciidoc" -%}
+    {%- for child in cell.blocks or [] -%}
+    {{ render_block(child) }}
+    {%- endfor -%}
+    {%- elif cell.style == "literal" -%}
+    <pre>{% for inline in cell.inlines %}{{ render_inline(inline) }}{% endfor %}</pre>
+    {%- elif cell.inlines -%}
     {#- a header cell can't hold paragraphs -#}
     {%- set split = cell.paragraph_starts and tag == "td" -%}
     {%- if split %}<p>{% endif -%}

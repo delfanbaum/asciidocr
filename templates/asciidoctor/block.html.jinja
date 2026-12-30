@@ -402,6 +402,14 @@ HTMLBook's.
 <{{ tag }} class="tableblock halign-{{ cell.halign or "left" }} valign-{{ cell.valign or "top" }}"{% if cell.colspan %} colspan="{{ cell.colspan }}"{% endif %}{% if cell.rowspan %} rowspan="{{ cell.rowspan }}"{% endif %}>
 {%- if section == "thead" -%}
 {{ render_cell(cell, "\n\n") }}
+{%- elif cell.style == "asciidoc" -%}
+<div class="content">
+{%- for child in cell.blocks or [] %}
+{{ render_block(child) }}
+{%- endfor -%}
+</div>
+{%- elif cell.style == "literal" -%}
+<div class="literal"><pre>{{ render_inlines(cell.inlines) }}</pre></div>
 {%- elif cell.inlines -%}
 <p class="tableblock">{{ render_cell(cell, '</p>\n<p class="tableblock">') }}</p>
 {%- endif -%}

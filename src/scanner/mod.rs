@@ -15,6 +15,7 @@ pub(crate) use tokens::{TokenKind, TokenType};
 
 use conditionals::{Conditional, is_escaped_directive};
 use escapes::Escape;
+pub(crate) use escapes::is_escaped_line;
 
 use crate::errors::ScannerError;
 use crate::graph::passthrough::Passthrough;
@@ -401,7 +402,15 @@ impl<'a> Scanner<'a> {
         self.start += 1;
         self.startcol += 1;
         self.current += length;
-        Some(self.add_token(TokenType::Text, true, 0))
+        let token = self.add_token(TokenType::Text, true, 0);
+        if !self.in_table() {
+            return Some(token);
+        }
+        // (a table's cell can be scanned again, from its lexemes, and then the backslash counts)
+        Some(token.map(|mut token| {
+            token.lexeme.insert(0, '\\');
+            token
+        }))
     }
 
     fn scan_token(&mut self) -> Result<Token, ScannerError> {

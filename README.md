@@ -133,8 +133,7 @@ Text parsed from a string reads no files unless you pass `base_dir`. See
 
 Some things `asciidocr` does _not_ do (yet):
 
-* Checklists
-* Table column widths, spans and cell alignment
+* CSV tables, and nested ones (`!===`)
 * The `subs` attribute on blocks
 * `ifeval::[]` (the other conditionals, `ifdef::` and `ifndef::`, work)
 

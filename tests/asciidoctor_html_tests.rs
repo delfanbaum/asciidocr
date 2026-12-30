@@ -61,6 +61,7 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::table_widths("asciidoctor-html/embedded/table-widths")]
 #[case::table_spans("asciidoctor-html/embedded/table-spans")]
 #[case::table_cell_styles("asciidoctor-html/embedded/table-cell-styles")]
+#[case::table_cell_blocks("asciidoctor-html/embedded/table-cell-blocks")]
 #[case::hardbreaks("asciidoctor-html/embedded/hardbreaks")]
 #[case::preamble("asciidoctor-html/embedded/preamble")]
 #[case::no_preamble("asciidoctor-html/embedded/no-preamble")]

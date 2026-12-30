@@ -8,7 +8,9 @@ use docx_rs::{
 };
 
 use crate::errors::DocxRenderError;
-use crate::graph::blocks::{Block, LeafBlockName, ParentBlock, ParentBlockName};
+use crate::graph::blocks::{
+    Block, LeafBlockName, ParentBlock, ParentBlockName, TableCell as GraphCell,
+};
 use crate::graph::tables::{CellStyle, HorizontalAlignment, VerticalAlignment, even_widths, grid};
 
 use crate::backends::docx::page::TEXT_WIDTH;
@@ -19,6 +21,9 @@ use super::*;
 
 /// The space between a box's sides and its text
 const BOX_SIDE_MARGIN: usize = 144;
+
+/// The space Word leaves on either side of a table cell's text
+const CELL_SIDE_MARGIN: usize = 108;
 
 /// An empty line, so that what follows a table doesn't sit against it
 fn space_after_table() -> Paragraph {
@@ -54,6 +59,43 @@ fn box_borders() -> TableBorders {
 /// Single line spacing, with nothing added after the paragraph
 fn single_spacing() -> LineSpacing {
     LineSpacing::new().line(240).after(0)
+}
+
+/// Moves what was written to the document from `start` on into a cell, with its paragraphs aligned
+/// if they are to be
+fn move_into_cell(
+    docx: &mut Docx,
+    start: usize,
+    mut cell: TableCell,
+    alignment: Option<AlignmentType>,
+) -> TableCell {
+    let mut ends_with_paragraph = false;
+    for child in docx.document.children.split_off(start) {
+        match child {
+            DocumentChild::Paragraph(para) => {
+                cell = cell.add_paragraph(match alignment {
+                    Some(alignment) => para.align(alignment),
+                    None => *para,
+                });
+                ends_with_paragraph = true;
+            }
+            DocumentChild::Table(table) => {
+                cell = cell.add_table(*table);
+                ends_with_paragraph = false;
+            }
+            DocumentChild::StructuredDataTag(control) => {
+                cell.children
+                    .push(TableCellContent::StructuredDataTag(control));
+                ends_with_paragraph = false;
+            }
+            other => docx.document.children.push(other),
+        }
+    }
+    // (a cell has to end with a paragraph)
+    if !ends_with_paragraph {
+        cell = cell.add_paragraph(Paragraph::new());
+    }
+    cell
 }
 
 impl DocxWriter {
@@ -162,31 +204,8 @@ impl DocxWriter {
             })
         })?;
 
-        // what was just written moves into the box
-        let mut cell = TableCell::new().width(width, WidthType::Dxa);
-        let mut ends_with_paragraph = false;
-        for child in docx.document.children.split_off(start) {
-            match child {
-                DocumentChild::Paragraph(para) => {
-                    cell = cell.add_paragraph(*para);
-                    ends_with_paragraph = true;
-                }
-                DocumentChild::Table(table) => {
-                    cell = cell.add_table(*table);
-                    ends_with_paragraph = false;
-                }
-                DocumentChild::StructuredDataTag(control) => {
-                    cell.children
-                        .push(TableCellContent::StructuredDataTag(control));
-                    ends_with_paragraph = false;
-                }
-                other => docx.document.children.push(other),
-            }
-        }
-        // (a cell has to end with a paragraph)
-        if !ends_with_paragraph {
-            cell = cell.add_paragraph(Paragraph::new());
-        }
+        let cell = TableCell::new().width(width, WidthType::Dxa);
+        let cell = move_into_cell(docx, start, cell, None);
         let side = BOX_SIDE_MARGIN;
         let table = Table::new(vec![TableRow::new(vec![cell])])
             .indent(indent)
@@ -264,6 +283,23 @@ impl DocxWriter {
                             VMergeType::Continue
                         });
                     }
+                    if starts_here && !cells[index].blocks.is_empty() {
+                        let width = columns.as_ref().map_or(self.room(0), |columns| {
+                            columns[column - slots.len()..column].iter().sum()
+                        });
+                        let cell =
+                            self.add_cell_blocks(docx, cells[index], width, cell, alignment)?;
+                        written.push(cell);
+                        continue;
+                    }
+                    if starts_here && cells[index].style == Some(CellStyle::Literal) {
+                        let mut para = self.literal_paragraph(docx, cells[index]);
+                        if let Some(alignment) = alignment {
+                            para = para.align(alignment);
+                        }
+                        written.push(cell.add_paragraph(para));
+                        continue;
+                    }
                     if starts_here {
                         paragraphs = cells[index].paragraphs();
                     }
@@ -314,12 +350,51 @@ impl DocxWriter {
         Ok(())
     }
 
+    /// A literal cell's text, set as code is, but without the space around that
+    fn literal_paragraph(&mut self, docx: &mut Docx, cell: &GraphCell) -> Paragraph {
+        self.add_style(docx, DocumentStyles::Monospace.generate());
+        let para = Paragraph::new()
+            .style(&DocumentStyles::Monospace.style_id())
+            .indent(Some(0), None, None, None)
+            .line_spacing(LineSpacing::new().line(240).after(0));
+        let pieces = self.pieces_as_written(&cell.inlines);
+        self.add_pieces(para, pieces)
+    }
+
+    /// Writes an AsciiDoc cell's blocks into it, which is this wide
+    fn add_cell_blocks(
+        &mut self,
+        docx: &mut Docx,
+        source: &GraphCell,
+        width: usize,
+        cell: TableCell,
+        alignment: Option<AlignmentType>,
+    ) -> Result<TableCell, DocxRenderError> {
+        let start = docx.document.children.len();
+        // a page break before the table isn't the cell's
+        let page_break_before = std::mem::take(&mut self.page_break_before);
+        let inside = |context: &mut Context| {
+            context.in_admonition = false;
+            context.block_indent = 0;
+            context.line_width = width.saturating_sub(2 * CELL_SIDE_MARGIN);
+        };
+        self.with_context(inside, |writer| {
+            writer.in_style(docx, DocumentStyles::Table, |writer, docx| {
+                writer.write_blocks(docx, &source.blocks)
+            })
+        })?;
+        self.page_break_before = page_break_before;
+        Ok(move_into_cell(docx, start, cell, alignment))
+    }
+
     /// The widths of a table's columns, in twentieths of a point, if it has to have any: its own,
     /// or, where the line is short, even ones. Without them, Word fits the columns to their text
     fn column_widths(&self, table: &ParentBlock) -> Option<Vec<usize>> {
         let indent = self.context.block_indent;
         let has_widths = !table.column_widths.is_empty() && !table.has_option("autowidth");
-        if !has_widths && indent == 0 && self.context.line_width >= TEXT_WIDTH {
+        // (the blocks in a cell have to know how wide it is)
+        let has_blocks = table.cells().iter().any(|cell| !cell.blocks.is_empty());
+        if !has_widths && !has_blocks && indent == 0 && self.context.line_width >= TEXT_WIDTH {
             return None;
         }
         let room = self.room(indent);

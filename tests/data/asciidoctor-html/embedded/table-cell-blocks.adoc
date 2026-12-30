@@ -1,0 +1,63 @@
+See <<note>>.
+
+[cols="1a,2,1l"]
+|===
+|Head *a* |B |C *c*
+
+|* x
+* y
+
+A para.
+
+----
+code \| pipe
+
+more
+----
+|plain *b*
+goes on
+|  lit *x* <b>
+    {foo}
+
+  more
+a|NOTE: hi
+
+[#note]
+.Titled
+====
+inside
+====
+e|em
+|z
+|===
+
+|===
+a|
+ . indented
+ . list
+
+== A section
+
+text
+|normal
+a| l| literal
+2*a|* twice
+|===
+
+[%footer,cols=2*a]
+|===
+|* a |b
+|* c |[%hardbreaks]
+one
+two
+|===
+
+* item
++
+|===
+a|* in a list
+
+[quote]
+said
+|===
+* next
