@@ -95,6 +95,11 @@ impl Parser {
                 }
                 Some(CellStyle::AsciiDoc) => {
                     cell.blocks = self.parse_cell_blocks(&source, cell, asg)?;
+                    if let Some(last) = cell.blocks.last() {
+                        // the cell ends where its last block does
+                        cell.location =
+                            Location::reconcile(cell.location.clone(), last.locations());
+                    }
                 }
                 _ => {
                     let mut inner = self.parser_for_cell();

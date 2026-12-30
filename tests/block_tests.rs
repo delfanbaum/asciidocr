@@ -2002,6 +2002,25 @@ fn test_location_of_a_cell_on_two_lines(#[case] cols: &str) {
     );
 }
 
+/// An AsciiDoc cell ends where its last block does
+#[rstest]
+#[case::paragraphs("|===\na|one\n\ntwo\n|===\n", 4, 3)]
+#[case::delimited_block("|===\na|one\n\n====\ntwo\n====\n|===\n", 6, 4)]
+#[case::list("|===\na|one\n\n* two\n* three\n|===\n", 5, 7)]
+fn test_location_of_the_end_of_an_asciidoc_cell(
+    #[case] adoc: &str,
+    #[case] line: u64,
+    #[case] col: u64,
+) {
+    let asg = common::parsed_asg(adoc);
+    let location = &asg["blocks"][0]["blocks"][0]["location"];
+    assert_eq!(
+        location[1],
+        serde_json::json!({"line": line, "col": col}),
+        "{asg}"
+    );
+}
+
 /// A tab can come after a block's marker, as a space can
 #[rstest]
 #[case::unordered("*\ta\n**\tb\n", r#"list(* "a"(list(** "b")))"#)]
