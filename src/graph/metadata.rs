@@ -159,6 +159,19 @@ impl ElementMetadata {
         }
     }
 
+    /// Whether the attributes have this option (`%name`, or in `options=`)
+    pub(crate) fn has_option(&self, name: &str) -> bool {
+        let named = ["options", "opts"]
+            .into_iter()
+            .filter_map(|key| self.attributes.get(key))
+            .flat_map(|value| value.split([',', ' ']));
+        self.options
+            .iter()
+            .map(String::as_str)
+            .chain(named)
+            .any(|option| option.trim() == name)
+    }
+
     /// The language of a source block that doesn't say (`:source-language:`). A block with
     /// another style (`[listing]`) isn't source
     pub(crate) fn set_default_language(&mut self, language: &str) {

@@ -995,7 +995,7 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
   `.2+|`), then cell alignment and styles (`a|`, `^`, `>`)
 * [ ] `[%footer]` on a table, which makes its last row a footer
 * [ ] Checklists (`+* [x]+`, `+* [ ]+`)
-* [ ] The hardbreaks option (`[%hardbreaks]`, `:hardbreaks-option:`), for our
+* [x] The hardbreaks option (`[%hardbreaks]`, `:hardbreaks-option:`), for our
   poet friends who don't want to wrap everything in `[verse]`
 * [x] Literal paragraphs (a paragraph whose first line is indented) weren't
   recognized. One after a list item and a blank line is the item's (`+* a+`, a

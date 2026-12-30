@@ -1,0 +1,4 @@
+[%hardbreaks]
+one
+_two
+three_

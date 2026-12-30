@@ -245,17 +245,12 @@ impl Block {
             table.blocks.get(cells_in_first_row - 1),
             Some(Block::TableCell(cell)) if cell.before_blank_line
         );
+        // `[%header]`, `[options="header"]` or `[opts="header"]`
         let asks_for = |wanted: &str| {
-            table.metadata.as_ref().is_some_and(|metadata| {
-                // `[%header]`, `[options="header"]` or `[opts="header"]`
-                metadata.options.iter().any(|option| option == wanted)
-                    || ["options", "opts"].iter().any(|name| {
-                        metadata
-                            .attributes
-                            .get(*name)
-                            .is_some_and(|value| value.split([',', ' ']).any(|o| o == wanted))
-                    })
-            })
+            table
+                .metadata
+                .as_ref()
+                .is_some_and(|metadata| metadata.has_option(wanted))
         };
         // an implicit header: a first row of several cells on one line, directly under the
         // delimiter, with a blank line after it

@@ -1016,6 +1016,42 @@ impl InlineLiteral {
         self.location = Location::reconcile(self.location.clone(), inline.locations().clone());
     }
 
+    /// The text of each line, with the newline before it (`"a\nb"` is `"a"` and `"\nb"`)
+    fn split_before_newlines(&self) -> Vec<InlineLiteral> {
+        let (Some(start), Some(end)) = (self.location.first(), self.location.last()) else {
+            return vec![self.clone()];
+        };
+        let place = |line, col| Location::new(line, col, start.file.clone());
+        let mut lines = self.value.split('\n');
+        let first = lines.next().unwrap_or_default();
+        let mut line = start.line;
+        // where the newline that ends the line is
+        let mut newline_col = start.col + first.chars().count();
+        let first_end = place(line, newline_col.saturating_sub(1).max(1));
+        let mut split = vec![InlineLiteral::new(
+            self.name.clone(),
+            first.to_string(),
+            vec![start.clone(), first_end],
+        )];
+        for text in lines {
+            let newline = place(line, newline_col);
+            let width = text.chars().count();
+            line += 1;
+            newline_col = width + 1;
+            split.push(InlineLiteral::new(
+                self.name.clone(),
+                format!("\n{text}"),
+                vec![newline, place(line, width.max(1))],
+            ));
+        }
+        if let Some(last) = split.last_mut()
+            && let Some(last_end) = last.location.last_mut()
+        {
+            *last_end = end.clone();
+        }
+        split
+    }
+
     /// Splits off the text after the last newline, i.e., the text on this literal's last line
     /// (the term of a description list item, say, whose line the `::` ends). The newline is
     /// dropped. Returns `None` if the text has no newline.
@@ -1142,12 +1178,53 @@ pub struct LineBreak {
 
 impl LineBreak {
     pub(crate) fn new_from_token(token: Token) -> Self {
+        LineBreak::new(token.locations())
+    }
+
+    fn new(location: Vec<Location>) -> Self {
         LineBreak {
             name: "linebreak".to_string(),
             node_type: NodeTypes::Inline,
-            location: token.locations(),
+            location,
         }
     }
+}
+
+/// Puts a line break at the end of every line of the text (as `[%hardbreaks]` does), but not of a
+/// footnote's
+pub(crate) fn add_hard_breaks(inlines: &mut Vec<Inline>) {
+    let mut broken: Vec<Inline> = vec![];
+    for mut inline in std::mem::take(inlines) {
+        match &mut inline {
+            Inline::InlineSpan(span) if span.variant != InlineSpanVariant::Footnote => {
+                add_hard_breaks(&mut span.inlines)
+            }
+            Inline::InlineRef(iref) => add_hard_breaks(&mut iref.inlines),
+            Inline::InlineLiteral(literal)
+                if literal.name == InlineLiteralName::Text && literal.value.contains('\n') =>
+            {
+                for line in literal.split_before_newlines() {
+                    if line.value.is_empty() {
+                        continue;
+                    }
+                    // (a line can have a break of its own)
+                    if line.value.starts_with('\n')
+                        && !matches!(broken.last(), Some(Inline::InlineBreak(_)))
+                    {
+                        let newline = line.location.first().cloned();
+                        broken.push(Inline::InlineBreak(LineBreak::new(
+                            newline.into_iter().cycle().take(2).collect(),
+                        )));
+                    }
+                    broken.push(Inline::InlineLiteral(line));
+                }
+                continue;
+            }
+            _ => {}
+        }
+        broken.push(inline);
+    }
+    *inlines = broken;
 }
 
 /// The inlines without any footnotes, however deeply they're nested

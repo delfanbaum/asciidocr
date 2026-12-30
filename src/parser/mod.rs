@@ -9,7 +9,7 @@ use crate::graph::{
     attributes::Attributes,
     blocks::{Block, LeafBlock, ParentBlock, ParentBlockName, remove_commented_out},
     header::Header,
-    inlines::{Inline, LineBreak},
+    inlines::{Inline, LineBreak, add_hard_breaks},
     location::Location,
     metadata::{AttributeType, ElementMetadata},
 };
@@ -32,6 +32,13 @@ use header::{HeaderLine, PresetAttribute};
 use includes::IncludedText;
 use list_context::ListContext;
 use quotes::{take_quoted_paragraph_attribution, undelimited_parent};
+
+/// Ends every line of the text with a break
+fn break_lines(text: &mut VecDeque<Inline>) {
+    let mut inlines = Vec::from(std::mem::take(text));
+    add_hard_breaks(&mut inlines);
+    *text = inlines.into();
+}
 
 /// An `include::` directive whose file couldn't be found or read, so it was left out
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -890,6 +897,30 @@ impl Parser {
         }
     }
 
+    /// Whether every line of the text about to be added to a block ends with a break: the document
+    /// says so, or the block does (`[%hardbreaks]`), which only a paragraph can
+    fn has_hard_breaks(&self) -> bool {
+        let is_verbatim = self
+            .open_parse_after_as_text_type
+            .is_some_and(|mode| mode != TokenType::QuoteVerseBlock);
+        if is_verbatim {
+            return false;
+        }
+        let has_option = |metadata: Option<&ElementMetadata>| {
+            metadata.is_some_and(|metadata| metadata.has_option("hardbreaks"))
+        };
+        let in_block = match self.block_stack.last() {
+            Some(Block::LeafBlock(verse)) if self.open_parse_after_as_text_type.is_some() => {
+                has_option(verse.metadata.as_ref())
+            }
+            _ => has_option(self.metadata.as_ref()),
+        };
+        in_block
+            || ["hardbreaks-option", "hardbreaks"]
+                .iter()
+                .any(|name| self.document_attributes.is_set(name))
+    }
+
     fn add_inlines_to_block_stack(&mut self) -> Result<(), ParserError> {
         // guard
         if self.inline_stack.is_empty() {
@@ -908,10 +939,14 @@ impl Parser {
             return Ok(());
         }
 
+        let has_hard_breaks = self.has_hard_breaks();
         // the current list item's principal text
         let depth = self.block_stack.len();
         // a table cell takes all the text up to the next cell
         if let Some(cell @ Block::TableCell(_)) = self.block_stack.last_mut() {
+            if has_hard_breaks {
+                break_lines(&mut self.inline_stack);
+            }
             while let Some(inline) = self.inline_stack.pop_front() {
                 cell.push_inline(inline)?;
             }
@@ -920,6 +955,9 @@ impl Parser {
         if let Some(scope) = self.lists.active(depth)
             && scope.principal_open
         {
+            if has_hard_breaks {
+                break_lines(&mut self.inline_stack);
+            }
             while let Some(inline) = self.inline_stack.pop_front() {
                 scope.push_principal(inline)?;
             }
@@ -931,6 +969,9 @@ impl Parser {
             && !self.in_block_line
             && !self.force_new_block
         {
+            if has_hard_breaks {
+                break_lines(&mut self.inline_stack);
+            }
             while !self.inline_stack.is_empty() {
                 let inline = self.inline_stack.pop_front().unwrap();
                 last_block.push_inline(inline)?;
@@ -971,6 +1012,10 @@ impl Parser {
             }
             _ => None,
         };
+        // (only now, as a quoted paragraph's last line is told by the newline before it)
+        if has_hard_breaks && let Block::LeafBlock(paragraph) = &mut block {
+            add_hard_breaks(paragraph.inlines_mut());
+        }
         let mut title_dropped = pending_title.clone();
         if let Some((attribution, citation)) = attribution {
             // the attributes above are the quote's

@@ -1,0 +1,155 @@
+{
+  "name": "document",
+  "type": "block",
+  "blocks": [
+    {
+      "name": "paragraph",
+      "type": "block",
+      "inlines": [
+        {
+          "name": "text",
+          "type": "string",
+          "value": "one",
+          "location": [
+            {
+              "line": 2,
+              "col": 1
+            },
+            {
+              "line": 2,
+              "col": 3
+            }
+          ]
+        },
+        {
+          "name": "linebreak",
+          "type": "inline",
+          "location": [
+            {
+              "line": 2,
+              "col": 4
+            },
+            {
+              "line": 2,
+              "col": 4
+            }
+          ]
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "value": "\n",
+          "location": [
+            {
+              "line": 2,
+              "col": 4
+            },
+            {
+              "line": 2,
+              "col": 4
+            }
+          ]
+        },
+        {
+          "name": "span",
+          "type": "inline",
+          "variant": "emphasis",
+          "form": "constrained",
+          "inlines": [
+            {
+              "name": "text",
+              "type": "string",
+              "value": "two",
+              "location": [
+                {
+                  "line": 3,
+                  "col": 2
+                },
+                {
+                  "line": 3,
+                  "col": 4
+                }
+              ]
+            },
+            {
+              "name": "linebreak",
+              "type": "inline",
+              "location": [
+                {
+                  "line": 3,
+                  "col": 5
+                },
+                {
+                  "line": 3,
+                  "col": 5
+                }
+              ]
+            },
+            {
+              "name": "text",
+              "type": "string",
+              "value": "\nthree",
+              "location": [
+                {
+                  "line": 3,
+                  "col": 5
+                },
+                {
+                  "line": 4,
+                  "col": 5
+                }
+              ]
+            }
+          ],
+          "location": [
+            {
+              "line": 3,
+              "col": 1
+            },
+            {
+              "line": 4,
+              "col": 6
+            }
+          ]
+        }
+      ],
+      "metadata": {
+        "attributes": {},
+        "options": [
+          "hardbreaks"
+        ],
+        "roles": [],
+        "location": [
+          {
+            "line": 1,
+            "col": 1
+          },
+          {
+            "line": 1,
+            "col": 13
+          }
+        ]
+      },
+      "location": [
+        {
+          "line": 2,
+          "col": 1
+        },
+        {
+          "line": 4,
+          "col": 6
+        }
+      ]
+    }
+  ],
+  "location": [
+    {
+      "line": 1,
+      "col": 1
+    },
+    {
+      "line": 4,
+      "col": 6
+    }
+  ]
+}

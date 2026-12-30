@@ -11,6 +11,7 @@ use rstest::rstest;
 
 #[rstest]
 #[case::para_single_line("blocks/para-single-line")]
+#[case::para_hardbreaks("blocks/para-hardbreaks")]
 #[case::para_two_lines_space_between("blocks/para-two-paras-line-between")]
 #[case::para_internal_line_break("blocks/para-internal-line-break")]
 fn test_paragraphs(#[case] fn_pattern: &str) {

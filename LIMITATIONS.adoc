@@ -128,8 +128,6 @@ stylesheet. Known gaps:
 
 == Language Features Planned for Inclusion Later
 
-* Hardbreaks-option attribute (which we shall include for our poet friends who
-  don't want to have to wrap everything in `[verse]`) 
 * The document header's revision and metadata in the HTMLBook and DOCX backends
   (they are parsed, and the Asciidoctor-style backend renders them). HTMLBook
   output has the title, subtitle and authors, but embedded HTMLBook output has no

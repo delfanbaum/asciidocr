@@ -148,10 +148,10 @@ impl Parser {
     }
 
     fn close_text_paragraph(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
-        self.in_text_paragraph = false;
-        self.open_parse_after_as_text_type = None;
         self.force_new_block = false;
         self.add_inlines_to_block_stack()?;
+        self.in_text_paragraph = false;
+        self.open_parse_after_as_text_type = None;
         self.dangling_newline = None;
         match self.block_stack.pop() {
             Some(mut paragraph) => {
