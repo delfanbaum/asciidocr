@@ -647,3 +647,42 @@ fn author_parts_from_the_command_line() {
     let html = String::from_utf8_lossy(&output.stdout);
     assert!(html.contains("<p>Sam Doe</p>"), "{html}");
 }
+
+/// `{backend}` and the attributes that go with it, for each format we write, whatever the document
+/// says
+#[rstest]
+#[case::default_backend(&[], "in html5 html A B C")]
+#[case::asciidoctor(&["-b", "asciidoctor"], "in html5 html A B")]
+#[cfg_attr(feature = "term", case::term(&["-b", "term"], "in term term"))]
+#[cfg_attr(feature = "json", case::json(&["-b", "json"], "in other {basebackend}"))]
+#[case::set_by_hand(&["-a", "backend=mine"], "in mine html B C")]
+fn test_backend_attributes(#[case] options: &[&str], #[case] expected: &str) {
+    let document = ":backend: other\n\nin {backend} {basebackend}\n\
+        ifeval::[\"{backend}\" == \"html5\"]\nA\nendif::[]\n\
+        ifdef::backend-html5+basebackend-html[B]\nifdef::backend-htmlbook[C]\n";
+    let args: Vec<_> = [options, &["-o", "-", "-"]].concat();
+    let output = run_asciidocr(&args, document);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    // (each line of the paragraph is a line of the output, or in JSON, one string)
+    let text = text
+        .replace("\\n", " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let is_end = |rest: &str| rest.starts_with(['<', '"']) || rest.is_empty();
+    let found = text
+        .match_indices(expected)
+        .any(|(at, _)| is_end(&text[at + expected.len()..]));
+    assert!(found, "No {expected:?} in {text}");
+}
+
+/// DOCX is a zip file, so what is in it is seen by its word count
+#[cfg(feature = "docx")]
+#[test]
+fn test_docx_backend_attributes() {
+    let document =
+        "ifeval::[\"{backend}\" == \"docx\"]\none two\nendif::[]\nifdef::basebackend-docx[three]\n";
+    let output = run_asciidocr(&["-b", "docx", "-c", "-"], document);
+    assert!(String::from_utf8_lossy(&output.stdout).starts_with("3 words"));
+}

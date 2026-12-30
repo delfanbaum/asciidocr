@@ -319,3 +319,29 @@ def test_images_directory(tmp_path):
         image, base_dir=tmp_path, attributes={"imagesdir": "pics"}
     )
     assert len(media(document.to_docx_bytes())) == 1
+
+
+def test_backend_attributes(tmp_path):
+    """A document can ask which format it is for, once it's known."""
+    source = "{backend}\nifdef::backend-html5[web]\nifdef::backend-htmlbook[book]\n"
+    options = {"embedded": True}
+    assert "html5\nweb\nbook" in asciidocr.to_html(source, **options)
+    html = asciidocr.to_html(source, backend="asciidoctor", **options)
+    assert "html5\nweb" in html and "book" not in html
+    asciidocr.to_docx(source, tmp_path / "a.docx")
+    part = docx_part((tmp_path / "a.docx").read_bytes(), "word/document.xml")
+    assert "docx" in part and "web" not in part
+
+    document = asciidocr.parse(source, backend="term")
+    assert document.to_term(color=False).strip() == "term"
+    assert asciidocr.parse(source).to_term(color=False).strip() == "{backend}"
+    path = tmp_path / "a.adoc"
+    path.write_text(source)
+    document = asciidocr.parse_file(path, backend="docx")
+    assert document.to_term(color=False).strip() == "docx"
+    by_hand = asciidocr.parse(
+        source, backend="term", attributes={"backend": "x"}
+    )
+    assert by_hand.to_term(color=False).strip() == "x"
+    with pytest.raises(ValueError, match="unknown backend"):
+        asciidocr.parse(source, backend="pdf")

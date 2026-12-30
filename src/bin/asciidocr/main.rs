@@ -108,6 +108,7 @@ fn run(args: Cli) -> Result<()> {
         parser.skip_unresolved_includes = true;
     }
 
+    parser.set_backend(&args.backend);
     for attribute in &args.attributes {
         parser.set_attribute(
             &attribute.name,

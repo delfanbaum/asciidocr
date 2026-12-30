@@ -71,6 +71,7 @@ def parse(
     *,
     base_dir: str | PathLike[str] | None = None,
     skip_missing_includes: bool = False,
+    backend: Literal["htmlbook", "asciidoctor", "docx", "term"] | None = None,
     attributes: Mapping[str, str | bool] | None = None,
 ) -> Document:
     """Parses AsciiDoc text.
@@ -83,6 +84,11 @@ def parse(
     name any file the process can read, by an absolute path or with ``../``.
     Don't pass it for text from someone you don't trust.
 
+    ``backend`` is the format that the document is for, which its conditionals
+    can ask about (``ifdef::backend-html5[]``). Without it, ``{backend}`` and
+    the attributes like it aren't set, since one document can be converted to
+    several formats.
+
     ``attributes`` take the place of the document's own (``:name: value``):
     ``True`` sets one with no value, and ``False`` unsets it. One whose name
     ends in ``@`` is a default, which the document can change.
@@ -92,11 +98,13 @@ def parse_file(
     path: str | PathLike[str],
     *,
     skip_missing_includes: bool = False,
+    backend: Literal["htmlbook", "asciidoctor", "docx", "term"] | None = None,
     attributes: Mapping[str, str | bool] | None = None,
 ) -> Document:
     """Parses an AsciiDoc file, finding its includes and images from its
     directory.
 
     Like ``parse`` with a ``base_dir``, it is not a sandbox: the file can name
-    any file the process can read. ``attributes`` are as in ``parse``.
+    any file the process can read. ``backend`` and
+    ``attributes`` are as in ``parse``.
     """

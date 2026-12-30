@@ -36,6 +36,14 @@ doc = asciidocr.parse(text, attributes={"draft": True, "edition": "2"})
 `False` unsets an attribute. A name that ends in `@` (`{"edition@": "2"}`) gives
 a default, which the document can change.
 
+A document can ask which format it is for (`ifdef::backend-html5[]`, or
+`{backend}`). `to_html` and `to_docx` say so by themselves, but `parse` and
+`parse_file` can't know what comes next, so tell them:
+
+```python
+doc = asciidocr.parse(text, backend="docx")  # or htmlbook, asciidoctor, term
+```
+
 ## Reading files
 
 `parse_file` finds the document's includes and images from its directory (or

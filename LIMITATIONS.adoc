@@ -110,9 +110,9 @@ stylesheet. Known gaps:
   document (with a warning), even inside another delimited block
 * An attribute's value in a passthrough (`:name: pass:[<b>text</b>]`) is escaped
   if another attribute's value has it
-* `ifdef::`, `ifndef::` and `ifeval::` only know the attributes that the document (or `-a`)
-  sets, and not the ones Asciidoctor defines itself (`backend`, `backend-html5`,
-  `doctype-book`, ...)
+* `ifdef::`, `ifndef::` and `ifeval::` know the attributes that the document (or `-a`) sets,
+  and the ones for the format being written (`backend`, `backend-html5`, `basebackend`, ...),
+  but not the others Asciidoctor defines itself (`doctype-book`, `safe-mode-level`, ...)
 * `ifeval::` follows the AsciiDoc language's
   https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang/-/blob/main/spec/sdrs/sdr-009-ifeval-expression-semantics.adoc[own rules]
   where Asciidoctor's differ: words without quotes are compared as text (in Asciidoctor, any

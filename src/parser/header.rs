@@ -4,6 +4,7 @@ use std::fmt::Debug;
 
 use log::warn;
 
+use crate::backends::Backends;
 use crate::errors::ParserError;
 use crate::graph::passthrough::Passthrough;
 use crate::graph::{asg::Asg, asg::Doctype, header::Author, header::Revision, location::Location};
@@ -96,6 +97,26 @@ impl Parser {
             value: value.map(str::to_string),
             is_default,
         });
+    }
+
+    /// Sets the attributes that say which format the document is for (`backend`, `basebackend`,
+    /// `backend-html5` and the like), which documents ask about in conditionals. Parsing comes
+    /// before rendering, so without this they aren't set. The document can't change them, but
+    /// [`set_attribute`](Self::set_attribute) can, after this.
+    ///
+    /// ```
+    /// use asciidocr::{backends::Backends, parser::Parser, scanner::Scanner};
+    ///
+    /// let mut parser = Parser::default();
+    /// parser.set_backend(&Backends::Htmlbook);
+    /// let graph = parser.parse(Scanner::new("ifdef::backend-html5[For the web.]\n"))?;
+    /// assert_eq!(graph.blocks[0].block_text().trim(), "For the web.");
+    /// # Ok::<(), asciidocr::errors::ParserError>(())
+    /// ```
+    pub fn set_backend(&mut self, backend: &Backends) {
+        for (name, value) in backend.attributes() {
+            self.set_attribute(name, Some(value), false);
+        }
     }
 
     /// Starts a document with the attributes from [`set_attribute`](Self::set_attribute)

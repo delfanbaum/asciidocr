@@ -1066,6 +1066,9 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
   images or hard line breaks, so our own output for those may have to change. Of
   the TCK's 129 tests, 79 are for `ifeval` and 27 for strong text
 * [x] `ifeval::`, whose rules the specification has now decided (SDR-9)
+* [x] `{backend}`, `backend-html5` and the like, which documents ask `ifeval::` and
+  `ifdef::` about. HTMLBook is `html5` too (*decided* 2026-12-30), with a
+  `backend-htmlbook` of its own
 * [x] Columns in the ASG counted bytes, so they were off after an `é`
 * [x] A tab after a block's marker (`*`, `==`, `NOTE:`), which made it text
 * [x] The `json` backend answers the TCK's requests, as it said it did, and CI

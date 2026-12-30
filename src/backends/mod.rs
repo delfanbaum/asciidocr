@@ -42,3 +42,42 @@ pub enum Backends {
     /// Produces styled text to read in a terminal.
     Term,
 }
+
+impl Backends {
+    /// The document attributes that say which format is being written, named as Asciidoctor names
+    /// its own. HTMLBook is `html5`, like the HTML that documents written for Asciidoctor ask about,
+    /// and `backend-htmlbook` tells it apart. (JSON is the document itself, not a format for it)
+    pub(crate) fn attributes(&self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Backends::Htmlbook => &[
+                ("backend", "html5"),
+                ("backend-html5", ""),
+                ("backend-htmlbook", ""),
+                ("basebackend", "html"),
+                ("basebackend-html", ""),
+            ],
+            Backends::Asciidoctor => &[
+                ("backend", "html5"),
+                ("backend-html5", ""),
+                ("basebackend", "html"),
+                ("basebackend-html", ""),
+            ],
+            #[cfg(feature = "json")]
+            Backends::Json => &[],
+            #[cfg(feature = "docx")]
+            Backends::Docx => &[
+                ("backend", "docx"),
+                ("backend-docx", ""),
+                ("basebackend", "docx"),
+                ("basebackend-docx", ""),
+            ],
+            #[cfg(feature = "term")]
+            Backends::Term => &[
+                ("backend", "term"),
+                ("backend-term", ""),
+                ("basebackend", "term"),
+                ("basebackend-term", ""),
+            ],
+        }
+    }
+}
