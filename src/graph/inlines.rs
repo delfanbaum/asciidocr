@@ -186,6 +186,14 @@ impl Inline {
         }
     }
 
+    /// Whether this is a callout in code
+    pub(crate) fn is_callout(&self) -> bool {
+        matches!(self, Inline::InlineSpan(span) if span
+            .metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.roles.iter().any(|role| role == "conum")))
+    }
+
     /// The inline's text, without any formatting
     pub fn extract_values_to_string(&self) -> String {
         match &self {

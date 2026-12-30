@@ -170,13 +170,17 @@ HTMLBook's.
 {%- if checklist -%}{%- set class = "checklist" -%}{%- endif -%}
 {#- Asciidoctor adds a `type` only for the dot markers (`..`), not the lettered ones (`a.`) -#}
 {%- set numeral_type = numbering.type if block.marker[:1] == "." or not numbering.from_marker -%}
-<div{{ wrapper_attrs(block, ("olist" if ordered else "ulist") ~ (" " ~ (wrapper_class | trim | escape_attr) if wrapper_class else "")) }}>
+{%- set callouts = block.variant == "callout" -%}
+{%- set tag = "ul" if block.variant == "unordered" else "ol" -%}
+<div{{ wrapper_attrs(block, "colist arabic" if callouts else ("olist" if ordered else "ulist") ~ (" " ~ (wrapper_class | trim | escape_attr) if wrapper_class else "")) }}>
 {{- render_title(block) }}
 {%- if ordered %}
 <ol class="{{ class | escape_attr }}"
 {%- if numeral_type %} type="{{ numeral_type }}"{% endif %}
 {%- if numbering.start is not none %} start="{{ numbering.start }}"{% endif %}
 {%- if numbering.reversed %} reversed{% endif %}>
+{%- elif callouts %}
+<ol>
 {%- else %}
 <ul{% if class %} class="{{ class | escape_attr }}"{% endif %}>
 {%- endif -%}
@@ -189,11 +193,7 @@ HTMLBook's.
 {%- endfor %}
 </li>
 {%- endfor %}
-{%- if ordered %}
-</ol>
-{%- else %}
-</ul>
-{%- endif %}
+</{{ tag }}>
 </div>
 {%- endmacro -%}
 

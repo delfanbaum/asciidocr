@@ -245,7 +245,7 @@ loading code simple.
     {%- set tag = "ul" if block.variant == "unordered" else "ol" -%}
     <{{tag}}
     {%- set roles = block.metadata.roles if block.metadata and block.metadata.roles else [] -%}
-    {%- set classes = (["checklist"] if is_checklist(block) else []) + roles -%}
+    {%- set classes = (["colist"] if block.variant == "callout" else ["checklist"] if is_checklist(block) else []) + roles -%}
     {%- if classes %} class="{{ classes | join(" ") | escape_attr }}"{%- endif -%}
     {{- id_attr(block) -}}
     {%- if block.variant == "ordered" -%}

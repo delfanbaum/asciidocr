@@ -416,7 +416,7 @@ impl Parser {
                         return Ok(());
                     }
                 }
-                TokenType::PassthroughBlock | TokenType::LiteralBlock => {
+                TokenType::PassthroughBlock => {
                     // (includes are still included)
                     if ![token_type, TokenType::Include].contains(&token.token_type()) {
                         self.pass_text_through(token)?;
@@ -429,7 +429,7 @@ impl Parser {
                         return Ok(());
                     }
                 }
-                TokenType::SourceBlock => {
+                TokenType::SourceBlock | TokenType::LiteralBlock => {
                     // allow callouts and includes
                     if ![token_type, TokenType::CodeCallout, TokenType::Include]
                         .contains(&token.token_type())

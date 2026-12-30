@@ -36,18 +36,9 @@ impl Renderer<'_> {
         }
     }
 
-    pub(super) fn list(
-        &mut self,
-        list: &List,
-        block: &Block,
-        width: usize,
-        base: Style,
-    ) -> Vec<Line> {
-        // callout lists are told apart by their role
-        let callouts = block
-            .metadata()
-            .is_some_and(|metadata| metadata.roles.iter().any(|role| role == "colist"));
-        let bulleted = !callouts && list.variant == ListVariant::Unordered;
+    pub(super) fn list(&mut self, list: &List, width: usize, base: Style) -> Vec<Line> {
+        let callouts = list.variant == ListVariant::Callout;
+        let bulleted = list.variant == ListVariant::Unordered;
         let numbering = list.numeral_style().unwrap_or(NumeralStyle::Arabic);
         let markers: Vec<String> = list
             .items

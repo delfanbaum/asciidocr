@@ -1,0 +1,55 @@
+[source,ruby]
+----
+require 'x' # <1>
+get '/' do // <2> <3>
+<4>
+a<5>
+<!--6-->
+\<7>
+<1> not at the end
+b <8> c
+----
+<1> One
+<2> Two
+with another line
++
+attached
+<3> Three
+* nested
+
+....
+literal <1>
+....
+.Title
+[#callouts.role]
+<1> x
+
+//-
+
+  indented <1>
+
+<1> x
+
+----
+a <.>
+b <.>
+----
+<.> one
+<.> two
+
+----
+c <.>
+----
+
+<.> one again
+
+A paragraph with <1>
+at the end of a line <2>
+
+* item
++
+----
+a <1>
+----
+<1> in the item
+* next

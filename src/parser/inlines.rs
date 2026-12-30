@@ -652,7 +652,21 @@ impl Parser {
         }
     }
 
-    pub(super) fn parse_code_callout(&mut self, token: Token) -> Result<(), ParserError> {
+    /// Adds a callout in a listing or a literal block. Anywhere else, or after a backslash, it's
+    /// text
+    pub(super) fn parse_code_callout(&mut self, mut token: Token) -> Result<(), ParserError> {
+        if !matches!(
+            self.open_parse_after_as_text_type,
+            Some(TokenType::SourceBlock | TokenType::LiteralBlock)
+        ) {
+            return self.parse_text(token);
+        }
+        if let Some(Inline::InlineLiteral(text)) = self.inline_stack.back_mut()
+            && text.value().ends_with('\\')
+        {
+            text.remove_from_end(1);
+            return self.pass_text_through(token);
+        }
         if let Some(value) = self.document_attributes.get("icons")
             && value == "true"
             && let Some(Inline::InlineLiteral(last_literal)) = self.inline_stack.back_mut()
@@ -660,11 +674,36 @@ impl Parser {
             // when we're using icons, the comment markup ahead of the callout goes away
             last_literal.strip_trailing_comment_markup();
         }
+        // `<!--1-->`, whose comment markup is text
+        let mut comment_end = None;
+        if token.lexeme.starts_with("<!--") {
+            let (open, rest) = token.split_text_at("<!--".len());
+            let (number, close) = rest.split_text_at(rest.lexeme.len() - "-->".len());
+            self.pass_text_through(open)?;
+            comment_end = Some(close);
+            token.lexeme = number.lexeme;
+            (token.startcol, token.endcol) = (number.startcol, number.endcol);
+        }
+        let number = token.lexeme.trim_matches(['<', '>']);
+        let number = if number == "." {
+            // the next one in this block, whose text is all waiting here
+            let callouts = self
+                .inline_stack
+                .iter()
+                .filter(|inline| inline.is_callout());
+            (callouts.count() + 1).to_string()
+        } else {
+            number.to_string()
+        };
+        token.literal = Some(format!("<{number}>"));
         self.inline_stack
             .push_back(Inline::InlineSpan(InlineSpan::inline_span_from_token(
                 token,
             )));
-        Ok(())
+        match comment_end {
+            Some(close) => self.pass_text_through(close),
+            None => Ok(()),
+        }
     }
 
     pub(super) fn parse_text(&mut self, mut token: Token) -> Result<(), ParserError> {

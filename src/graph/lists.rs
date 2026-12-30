@@ -202,7 +202,7 @@ impl NumeralStyle {
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum ListVariant {
-    /// A list of source code callouts (the parser doesn't produce these yet)
+    /// What the callouts in the code before it are (`<1>`)
     Callout,
     /// Numbered or lettered items
     Ordered,

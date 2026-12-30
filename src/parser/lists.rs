@@ -12,7 +12,6 @@ use crate::graph::{
     inlines::{Inline, InlineLiteralName},
     lists::{DList, DListItem, List, ListItem, ListVariant, parse_start},
     location::Location,
-    metadata::ElementMetadata,
 };
 use crate::scanner::{Token, TokenType};
 
@@ -311,6 +310,7 @@ impl Parser {
     ) -> Result<List, ParserError> {
         let variant = match token.token_type() {
             TokenType::UnorderedListItem => ListVariant::Unordered,
+            TokenType::CodeCalloutListItem => ListVariant::Callout,
             _ => ListVariant::Ordered,
         };
         let mut list = List::new(variant, marker, token.locations());
@@ -323,10 +323,6 @@ impl Parser {
                 // we need to add this before we create the new list
                 self.add_last_to_block_stack_or_graph(asg)?;
             }
-            list.metadata = Some(ElementMetadata::new_with_role(
-                "colist".to_string(),
-                self.line,
-            ));
         }
         if let Some(title) = self.block_title.take() {
             list.title = title;

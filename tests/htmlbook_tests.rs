@@ -993,3 +993,13 @@ fn test_checklist() {
          <li><p>c</p></li></ul>",
     );
 }
+
+/// A callout list keeps its class when it has roles of its own
+#[test]
+fn test_callout_list_with_a_role() {
+    let html = render_htmlbook_embedded_from_str("----\na <1>\n----\n[.r]\n<1> x\n");
+    assert_html_eq(
+        &select(&html, "ol"),
+        "<ol class=\"colist r\"><li><p>x</p></li></ol>",
+    );
+}

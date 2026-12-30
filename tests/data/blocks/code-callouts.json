@@ -168,7 +168,7 @@
       "name": "list",
       "type": "block",
       "marker": "<1>",
-      "variant": "ordered",
+      "variant": "callout",
       "items": [
         {
           "name": "listItem",
@@ -235,14 +235,6 @@
           ]
         }
       ],
-      "metadata": {
-        "attributes": {},
-        "options": [],
-        "roles": [
-          "colist"
-        ],
-        "location": []
-      },
       "location": [
         {
           "line": 7,

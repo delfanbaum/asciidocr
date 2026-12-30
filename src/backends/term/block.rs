@@ -162,7 +162,7 @@ impl<'a> Renderer<'a> {
                 runs.extend(self.runs(&heading.title(), Context::new(style::HEADING)));
                 wrap(&runs, width)
             }
-            Block::List(list) => self.list(list, block, width, base),
+            Block::List(list) => self.list(list, width, base),
             Block::DList(list) => self.description_list(list, width, base),
             // (items are rendered by their lists)
             Block::ListItem(_) | Block::DListItem(_) => {

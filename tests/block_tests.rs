@@ -1723,3 +1723,32 @@ fn test_conditional_in_a_listing() {
         "listing \"\n<https://example.com> b\n\""
     );
 }
+
+/// Where callouts are callouts, and how `<.>` is numbered in each block
+#[rstest]
+#[case::several("----\na <1> <2>\n----\n", &["(1)", "(2)"])]
+#[case::literal("....\na <1>\n....\n", &["(1)"])]
+#[case::indented("  a <1>\n", &["(1)"])]
+#[case::source_paragraph("[source]\na <1>\n", &["(1)"])]
+#[case::alone("----\n<1>\n----\n", &["(1)"])]
+#[case::last_in_the_document("----\na <1>", &["(1)"])]
+#[case::comment("----\n<!--12-->\n----\n", &["(12)"])]
+#[case::numbered_for_us("----\na <.>\nb <.>\n----\n\n----\nc <.>\n----\n", &["(1)", "(2)", "(1)"])]
+#[case::escaped("----\na \\<1>\n----\n", &[])]
+#[case::not_at_the_end("----\na <1> b\n----\n", &[])]
+#[case::not_a_number("----\na <b> <>\n----\n", &[])]
+#[case::passthrough("++++\na <1>\n++++\n", &[])]
+#[case::paragraph("a <1>\nb\n", &[])]
+#[case::verse("[verse]\na <1>\n", &[])]
+fn test_callouts(#[case] adoc: &str, #[case] expected: &[&str]) {
+    let asg = common::parsed_asg(adoc);
+    let callouts: Vec<&str> = asg["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|block| block["inlines"].as_array().unwrap())
+        .filter(|inline| inline["metadata"]["roles"][0] == "conum")
+        .map(|inline| inline["inlines"][0]["value"].as_str().unwrap())
+        .collect();
+    assert_eq!(callouts, expected);
+}

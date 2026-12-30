@@ -97,12 +97,12 @@ The Asciidoctor-style backend (`-b asciidoctor`) produces the markup and
 classes Asciidoctor produces (checked against Asciidoctor 2.0.17), without its
 stylesheet. Known gaps:
 
-* Callout lists
 * Table column widths are always shared out evenly, and table cell alignment and
   styles are not supported
 * In code, an apostrophe (`` `foo's` ``) stays straight, and `(C)`, `(R)` and
   `(TM)` (`` `f(C)` ``) stay as written, where Asciidoctor replaces them:
   replacing them changes the code
+* A callout list isn't checked against the callouts in the code
 * Icons (`:icons:`), for admonitions, checklists and callouts
 * Block markup in a table cell is output as text (there are no AsciiDoc `a|`
   cells)

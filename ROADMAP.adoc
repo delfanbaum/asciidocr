@@ -988,9 +988,11 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
   Asciidoctor and the HTMLBook backend
 * [x] `[source]` on a paragraph, literal or open block makes it a listing, and
   `:source-language:` makes every listing a source block
-* [ ] Callout lists: the parser should produce `ListVariant::Callout`, which is
+* [x] Callout lists: the parser should produce `ListVariant::Callout`, which is
   what the ASG schema has, and both HTML backends need to tell callout lists
   from ordered lists (*decided* 2026-12-27)
+* [x] Callouts work in literal blocks and paragraphs, several to a line, as `<.>`
+  and as `<!--1-->`; `\<1>` and one at the end of a paragraph's line are text
 * [ ] Table column widths (`cols="3,1,1"`), then column and row spanning (`2+|`,
   `.2+|`), then cell alignment and styles (`a|`, `^`, `>`)
 * [ ] `[%footer]` on a table, which makes its last row a footer

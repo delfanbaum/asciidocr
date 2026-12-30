@@ -479,11 +479,11 @@ impl<'a> Scanner<'a> {
                     self.current = self.start + length;
                     // (the parser takes the brackets off, if it isn't in verbatim text)
                     self.add_token(TokenType::Hyperlink, true, 0)
+                } else if self.starts_code_callout() {
+                    self.add_token(TokenType::CodeCallout, true, 0)
                 } else if self.starts_new_line() && self.starts_code_callout_list_item() {
                     self.current += 1; // consume the space char
                     self.add_token(TokenType::CodeCalloutListItem, true, 0)
-                } else if self.starts_code_callout() {
-                    self.add_token(TokenType::CodeCallout, true, 0)
                 // else if ...
                 } else {
                     self.add_text_until_next_markup()
@@ -1981,28 +1981,37 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    /// Whether a callout list's item starts here: `<1> ` or `<.> `
     fn starts_code_callout_list_item(&mut self) -> bool {
-        while self.peek() != '>' {
-            if self.peek().is_ascii_digit() {
-                self.current += 1;
-            } else {
-                return false;
-            }
+        let rest = &self.source[self.start..];
+        let Some(length) = callout_length(rest) else {
+            return false;
+        };
+        if rest.starts_with("<!") || !rest[length..].starts_with(' ') {
+            return false;
         }
-        self.current += 1;
-        self.peek() == ' ' // next must be a space
+        self.current = self.start + length;
+        true
     }
 
+    /// Whether this is a callout: `<1>`, `<.>` or `<!--1-->` at the end of a line, or with only
+    /// other callouts after it
     fn starts_code_callout(&mut self) -> bool {
-        while self.peek() != '>' {
-            if self.peek().is_ascii_digit() {
-                self.current += 1;
-            } else {
-                return false;
+        let rest = &self.source[self.start..];
+        let Some(length) = callout_length(rest) else {
+            return false;
+        };
+        let mut after = rest[length..].split('\n').next().unwrap_or_default();
+        while !after.is_empty() {
+            let next = after.strip_prefix(' ').unwrap_or(after);
+            let next = next.strip_prefix('\\').unwrap_or(next);
+            match callout_length(next) {
+                Some(length) => after = &next[length..],
+                None => return false,
             }
         }
-        self.current += 1;
-        self.peek() == '\n' // callouts MUST be last chars in line
+        self.current = self.start + length;
+        true
     }
 
     fn starts_text_symbol_replace_parens(&mut self) -> bool {
@@ -2076,6 +2085,24 @@ impl<'a> Scanner<'a> {
         }
         self.peeks_ahead(count - 1)
     }
+}
+
+/// The length of the callout that this text starts with, if it does
+fn callout_length(text: &str) -> Option<usize> {
+    let (open, close) = if text.starts_with("<!--") {
+        ("<!--", "-->")
+    } else {
+        ("<", ">")
+    };
+    let inside = text.strip_prefix(open)?;
+    let digits = inside.bytes().take_while(u8::is_ascii_digit).count();
+    let number = if digits == 0 && inside.starts_with('.') {
+        1
+    } else {
+        digits
+    };
+    let is_callout = number > 0 && inside[number..].starts_with(close);
+    is_callout.then(|| open.len() + number + close.len())
 }
 
 #[cfg(test)]
