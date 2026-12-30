@@ -47,6 +47,7 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::ids_and_roles("asciidoctor-html/embedded/ids-and-roles")]
 #[case::footnotes("asciidoctor-html/embedded/footnotes")]
 #[case::verse_attribution("asciidoctor-html/embedded/verse-attribution")]
+#[case::quote_credits("asciidoctor-html/embedded/quote-credits")]
 #[case::preamble("asciidoctor-html/embedded/preamble")]
 #[case::no_preamble("asciidoctor-html/embedded/no-preamble")]
 #[case::escaping("asciidoctor-html/embedded/escaping")]

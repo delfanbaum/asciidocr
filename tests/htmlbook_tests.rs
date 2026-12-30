@@ -732,6 +732,28 @@ fn test_epigraph() {
     );
 }
 
+/// Any quote block's second and third attributes say who it's by, whatever its style (#52)
+#[rstest]
+#[case::epigraph("epigraph, A, B", "data-type=\"epigraph\"", "A, B")]
+#[case::author_only("epigraph, A", "data-type=\"epigraph\"", "A")]
+#[case::source_only("epigraph,,B", "data-type=\"epigraph\"", "B")]
+#[case::role(".epigraph, A, B", "class=\"epigraph\"", "A, B")]
+#[case::no_style(", A, B", "", "A, B")]
+#[case::named(
+    "epigraph, attribution=A, citation=B",
+    "data-type=\"epigraph\"",
+    "A, B"
+)]
+fn test_quote_credits(#[case] attributes: &str, #[case] tag: &str, #[case] credits: &str) {
+    let html = render_htmlbook_embedded_from_str(&format!("[{attributes}]\n____\nx\n____\n"));
+    assert_html_eq(
+        &html,
+        &format!(
+            "<blockquote {tag}><p>x</p><p data-type=\"attribution\">{credits}</p></blockquote>"
+        ),
+    );
+}
+
 #[test]
 fn test_a_file_included_twice_has_unique_ids() {
     let dir = tempfile::tempdir().unwrap();

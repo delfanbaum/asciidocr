@@ -1,0 +1,14 @@
+[epigraph, Dante, Inferno]
+____
+Midway in life.
+____
+
+[.big, Dante]
+____
+Midway in life.
+____
+
+[,,Inferno]
+____
+Midway in life.
+____

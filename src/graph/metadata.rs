@@ -167,6 +167,22 @@ impl ElementMetadata {
         }
     }
 
+    /// What a quote block's attributes mean: its delimiter says it's a quote, so whatever its
+    /// style (`[epigraph, Dante, Inferno]`), the second is who it's by and the third is where
+    /// it's from
+    pub(crate) fn apply_quote_credits(&mut self) {
+        for (position, name) in [
+            ("positional_2", "attribution"),
+            ("positional_3", "citation"),
+        ] {
+            if let Some(credit) = self.attributes.remove(position) {
+                self.attributes
+                    .entry(name.to_string())
+                    .or_insert_with(|| credit.trim().to_string());
+            }
+        }
+    }
+
     pub(crate) fn add_metadata_from_token(&mut self, token: Token) {
         if matches!(token.token_type(), TokenType::BlockAnchor) {
             self.add_anchor(&token.lexeme[2..token.lexeme.len() - 2]); // skip the "[[" and "]]"

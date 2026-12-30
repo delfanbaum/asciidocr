@@ -1030,9 +1030,9 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 
 === GitHub issues (S each)
 
-* [ ] https://github.com/delfanbaum/asciidocr/issues/52[#52]: `[epigraph, Dante,
-  Inferno]` above a quote block loses its attribution and citation, in every
-  backend; `[quote, ...]` keeps them. (The nicer epigraphs in DOCX, in
+* [x] https://github.com/delfanbaum/asciidocr/issues/52[#52]: `[epigraph, Dante,
+  Inferno]` above a quote block lost its attribution and citation, in every
+  backend, as did any style but `quote`. (The nicer epigraphs in DOCX, in
   0.7.2, need the attribution)
 * [ ] https://github.com/delfanbaum/asciidocr/issues/53[#53]: make
   `LeafBlock::inlines_mut()` public, so that a program can change a paragraph's

@@ -543,6 +543,9 @@ impl Parser {
                     return Ok(());
                 }
 
+                if let Some(metadata) = &mut self.metadata {
+                    metadata.apply_quote_credits();
+                }
                 self.parse_delimited_parent_block(token, asg)?;
                 Ok(())
             }
