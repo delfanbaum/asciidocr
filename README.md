@@ -133,10 +133,8 @@ Text parsed from a string reads no files unless you pass `base_dir`. See
 
 Some things `asciidocr` does _not_ do (yet):
 
-* Checklists
-* Table column widths, spans and cell alignment
+* CSV tables, and nested ones (`!===`)
 * The `subs` attribute on blocks
-* `ifeval::[]` (the other conditionals, `ifdef::` and `ifndef::`, work)
 
 `docx` files leave out inline images, and have only been checked in LibreOffice:
 if one looks wrong in Word, please open an issue.
@@ -194,7 +192,9 @@ A non-exhaustive list:
 * Python bindings (✓)
 * Passing the language
   [compatibility toolkit](https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck)'s
-  tests
+  tests. As of December 2026, `asciidocr` passes all 43 of its block and inline
+  tests, though these don't cover much of the language yet. Its 86 preprocessor
+  tests need output that we don't have
 
 ## Contributing
 

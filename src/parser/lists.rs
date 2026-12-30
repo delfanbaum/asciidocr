@@ -3,14 +3,15 @@
 
 use std::collections::VecDeque;
 
+use log::warn;
+
 use crate::errors::ParserError;
 use crate::graph::{
     asg::Asg,
     blocks::Block,
     inlines::{Inline, InlineLiteralName},
-    lists::{DList, DListItem, List, ListItem, ListVariant},
+    lists::{DList, DListItem, List, ListItem, ListVariant, parse_start},
     location::Location,
-    metadata::ElementMetadata,
 };
 use crate::scanner::{Token, TokenType};
 
@@ -18,6 +19,51 @@ use super::Parser;
 use super::list_context::marker_key;
 
 impl Parser {
+    /// After an attribute or anchor line in a list, the next line that isn't one too decides whether
+    /// the list goes on, as after a blank line: an item or a `+` continues it, and anything else
+    /// ends it, and has the attributes.
+    pub(super) fn end_list_after_attributes(
+        &mut self,
+        token: &Token,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
+        if self.open_parse_after_as_text_type.is_some()
+            || self
+                .lists
+                .active(self.block_stack.len())
+                .is_none_or(|scope| !scope.after_attributes)
+        {
+            return Ok(());
+        }
+        let goes_on = match token.token_type() {
+            // the end of a line of text: the text wasn't a term
+            TokenType::NewLineChar => self.inline_stack.is_empty(),
+            TokenType::BlockContinuation
+            | TokenType::UnorderedListItem
+            | TokenType::OrderedListItem
+            | TokenType::CodeCalloutListItem
+            | TokenType::DescriptionListMarker
+            | TokenType::BlockAnchor
+            | TokenType::ElementAttributes
+            | TokenType::Comment
+            | TokenType::Include
+            | TokenType::StartTag
+            | TokenType::EndTag => true,
+            TokenType::Eof | TokenType::Attribute | TokenType::TableCell => false,
+            token_type if token_type.ends_list_item() => false,
+            // text, which may be the terms of a description list item, unless it starts a
+            // paragraph that isn't one of ordinary text
+            _ => !token.is_indented && self.starts_text_paragraph(token).is_none(),
+        };
+        if !goes_on {
+            let line = std::mem::take(&mut self.inline_stack);
+            self.close_lists(asg)?;
+            self.inline_stack = line;
+            self.force_new_block = true;
+        }
+        Ok(())
+    }
+
     /// After a blank line in a list, the next line that isn't blank decides whether the list
     /// goes on: an item or a `+` continues it, and anything else ends it. Ending it then does
     /// what the blank line would have done without a list.
@@ -124,6 +170,8 @@ impl Parser {
                 if let Some(scope) = self.lists.active(depth) {
                     scope.nest(key, dlist, item);
                 }
+            } else {
+                self.metadata = None;
             }
             return Ok(());
         }
@@ -214,9 +262,16 @@ impl Parser {
         // clear any dangling newlines
         self.dangling_newline = None;
         let depth = self.block_stack.len();
-        let marker = token.lexeme.trim().to_string();
+        let (marker, checkbox) = match token.lexeme.trim().split_once([' ', '\t']) {
+            Some((marker, checkbox)) => (marker.to_string(), Some(checkbox.trim_start())),
+            None => (token.lexeme.trim().to_string(), None),
+        };
         let key = marker_key(&marker);
-        let item = Block::ListItem(ListItem::new(token.lexeme.clone(), token.locations()));
+        let mut item = ListItem::new(marker.clone(), token.locations());
+        if let Some(checkbox) = checkbox {
+            item.add_checkbox(checkbox != "[ ]", &token);
+        }
+        let item = Block::ListItem(item);
         // the previous item's text (or the paragraph attached to it), or whatever came before the
         // list (e.g., a section title), is complete
         self.add_inlines_to_block_stack()?;
@@ -230,6 +285,10 @@ impl Parser {
                 if let Some(scope) = self.lists.active(depth) {
                     scope.nest(key, list, item);
                 }
+            } else {
+                // like Asciidoctor, attributes above an item of a list that's already open are
+                // nothing's
+                self.metadata = None;
             }
             return Ok(());
         }
@@ -251,6 +310,7 @@ impl Parser {
     ) -> Result<List, ParserError> {
         let variant = match token.token_type() {
             TokenType::UnorderedListItem => ListVariant::Unordered,
+            TokenType::CodeCalloutListItem => ListVariant::Callout,
             _ => ListVariant::Ordered,
         };
         let mut list = List::new(variant, marker, token.locations());
@@ -263,10 +323,6 @@ impl Parser {
                 // we need to add this before we create the new list
                 self.add_last_to_block_stack_or_graph(asg)?;
             }
-            list.metadata = Some(ElementMetadata::new_with_role(
-                "colist".to_string(),
-                self.line,
-            ));
         }
         if let Some(title) = self.block_title.take() {
             list.title = title;
@@ -274,9 +330,42 @@ impl Parser {
         if let Some(metadata) = self.metadata.take()
             && !metadata.is_empty()
         {
+            if let Some(start) = metadata.attributes.get("start")
+                && list.variant == ListVariant::Ordered
+                && parse_start(start).is_none()
+            {
+                warn!(
+                    "Line {}: A list's start must be a number, not \"{start}\"",
+                    metadata.line
+                );
+            }
             list.metadata = Some(metadata);
         }
         Ok(list)
+    }
+
+    /// At an attribute or anchor line, completes the current item's text (or the paragraph attached
+    /// to it), and returns whether the list stays open to see what the line is above
+    pub(super) fn keep_list_at_attributes(&mut self, token: &Token) -> Result<bool, ParserError> {
+        if !matches!(
+            token.token_type(),
+            TokenType::BlockAnchor | TokenType::ElementAttributes
+        ) {
+            return Ok(false);
+        }
+        let inlines_pending = !self.inline_stack.is_empty();
+        let depth = self.block_stack.len();
+        match self.lists.active(depth) {
+            // (attributes after a `+` are the attached block's)
+            Some(scope) if !scope.attach_next || inlines_pending => {}
+            _ => return Ok(false),
+        }
+        self.dangling_newline = None;
+        self.add_inlines_to_block_stack()?;
+        Ok(self
+            .lists
+            .active(depth)
+            .is_some_and(|scope| scope.attribute_line()))
     }
 
     /// Called at a token that starts a block. If a `+` came just before, the block belongs to the

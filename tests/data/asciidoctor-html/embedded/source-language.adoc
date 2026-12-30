@@ -1,0 +1,24 @@
+----
+none
+----
+
+:source-language: ruby
+
+----
+ruby
+----
+
+[source]
+ruby
+
+[source,python]
+python
+
+[listing]
+----
+plain
+----
+
+....
+literal
+....

@@ -83,6 +83,7 @@ fn table_borders_are_one_point() {
 #[case::implicit("|===\n|a |b\n\n|c |d\n|===\n", &["Table Header", "Table Header", "Table", "Table"])]
 #[case::asked_for("[%header]\n|===\n|a\n|b\n|===\n", &["Table Header", "Table"])]
 #[case::options("[options=\"header\",cols=\"1\"]\n|===\n|a\n|b\n|===\n", &["Table Header", "Table"])]
+#[case::footer("[%footer]\n|===\n|a\n|b\n|===\n", &["Table", "Table Header"])]
 #[case::none("|===\n|a |b\n|c |d\n|===\n", &["Table", "Table", "Table", "Table"])]
 #[case::refused("[%noheader]\n|===\n|a |b\n\n|c |d\n|===\n", &["Table", "Table", "Table", "Table"])]
 fn header_rows_have_their_own_style(#[case] adoc: &str, #[case] expected: &[&str]) {
@@ -375,4 +376,107 @@ fn images_are_found_in_the_images_directory() {
             .is_ok_and(|name| name.starts_with("word/media/") && !name.ends_with('/'))
     });
     assert_eq!(pictures.count(), 1);
+}
+
+/// A table whose `cols` has widths is as wide as the text (9360 twentieths of a point), and its
+/// columns share it
+#[rstest]
+#[case::shares("3,1", &["7020", "2340"])]
+#[case::automatic("~,25%", &["7020", "2340"])]
+fn columns_have_their_widths(#[case] cols: &str, #[case] expected: &[&str]) {
+    let adoc = format!("[cols=\"{cols}\"]\n|===\n|a |b\n|===\n");
+    let document = rendered_docx_part(&adoc, "word/document.xml");
+    let doc = roxmltree::Document::parse(&document).unwrap();
+    let widths = |tag: &str| -> Vec<String> {
+        doc.descendants()
+            .filter(|node| node.tag_name().name() == tag)
+            .filter_map(|node| node.attributes().find(|a| a.name() == "w"))
+            .map(|width| width.value().to_string())
+            .collect()
+    };
+    assert_eq!(widths("gridCol"), expected);
+    assert_eq!(widths("tcW"), expected);
+}
+
+/// A cell that spans columns takes them, and one that spans rows goes on in the rows below
+#[test]
+fn cells_span_columns_and_rows() {
+    let adoc = "|===\n2+|a .2+|b\n|c |d\n|===\n";
+    let document = rendered_docx_part(adoc, "word/document.xml");
+    let doc = roxmltree::Document::parse(&document).unwrap();
+    let cells: Vec<_> = doc
+        .descendants()
+        .filter(|node| node.tag_name().name() == "tc")
+        .map(|cell| {
+            (
+                inner_attr(cell, "gridSpan", "val"),
+                inner_attr(cell, "vMerge", "val"),
+            )
+        })
+        .collect();
+    let value = |value: &str| Some(value.to_string());
+    let expected = [
+        (value("2"), None),
+        (None, value("restart")),
+        (None, None),
+        (None, None),
+        (None, value("continue")),
+    ];
+    assert_eq!(cells, expected);
+}
+
+#[test]
+fn cells_have_their_alignment_and_style() {
+    let adoc = "|===\n^.^|a >.>h|b |c\n|===\n";
+    let document = rendered_docx_part(adoc, "word/document.xml");
+    let doc = roxmltree::Document::parse(&document).unwrap();
+    let cells: Vec<_> = doc
+        .descendants()
+        .filter(|node| node.tag_name().name() == "tc")
+        .map(|cell| {
+            (
+                inner_attr(cell, "jc", "val"),
+                inner_attr(cell, "vAlign", "val"),
+            )
+        })
+        .collect();
+    let value = |value: &str| Some(value.to_string());
+    let expected = [
+        (value("center"), value("center")),
+        (value("right"), value("bottom")),
+        (None, None),
+    ];
+    assert_eq!(cells, expected);
+    assert_eq!(cell_styles(adoc), ["Table", "Table Header", "Table"]);
+}
+
+/// An AsciiDoc cell has its blocks' paragraphs (and tables) in it, and a literal one its lines
+#[test]
+fn cells_hold_blocks_and_literal_text() {
+    let adoc = "|===\na|* x\n\ny\n\n****\nboxed\n****\nl|  a\n b\n|===\n";
+    let document = rendered_docx_part(adoc, "word/document.xml");
+    let doc = roxmltree::Document::parse(&document).unwrap();
+    let has = |node: &roxmltree::Node, name: &str| {
+        node.children()
+            .filter(|child| child.tag_name().name() == name)
+            .count()
+    };
+    let cells: Vec<_> = doc
+        .descendants()
+        .filter(|node| node.tag_name().name() == "tc")
+        .collect();
+    assert_eq!(cells.len(), 3);
+    assert_eq!(has(&cells[0], "tbl"), 1);
+    // the two paragraphs, and the one that has to come after a table
+    assert_eq!(has(&cells[0], "p"), 3);
+    let breaks = cells[2]
+        .descendants()
+        .filter(|node| node.tag_name().name() == "br");
+    assert_eq!(breaks.count(), 1);
+    let text: String = cells[2]
+        .descendants()
+        .filter(|node| node.is_text())
+        .filter_map(|node| node.text())
+        .collect();
+    assert_eq!(text, "  a b");
 }

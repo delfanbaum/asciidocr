@@ -1,22 +1,24 @@
 //! Blocks: sections, paragraphs, delimited blocks, tables and so on
 
 use log::warn;
-use std::{
-    collections::{HashMap, HashSet},
-    fmt::Display,
-};
+use std::{collections::HashMap, fmt::Display};
 
 use serde::Serialize;
 
 use crate::errors::BlockError;
 use crate::graph::{
     NodeTypes,
-    ids::{IdSettings, generate_id, title_for_id, unique_id},
-    inlines::{Inline, InlineRefVariant, take_title_anchor},
+    ids::{IdSettings, TakenIds, generate_id, title_for_id},
+    inlines::{
+        Inline, InlineRefVariant, InlineSpan, InlineSpanForm, InlineSpanVariant, take_title_anchor,
+    },
     lists::{DList, DListItem, List, ListItem},
     location::Location,
     metadata::ElementMetadata,
     sections::{Numbering, SectionKind},
+    tables::{
+        CellSpecifier, CellStyle, HorizontalAlignment, VerticalAlignment, is_default, is_one,
+    },
 };
 use crate::scanner::{Token, TokenType};
 
@@ -214,8 +216,10 @@ impl Block {
         };
         let Some(first_cell) = table.blocks.first() else {
             // (`cols` still has to be a number)
-            if let Some(metadata) = &mut table.metadata {
-                metadata.simplify_cols(0, table.location[0].line);
+            if let Some(metadata) = &table.metadata
+                && metadata.attributes.contains_key("cols")
+            {
+                table.set_columns(0);
             }
             return Ok(());
         };
@@ -224,6 +228,7 @@ impl Block {
         // the first row is the cells on the first line, and on the lines a cell there runs onto
         let mut first_row_end = first_cell_line;
         let mut cells_in_first_row = 0;
+        let mut columns_in_first_row = 0;
         for cell in &table.blocks {
             let start = cell.locations().first().cloned().unwrap_or_default();
             // (an included file counts its own lines)
@@ -233,6 +238,12 @@ impl Block {
                 break;
             }
             cells_in_first_row += 1;
+            if let Block::TableCell(cell) = cell {
+                columns_in_first_row += cell.specifier.repeats * cell.colspan;
+                if let Some(source) = &cell.source {
+                    first_row_end = first_row_end.max(source.last_line);
+                }
+            }
             first_row_end = cell
                 .inlines()
                 .iter()
@@ -245,22 +256,16 @@ impl Block {
             table.blocks.get(cells_in_first_row - 1),
             Some(Block::TableCell(cell)) if cell.before_blank_line
         );
+        // `[%header]`, `[options="header"]` or `[opts="header"]`
         let asks_for = |wanted: &str| {
-            table.metadata.as_ref().is_some_and(|metadata| {
-                // `[%header]`, `[options="header"]` or `[opts="header"]`
-                metadata.options.iter().any(|option| option == wanted)
-                    || ["options", "opts"].iter().any(|name| {
-                        metadata
-                            .attributes
-                            .get(*name)
-                            .is_some_and(|value| value.split([',', ' ']).any(|o| o == wanted))
-                    })
-            })
+            table
+                .metadata
+                .as_ref()
+                .is_some_and(|metadata| metadata.has_option(wanted))
         };
-        // an implicit header: a first row of several cells on one line, directly under the
+        // an implicit header: a first row on one line, directly under the
         // delimiter, with a blank line after it
-        let implicit_header = cells_in_first_row >= 2
-            && !starts_with_blank_line
+        let implicit_header = !starts_with_blank_line
             && first_row_end == first_cell_line
             && blank_line_after
             && !asks_for("noheader");
@@ -273,15 +278,10 @@ impl Block {
                 .options
                 .push("header".to_string());
         }
-        // as in Asciidoctor, unless `cols` says otherwise, the first row's cells are the
-        // columns (one, if there is a cell per line)
-        let metadata = table.metadata.get_or_insert_with(ElementMetadata::default);
-        metadata
-            .attributes
-            .entry("cols".to_string())
-            .or_insert_with(|| format!("{cells_in_first_row}"));
-        // FOR NOW, make the cols an integer for easier templating.
-        metadata.simplify_cols(cells_in_first_row, table.location[0].line);
+        let columns = table.set_columns(columns_in_first_row);
+        table.repeat_cells();
+        table.fit_spans();
+        table.set_appearances(&columns);
         Ok(())
     }
 
@@ -365,7 +365,12 @@ impl Block {
                 inlines.extend(block.title.clone());
                 inlines.extend(block.inlines.clone())
             }
-            Block::TableCell(block) => inlines.extend(block.inlines.clone()),
+            Block::TableCell(block) => {
+                inlines.extend(block.inlines.clone());
+                for child in block.blocks.iter() {
+                    inlines.extend(child.inlines())
+                }
+            }
             _ => {} // remaining blocks don't have inlines
         }
 
@@ -417,7 +422,12 @@ impl Block {
                 inlines.extend(block.title.iter_mut());
                 inlines.extend(block.inlines.iter_mut())
             }
-            Block::TableCell(block) => inlines.extend(block.inlines.iter_mut()),
+            Block::TableCell(block) => {
+                inlines.extend(block.inlines.iter_mut());
+                for child in block.blocks.iter_mut() {
+                    inlines.extend(child.inlines_mut())
+                }
+            }
             Block::BlockMacro(block) => inlines.extend(block.caption.iter_mut()),
             _ => {} // remaining blocks don't have inlines
         }
@@ -434,6 +444,7 @@ impl Block {
             Block::DList(block) => &block.items,
             Block::ListItem(block) => &block.blocks,
             Block::DListItem(block) => &block.blocks,
+            Block::TableCell(block) => &block.blocks,
             _ => &[],
         }
     }
@@ -464,6 +475,7 @@ impl Block {
             Block::DList(block) => Some(&mut block.items),
             Block::ListItem(block) => Some(&mut block.blocks),
             Block::DListItem(block) => Some(&mut block.blocks),
+            Block::TableCell(block) => Some(&mut block.blocks),
             _ => None,
         }
     }
@@ -484,7 +496,7 @@ impl Block {
     pub(crate) fn generate_section_ids(
         &mut self,
         settings: &IdSettings,
-        taken: &mut HashSet<String>,
+        taken: &mut TakenIds,
         titles: &mut HashMap<String, Vec<Inline>>,
     ) {
         if let Some(id) = self.id() {
@@ -496,26 +508,13 @@ impl Block {
                 _ => None,
             };
             if let Some((inlines, generated_id)) = heading {
-                let id = unique_id(
-                    generate_id(&title_for_id(inlines), settings),
-                    settings,
-                    taken,
-                );
-                taken.insert(id.clone());
+                let id = generate_id(&title_for_id(inlines), settings);
+                let id = taken.take_unique(id, settings);
                 titles.insert(id.clone(), inlines.clone());
                 *generated_id = Some(id);
             }
         }
-        let children: &mut Vec<Block> = match self {
-            Block::Section(block) => &mut block.blocks,
-            Block::ParentBlock(block) => &mut block.blocks,
-            Block::List(block) => &mut block.items,
-            Block::DList(block) => &mut block.items,
-            Block::ListItem(block) => &mut block.blocks,
-            Block::DListItem(block) => &mut block.blocks,
-            _ => return,
-        };
-        for child in children.iter_mut() {
+        for child in self.child_blocks_mut().into_iter().flatten() {
             child.generate_section_ids(settings, taken, titles);
         }
     }
@@ -603,6 +602,11 @@ impl Block {
                 }
             }
             Block::ListItem(block) => {
+                for child in block.blocks.iter() {
+                    block_id_hash.extend(child.id_hashes());
+                }
+            }
+            Block::TableCell(block) => {
                 for child in block.blocks.iter() {
                     block_id_hash.extend(child.id_hashes());
                 }
@@ -738,7 +742,11 @@ impl Block {
                 }
             }
             Block::LeafBlock(block) => {
-                if let Some(last_inline) = block.inlines.last() {
+                let is_closed =
+                    block.delimiter.is_some() && Location::are_of_closed_block(&block.location);
+                if let Some(last_inline) = block.inlines.last()
+                    && !is_closed
+                {
                     block.location =
                         Location::reconcile(block.location.clone(), last_inline.locations())
                 }
@@ -780,7 +788,11 @@ impl Block {
                 }
             }
             Block::ParentBlock(block) => {
-                if let Some(last_inline) = block.blocks.last() {
+                let is_closed =
+                    !block.delimiter.is_empty() && Location::are_of_closed_block(&block.location);
+                if let Some(last_inline) = block.blocks.last()
+                    && !is_closed
+                {
                     block.location =
                         Location::reconcile(block.location.clone(), last_inline.locations())
                 }
@@ -898,6 +910,9 @@ impl Block {
             Block::TableCell(block) => {
                 for inline in block.inlines.iter() {
                     block_text.push_str(&inline.extract_values_to_string())
+                }
+                for block in block.blocks.iter() {
+                    block_text.push_str(&block.block_text())
                 }
             }
         }
@@ -1221,7 +1236,7 @@ pub enum LeafBlockName {
 pub enum LeafBlockForm {
     /// Between delimiter lines
     Delimited,
-    /// As indented lines (not parsed yet)
+    /// As indented lines, which are a literal paragraph
     Indented,
     /// As a plain paragraph
     Paragraph,
@@ -1240,6 +1255,33 @@ impl PartialEq for LeafBlock {
 }
 
 impl LeafBlock {
+    pub(crate) fn last_inline(&self) -> Option<&Inline> {
+        self.inlines.last()
+    }
+
+    /// Takes off the newlines after the opening delimiter and before the closing one, which aren't
+    /// part of the text
+    pub(crate) fn trim_delimiter_newlines(&mut self) {
+        if self.delimiter.is_none() {
+            return;
+        }
+        let is_empty = |inline: &Inline| matches!(inline, Inline::InlineLiteral(text) if text.value().is_empty());
+        if let Some(Inline::InlineLiteral(first)) = self.inlines.first_mut() {
+            first.remove_leading_newline();
+            if self.inlines.first().is_some_and(is_empty) {
+                self.inlines.remove(0);
+            }
+        }
+        if let Some(Inline::InlineLiteral(last)) = self.inlines.last_mut()
+            && last.value().ends_with('\n')
+        {
+            last.remove_from_end(1);
+            if self.inlines.last().is_some_and(is_empty) {
+                self.inlines.pop();
+            }
+        }
+    }
+
     pub(crate) fn new(
         // note that the locations must be calculated later
         name: LeafBlockName,
@@ -1260,7 +1302,8 @@ impl LeafBlock {
         }
     }
 
-    fn new_delimited_block(token: Token, name: LeafBlockName) -> Self {
+    /// Creates a delimited block of this kind, whichever kind of delimiter it has
+    pub(crate) fn new_delimited_block(token: Token, name: LeafBlockName) -> Self {
         LeafBlock {
             name,
             node_type: NodeTypes::Block,
@@ -1289,8 +1332,50 @@ impl LeafBlock {
         }
     }
 
-    /// The block's text, for the parser to change
-    pub(crate) fn inlines_mut(&mut self) -> &mut Vec<Inline> {
+    /// Whether this is a literal paragraph that only its indentation makes one
+    pub(crate) fn is_indented(&self) -> bool {
+        matches!(self.form, LeafBlockForm::Indented)
+    }
+
+    /// Takes off the indentation that all the lines have
+    pub(crate) fn remove_indentation(&mut self) {
+        let text: String = self
+            .inlines
+            .iter()
+            .map(Inline::extract_values_to_string)
+            .collect();
+        let is_space = |c: &char| matches!(c, ' ' | '\t');
+        let indent = text
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| line.chars().take_while(is_space).count())
+            .min()
+            .unwrap_or(0);
+        // how much is still to go from the line that the last inline ended on
+        let mut left = indent;
+        for inline in self.inlines.iter_mut() {
+            let Inline::InlineLiteral(literal) = inline else {
+                left = 0;
+                continue;
+            };
+            let mut value = String::new();
+            for c in literal.value().chars() {
+                if c == '\n' {
+                    left = indent;
+                } else if left > 0 && is_space(&c) {
+                    left -= 1;
+                    continue;
+                } else {
+                    left = 0;
+                }
+                value.push(c);
+            }
+            *literal = literal.with_value(value);
+        }
+    }
+
+    /// The block's text, to change it (an inline image's path, say) before rendering the graph
+    pub fn inlines_mut(&mut self) -> &mut Vec<Inline> {
         &mut self.inlines
     }
 
@@ -1322,6 +1407,10 @@ pub struct ParentBlock {
     /// The block's attributes, roles and options
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<ElementMetadata>,
+    /// The widths of a table's columns, in percent of the table's, if its `cols` gives any (see
+    /// [`ParentBlock::widths`])
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub column_widths: Vec<Option<f64>>,
     /// Where the block starts and ends in the source
     pub location: Vec<Location>,
 }
@@ -1406,6 +1495,7 @@ impl ParentBlock {
             blocks,
             title: vec![],
             metadata: None,
+            column_widths: vec![],
             location,
         }
     }
@@ -1495,6 +1585,19 @@ impl ParentBlock {
     }
 }
 
+/// A cell's text as written
+#[derive(Clone, Debug)]
+pub(crate) struct CellSource {
+    pub text: String,
+    /// The column of the cell's `|`
+    pub column: usize,
+    /// The last line of the cell's file that has any of it
+    pub last_line: usize,
+    /// Where in the text the `endif::[]`s it kept start, and the lines they are on: they end a
+    /// conditional on the cell's first line, which only an AsciiDoc cell reads as one
+    pub kept_ends: Vec<(usize, usize)>,
+}
+
 /// A table cell
 #[derive(Serialize, Clone, Debug)]
 #[non_exhaustive]
@@ -1504,6 +1607,13 @@ pub struct TableCell {
     node_type: NodeTypes,
     /// The cell's text, all of its paragraphs
     pub inlines: Vec<Inline>,
+    /// What is in an AsciiDoc cell (`a|`)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<Block>,
+    /// The cell's text as written, until the parser knows what kind of cell it is, if it can be a
+    /// literal or an AsciiDoc one
+    #[serde(skip)]
+    pub(crate) source: Option<CellSource>,
     /// Where in `inlines` each paragraph after the first starts (see [`TableCell::paragraphs`])
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub paragraph_starts: Vec<usize>,
@@ -1513,6 +1623,24 @@ pub struct TableCell {
     /// There is a blank line in or after the cell
     #[serde(skip)]
     before_blank_line: bool,
+    /// What was before the cell's `|`; the parser applies it when the table is complete
+    #[serde(skip)]
+    pub(super) specifier: CellSpecifier,
+    /// How many columns the cell takes (`2+|`)
+    #[serde(skip_serializing_if = "is_one")]
+    pub colspan: usize,
+    /// How many rows the cell takes (`.2+|`)
+    #[serde(skip_serializing_if = "is_one")]
+    pub rowspan: usize,
+    /// Where the text is, from side to side (`^|`)
+    #[serde(skip_serializing_if = "is_default")]
+    pub halign: HorizontalAlignment,
+    /// Where the text is, from top to bottom (`.^|`)
+    #[serde(skip_serializing_if = "is_default")]
+    pub valign: VerticalAlignment,
+    /// What kind of cell it is, if it isn't an ordinary one
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<CellStyle>,
     /// The cell's attributes
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<ElementMetadata>,
@@ -1558,20 +1686,64 @@ impl TableCell {
             .collect()
     }
 
+    /// Puts formatting around each of the cell's paragraphs, less the space around its text
+    pub(super) fn format(&mut self, variant: InlineSpanVariant) {
+        // only these, as in the AsciiDoc specification (SDR-13): a non-breaking or wide space
+        // is part of the text. Each is one byte, so a count of bytes is one of characters too
+        const TRIMMED: [char; 3] = [' ', '\t', '\n'];
+        let mut formatted = vec![];
+        for paragraph in self.paragraphs() {
+            let mut inlines = paragraph.to_vec();
+            if let Some(Inline::InlineLiteral(first)) = inlines.first_mut() {
+                first.trim_start_of(|c| TRIMMED.contains(&c));
+            }
+            if let Some(Inline::InlineLiteral(last)) = inlines.last_mut() {
+                let spaces = last.value().len() - last.value().trim_end_matches(TRIMMED).len();
+                last.remove_from_end(spaces);
+            }
+            let locations = inlines.iter().fold(vec![], |locations, inline| {
+                Location::reconcile(locations, inline.locations())
+            });
+            let mut span =
+                InlineSpan::new(variant.clone(), InlineSpanForm::Unconstrained, locations);
+            span.inlines = inlines;
+            span.open = false;
+            formatted.push(Inline::InlineSpan(span));
+        }
+        self.paragraph_starts = (1..formatted.len()).collect();
+        self.inlines = formatted;
+    }
+
+    /// Whether the cell's own specifier says it is a literal or an AsciiDoc one
+    pub(crate) fn asks_for_source(&self) -> bool {
+        self.specifier.appearance.keeps_source()
+    }
+
     /// Ends the current paragraph at a blank line; one before any text ends nothing
     pub(crate) fn end_paragraph(&mut self) {
         self.paragraph_ended = !self.inlines.is_empty();
         self.before_blank_line = true;
     }
 
+    /// A cell without its text, from its token, which starts with its specifier, if it has one
     pub(crate) fn new_from_token(token: Token) -> Self {
+        let text = token.text();
+        let specifier = CellSpecifier::new(text.split('|').next().unwrap_or_default());
         TableCell {
             name: "tableCell".to_string(),
             node_type: NodeTypes::Block,
             inlines: vec![],
+            blocks: vec![],
+            source: None,
             paragraph_starts: vec![],
             paragraph_ended: false,
             before_blank_line: false,
+            specifier,
+            colspan: specifier.colspan,
+            rowspan: specifier.rowspan,
+            halign: HorizontalAlignment::default(),
+            valign: VerticalAlignment::default(),
+            style: None,
             metadata: None,
             location: token.locations(),
         }

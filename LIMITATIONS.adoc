@@ -11,16 +11,18 @@ non-features.
   changes partway through a document, its last value counts for every section.
   The generated IDs are not part of the `json` output, as the AsciiDoc TCK
   expects
-* Literal (indented) paragraphs: only the delimited form (`....`) is a literal
-  block
 
 == Working Caveats
 
-Tables:: Tables are rendered as expected, save that `asciidocr` does not
-currently respect column width designations; `cols="3,1,1"` will still produce a
-three-column table, but with columns of "default" widths. Tables also do not
-currently support spanning columns or rows; if you require this functionality,
-please use an HTML table in a passthrough block.
+Tables:: Tables in other formats (CSV, or `format="csv"`), with another separator
+(`separator="!"`), and nested ones (`!===`) are not supported. A table in an AsciiDoc
+cell (`a|`) can have the usual delimiter, if each `|` in it is escaped (`\|===`).
+
+Indented paragraphs:: As in Asciidoctor, a paragraph whose first line is indented is
+a literal block, and belongs to the list item before it, if there is one. In a list,
+though, a line with a list marker directly after one is the next item, where
+Asciidoctor makes it more of the literal text. To indent an ordinary paragraph in the
+source, put `[normal]` above it.
 
 Block titles:: Titles on listing, literal and verse blocks, tables,
 admonitions, examples, sidebars and images are rendered. Titles on passthrough
@@ -64,6 +66,16 @@ which logs a warning instead.
 Titles on paragraphs:: Not supported, and not planned. The paragraph is kept,
 and the title is dropped with a warning.
 
+Table widths:: A table's own `width` only makes a difference in the Asciidoctor-style
+backend.
+
+List numbering:: In DOCX, `[lowergreek]` lists are numbered 1, 2, 3, and a list
+can't start below 0, as Word has neither. In HTMLBook, a nested list's numbers
+are up to the stylesheet unless the list has a style (`[loweralpha]`).
+
+Checklists:: `[%interactive]` only makes a difference in the Asciidoctor-style
+backend.
+
 Lettered list markers:: As in Asciidoctor, a line that starts with a single
 letter, a dot and a space is a list item (`a.`, `B.`), so a sentence that
 starts with an initial (`A. Lincoln was...`) becomes a list. Escape it with a
@@ -86,24 +98,28 @@ The Asciidoctor-style backend (`-b asciidoctor`) produces the markup and
 classes Asciidoctor produces (checked against Asciidoctor 2.0.17), without its
 stylesheet. Known gaps:
 
-* Callout lists
-* Table column widths are always shared out evenly, and table cell alignment and
-  styles are not supported
+* A table's `frame`, `grid`, `stripes` and `float` are ignored
 * In code, an apostrophe (`` `foo's` ``) stays straight, and `(C)`, `(R)` and
   `(TM)` (`` `f(C)` ``) stay as written, where Asciidoctor replaces them:
   replacing them changes the code
-* A `[source]` block without a language is rendered like any other listing
-  (as `<pre>`, not `<pre class="highlight"><code>`)
-* Checklists and admonition icons
-* Block markup in a table cell is output as text (there are no AsciiDoc `a|`
-  cells)
+* A callout list isn't checked against the callouts in the code
+* Icons (`:icons:`), for admonitions, checklists and callouts
+* The footnotes in an AsciiDoc table cell are listed with the document's, where Asciidoctor
+  lists them in the cell
 * A listing or other verbatim block that is never closed runs to the end of the
   document (with a warning), even inside another delimited block
 * An attribute's value in a passthrough (`:name: pass:[<b>text</b>]`) is escaped
   if another attribute's value has it
-* `ifdef::` and `ifndef::` only know the attributes that the document (or `-a`) sets, and not
-  the ones Asciidoctor defines itself (`backend-html5`, `doctype-book`, ...)
-* Table cell specifiers (`2+|`, `^|`, `h|`) are ignored
+* `ifdef::`, `ifndef::` and `ifeval::` know the attributes that the document (or `-a`) sets,
+  and the ones for the format being written (`backend`, `backend-html5`, `basebackend`, ...),
+  but not the others Asciidoctor defines itself (`doctype-book`, `safe-mode-level`, ...)
+* `ifeval::` follows the AsciiDoc language's
+  https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang/-/blob/main/spec/sdrs/sdr-009-ifeval-expression-semantics.adoc[own rules]
+  where Asciidoctor's differ: words without quotes are compared as text (in Asciidoctor, any
+  two are equal), a reference to an attribute that isn't set is text rather than nothing (so
+  `"{unset}" == ""` is false), and what isn't a comparison hides its text, with a warning
+* A row that is short of cells, or has one that spans too many columns, is kept,
+  where Asciidoctor drops it
 * Formatting can't run from one paragraph of a table cell to the next: its marks
   are text
 * Attributes (an ID, say) above a document title that isn't on the first line
@@ -126,8 +142,6 @@ stylesheet. Known gaps:
 
 == Language Features Planned for Inclusion Later
 
-* Hardbreaks-option attribute (which we shall include for our poet friends who
-  don't want to have to wrap everything in `[verse]`) 
 * The document header's revision and metadata in the HTMLBook and DOCX backends
   (they are parsed, and the Asciidoctor-style backend renders them). HTMLBook
   output has the title, subtitle and authors, but embedded HTMLBook output has no
@@ -143,11 +157,8 @@ stylesheet. Known gaps:
   Attributes and styles]
 * Paragraph alignment and indented blocks 
 * Substitutions (quote substitutions now working!)
-* Checklists
 * `Footnote:id` syntax (this may not happen)
 * Icons
-* https://docs.asciidoctor.org/asciidoc/latest/directives/ifeval/[`ifeval::`]: the
-  text it holds is always kept, with a warning (`ifdef::` and `ifndef::` work)
 * Syntax highlighting for source blocks
 
 == Language Features Not Currently Planned for Inclusion
@@ -208,8 +219,7 @@ moment, we're targeting document creation.
 
 == Limitations of the Terminal Backend
 
-* Table titles aren't numbered, and column widths, spans and cell alignment are
-  ignored
+* Table titles aren't numbered, and column widths and vertical alignment are ignored
 * A table with no header row that is too wide to draw is shown one cell per
   line, so which column a cell was in is lost
 * Source code isn't highlighted, and images are a placeholder with their alt

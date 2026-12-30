@@ -62,3 +62,21 @@ jobs:
       run: cargo test --all-features --test htmlbook_schema_tests -- --ignored
       env:
         HTMLBOOK_SCHEMA: ${{ github.workspace }}/HTMLBook/schema
+
+  # How many of the AsciiDoc language's compatibility tests (its TCK, as it is now) we pass, on the
+  # run's summary page. It's a score: neither a test that fails nor a TCK that can't be had or run
+  # stops anything.
+  tck-score:
+
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Get the TCK
+      run: git clone --depth 1 https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck.git "$RUNNER_TEMP/tck"
+    - name: Score
+      shell: bash
+      run: scripts/tck-score.sh "$RUNNER_TEMP/tck" | tee -a "$GITHUB_STEP_SUMMARY"

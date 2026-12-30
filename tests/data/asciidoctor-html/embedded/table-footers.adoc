@@ -1,0 +1,43 @@
+[%footer]
+|===
+|a |b
+
+|c |d
+
+|e |f
+|===
+
+[%footer]
+|===
+|only |row
+|===
+
+[%header%footer]
+|===
+|a |b
+|c |d
+|===
+
+[options="header,footer"]
+|===
+|a |b
+|c |d
+|e |f
+|===
+
+[%footer]
+|===
+|a |b
+|c |d
+|===
+
+[%header%footer]
+|===
+|a |b
+|===
+
+|===
+|one column
+
+|b
+|===

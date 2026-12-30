@@ -12,13 +12,6 @@ use crate::errors::ParserError;
 use crate::graph::location::Location;
 use crate::scanner::{Token, TokenType, link_text};
 
-// just make this quoted, and then pull everything else out
-/// A column in a table's `cols`: a repeat count, alignment, width and style, all optional
-static RE_COLUMN_SPEC: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"^(?:(\d+)\*)?[<^>]?(?:\.[<^>])?(?:\d+(?:\.\d+)?%?|~)?[adehlms]?$").unwrap()
-});
-/// More columns than this are taken for a mistake
-const MAX_COLUMNS: usize = 1000;
 /// A named attribute: a name (which a positional attribute that has a `=` in it lacks), `=` and
 /// the value
 static RE_NAMED: Lazy<Regex> =
@@ -149,6 +142,40 @@ impl ElementMetadata {
         new_block_metadata
     }
 
+    /// The style the attributes give a block (`source`, `abstract`, ...)
+    pub(crate) fn style(&self) -> Option<&str> {
+        match self.declared_type {
+            Some(AttributeType::Quote) => Some("quote"),
+            Some(AttributeType::Verse) => Some("verse"),
+            Some(AttributeType::Source) => Some("source"),
+            None => self.attributes.get("positional_1").map(String::as_str),
+        }
+    }
+
+    /// Whether the attributes have this option (`%name`, or in `options=`)
+    pub(crate) fn has_option(&self, name: &str) -> bool {
+        let named = ["options", "opts"]
+            .into_iter()
+            .filter_map(|key| self.attributes.get(key))
+            .flat_map(|value| value.split([',', ' ']));
+        self.options
+            .iter()
+            .map(String::as_str)
+            .chain(named)
+            .any(|option| option.trim() == name)
+    }
+
+    /// The language of a source block that doesn't say (`:source-language:`). A block with
+    /// another style (`[listing]`) isn't source
+    pub(crate) fn set_default_language(&mut self, language: &str) {
+        if matches!(self.style(), None | Some("source"))
+            && !self.attributes.contains_key("language")
+        {
+            self.attributes
+                .insert("language".to_string(), language.to_string());
+        }
+    }
+
     /// What a listing block's attributes mean: a language alone (`[,sh]`) makes it a source
     /// block, as `[source,sh]` does, and a source block without one keeps its style, which is
     /// all that says it is code
@@ -164,6 +191,22 @@ impl ElementMetadata {
         {
             self.attributes
                 .insert("style".to_string(), "source".to_string());
+        }
+    }
+
+    /// What a quote block's attributes mean: its delimiter says it's a quote, so whatever its
+    /// style (`[epigraph, Dante, Inferno]`), the second is who it's by and the third is where
+    /// it's from
+    pub(crate) fn apply_quote_credits(&mut self) {
+        for (position, name) in [
+            ("positional_2", "attribution"),
+            ("positional_3", "citation"),
+        ] {
+            if let Some(credit) = self.attributes.remove(position) {
+                self.attributes
+                    .entry(name.to_string())
+                    .or_insert_with(|| credit.trim().to_string());
+            }
         }
     }
 
@@ -393,47 +436,6 @@ impl ElementMetadata {
             }
         }
     }
-
-    /// Replaces a table's `cols` with the number of columns it describes: a number, or a list
-    /// of column specifiers (`1,2`, `2*a;>1`). One that can't be read gives the first row's
-    /// cells as the columns, with a warning (`line` is the table's)
-    pub(crate) fn simplify_cols(&mut self, first_row: usize, line: usize) {
-        let Some(value) = self.attributes.get("cols") else {
-            return;
-        };
-        let value = value.trim();
-        let count = count_columns(value)
-            .filter(|count| (1..=MAX_COLUMNS).contains(count))
-            .unwrap_or_else(|| {
-                if !value.is_empty() {
-                    warn!("Line {line}: Invalid cols \"{value}\"; using the first row's cells");
-                }
-                first_row.max(1)
-            });
-        self.attributes
-            .insert("cols".to_string(), count.to_string());
-    }
-}
-
-/// The number of columns a `cols` value describes, if it can be read
-fn count_columns(cols: &str) -> Option<usize> {
-    if cols.is_empty() {
-        return None;
-    }
-    // a lone number is the number of columns
-    if let Ok(count) = cols.parse() {
-        return Some(count);
-    }
-    let separator = if cols.contains(',') { ',' } else { ';' };
-    cols.split(separator).try_fold(0usize, |total, spec| {
-        let captures = RE_COLUMN_SPEC.captures(spec.trim())?;
-        // `3*` repeats a specifier
-        let repeats = match captures.get(1) {
-            Some(repeats) => repeats.as_str().parse().ok()?,
-            None => 1,
-        };
-        total.checked_add(repeats)
-    })
 }
 
 /// What is between the quotes around an attribute or its value, if there are any (single or double)

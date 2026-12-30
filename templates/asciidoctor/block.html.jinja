@@ -22,7 +22,8 @@ HTMLBook's.
     {{ render_verse(block) }}
 {%- elif block.name == "pass" -%}
     {#- passthrough content is output exactly as written (Asciidoctor drops only the delimiter newlines) -#}
-    {%- for inline in block.inlines %}{{ inline.value | trim("\n") }}{%- endfor -%}
+    {%- set content %}{% for inline in block.inlines %}{{ inline.value }}{% endfor %}{% endset -%}
+    {{ content | trim("\n") }}
 {%- elif block.name == "break" -%}
     {{ render_break(block) }}
 {%- elif block.name == "admonition" -%}
@@ -30,7 +31,9 @@ HTMLBook's.
 {%- elif block.name == "example" -%}
     {{ render_example(block) }}
 {%- elif block.name == "quote" -%}
-    {{ render_quote(block) }}
+    {{ render_quote(block, "quoteblock") }}
+{%- elif block.name == "open" and open_block_style(block) == "abstract" -%}
+    {{ render_quote(block, "quoteblock abstract") }}
 {%- elif block.name == "dlist" -%}
     {{ render_dlist(block) }}
 {%- elif block.name == "table" -%}
@@ -145,40 +148,57 @@ HTMLBook's.
 {%- endmacro -%}
 
 {#- Like Asciidoctor, an ordered list is numbered by its marker, not by its depth -#}
+{%- macro render_checkbox(item, interactive) -%}
+{%- set state = checked(item) -%}
+{%- if state is none -%}
+{%- elif interactive -%}
+<input type="checkbox" data-item-complete="{{ 1 if state else 0 }}"{% if state %} checked{% endif %}>{{ " " }}
+{%- else -%}
+{{ "&#10003; " if state else "&#10063; " }}
+{%- endif -%}
+{%- endmacro -%}
+
 {%- macro render_list(block, in_bibliography=false) %}
 {%- set ordered = block.variant == "ordered" -%}
 {#- a bibliography is an unordered list marked as one, or one without a style directly in a
     bibliography section -#}
 {%- set style = block.metadata.attributes.positional_1 if block.metadata and block.metadata.attributes else none %}
 {%- set bibliography = not ordered and (style == "bibliography" or (in_bibliography and not style)) %}
-{%- set numeral_style = numeral_style(block.marker) -%}
+{%- set numbering = list_numbering(block) -%}
+{%- set checklist = not ordered and is_checklist(block) -%}
+{%- set class = numbering.style if ordered else ("bibliography" if bibliography else style) -%}
+{%- set wrapper_class = ("checklist " if checklist) ~ (class or "") -%}
+{%- if checklist -%}{%- set class = "checklist" -%}{%- endif -%}
 {#- Asciidoctor adds a `type` only for the dot markers (`..`), not the lettered ones (`a.`) -#}
-{%- set numeral_type = {"loweralpha": "a", "lowerroman": "i", "upperalpha": "A", "upperroman": "I"}[numeral_style] if block.marker[:1] == "." -%}
-<div{{ wrapper_attrs(block, 'olist ' ~ numeral_style if ordered else ('ulist bibliography' if bibliography else 'ulist')) }}>
+{%- set numeral_type = numbering.type if block.marker[:1] == "." or not numbering.from_marker -%}
+{%- set callouts = block.variant == "callout" -%}
+{%- set tag = "ul" if block.variant == "unordered" else "ol" -%}
+<div{{ wrapper_attrs(block, "colist arabic" if callouts else ("olist" if ordered else "ulist") ~ (" " ~ (wrapper_class | trim | escape_attr) if wrapper_class else "")) }}>
 {{- render_title(block) }}
 {%- if ordered %}
-<ol class="{{ numeral_style }}"{% if numeral_type %} type="{{ numeral_type }}"{% endif %}>
+<ol class="{{ class | escape_attr }}"
+{%- if numeral_type %} type="{{ numeral_type }}"{% endif %}
+{%- if numbering.start is not none %} start="{{ numbering.start }}"{% endif %}
+{%- if numbering.reversed %} reversed{% endif %}>
+{%- elif callouts %}
+<ol>
 {%- else %}
-<ul{% if bibliography %} class="bibliography"{% endif %}>
+<ul{% if class %} class="{{ class | escape_attr }}"{% endif %}>
 {%- endif -%}
+{%- set interactive = has_option(block, "interactive") -%}
 {%- for item in block.items %}
 <li>
-<p>{{ render_inlines(item.principal) }}</p>
+<p>{{ render_checkbox(item, interactive) }}{{ render_inlines(item.principal) }}</p>
 {%- for child in item.blocks %}
 {{ render_block(child) }}
 {%- endfor %}
 </li>
 {%- endfor %}
-{%- if ordered %}
-</ol>
-{%- else %}
-</ul>
-{%- endif %}
+</{{ tag }}>
 </div>
 {%- endmacro -%}
 
-{#- The ASG keeps the newlines that follow the opening delimiter and precede the closing one;
-    Asciidoctor drops them, and whitespace matters inside <pre> -#}
+{#- Like Asciidoctor, without the blank lines at the start and end -#}
 {%- macro verbatim_text(block) -%}
 {{- render_inlines(block.inlines) | trim("\n") -}}
 {%- endmacro -%}
@@ -217,6 +237,18 @@ HTMLBook's.
 {%- endif -%}
 {%- endmacro -%}
 
+{#- The blocks in a block. Like Asciidoctor, one written as a paragraph (`[sidebar]`, then text)
+    has the text directly in it -#}
+{%- macro render_children(block) %}
+{%- if not block.delimiter and block.blocks | length == 1 and block.blocks[0].name == "paragraph" %}
+{{ render_inlines(block.blocks[0].inlines) }}
+{%- else %}
+{%- for child in block.blocks %}
+{{ render_block(child) }}
+{%- endfor %}
+{%- endif %}
+{%- endmacro -%}
+
 {#- Sidebars put their title inside the content div; open blocks put it before -#}
 {%- macro render_parent_block(block) %}
 {%- set css_class = "sidebarblock" if block.name == "sidebar" else "openblock" %}
@@ -228,15 +260,13 @@ HTMLBook's.
 {%- if block.name == "open" -%}{{ render_title(block) }}{%- endif %}
 <div class="content">
 {%- if block.name == "sidebar" -%}{{ render_title(block) }}{%- endif -%}
-{%- for child in block.blocks %}
-{{ render_block(child) }}
-{%- endfor %}
+{{ render_children(block) }}
 </div>
 </div>
 {%- endmacro -%}
 
-{#- An admonition has either a paragraph (the "NOTE: text" form) or an example block (the
-    delimited form) as its content; Asciidoctor shows the paragraph's text without the usual
+{#- An admonition has either a paragraph (the "NOTE: text" form) or an example or open block (the
+    delimited forms) as its content; Asciidoctor shows the paragraph's text without the usual
     paragraph wrapper -#}
 {%- macro render_admonition(block) %}
 <div{{ wrapper_attrs(block, "admonitionblock " ~ block.variant) }}>
@@ -246,8 +276,8 @@ HTMLBook's.
 <div class="title">{{ block.variant | capitalize }}</div>
 </td>
 <td class="content">
-{#- the title of a delimited admonition sits on the example block that wraps its content -#}
-{%- set wrapped = block.blocks | selectattr("name", "equalto", "example") | list -%}
+{#- the title of a delimited admonition sits on the block that wraps its content -#}
+{%- set wrapped = block.blocks | selectattr("name", "in", ["example", "open"]) | list -%}
 {%- if block.title %}
 <div class="title">{{ render_inlines(block.title) }}</div>
 {%- elif wrapped and wrapped[0].title %}
@@ -256,7 +286,7 @@ HTMLBook's.
 {%- for child in block.blocks -%}
     {%- if child.name == "paragraph" %}
 {{ render_inlines(child.inlines) }}
-    {%- elif child.name == "example" -%}
+    {%- elif child.name in ["example", "open"] -%}
         {%- for grandchild in child.blocks %}
 {{ render_block(grandchild) }}
         {%- endfor -%}
@@ -276,9 +306,7 @@ HTMLBook's.
 <div class="title">Example {{ next_number("example") }}. {{ render_inlines(block.title) }}</div>
 {%- endif %}
 <div class="content">
-{%- for child in block.blocks %}
-{{ render_block(child) }}
-{%- endfor %}
+{{- render_children(block) }}
 </div>
 </div>
 {%- endmacro -%}
@@ -298,19 +326,13 @@ HTMLBook's.
 {%- endif -%}
 {%- endmacro -%}
 
-{%- macro render_quote(block) %}
+{#- (an abstract is a quote without an attribution) -#}
+{%- macro render_quote(block, css_class) %}
 {%- set attrs = block.metadata.attributes if block.metadata and block.metadata.attributes else {} %}
-<div{{ wrapper_attrs(block, "quoteblock") }}>
+<div{{ wrapper_attrs(block, css_class) }}>
 {{- render_title(block) }}
 <blockquote>
-{#- like Asciidoctor, a quote written as a paragraph has the text directly in the blockquote -#}
-{%- if not block.delimiter and block.blocks | length == 1 and block.blocks[0].name == "paragraph" %}
-{{ render_inlines(block.blocks[0].inlines) }}
-{%- else %}
-{%- for child in block.blocks %}
-{{ render_block(child) }}
-{%- endfor %}
-{%- endif %}
+{{- render_children(block) }}
 </blockquote>
 {{ render_attribution(attrs) }}
 </div>
@@ -350,44 +372,53 @@ HTMLBook's.
 {%- endfor %}
 {%- endmacro -%}
 
-{#- The ASG keeps table cells in one flat list; the "cols" attribute says how many fit in a row.
-    Column widths are not tracked, so columns are always shared out evenly. -#}
 {%- macro render_table(block) %}
-{%- set columns = block.metadata.attributes.cols | int if block.metadata and block.metadata.attributes.cols else 1 %}
-{%- set has_header = block.metadata and "header" in block.metadata.options %}
-<table{{ wrapper_attrs(block, "tableblock frame-all grid-all stretch") }}>
+{%- set sections = table_sections(block) %}
+{%- set width = (block.metadata.attributes.width or "") | replace("%", "") if block.metadata and block.metadata.attributes else "" %}
+{%- set fits_content = has_option(block, "autowidth") and not width %}
+{%- set size = " fit-content" if fits_content else (" stretch" if width in ["", "100"] else "") %}
+<table{{ wrapper_attrs(block, "tableblock frame-all grid-all" ~ size) }}{% if not size %} style="width: {{ width | escape_attr }}%;"{% endif %}>
 {%- if block.title %}
 <caption class="title">Table {{ next_number("table") }}. {{ render_inlines(block.title) }}</caption>
 {%- endif %}
 <colgroup>
-{%- for _ in range(columns) %}
-<col style="width: {{ (100 / columns) | round(4) | string | replace(".0", "") }}%;">
+{%- for column_width in sections.widths %}
+<col{% if column_width %} style="width: {{ column_width }}%;"{% endif %}>
 {%- endfor %}
 </colgroup>
-{%- if has_header %}
-<thead>
-<tr>
-{%- for cell in block.blocks[:columns] %}
-<th class="tableblock halign-left valign-top">{{ render_cell(cell, "\n\n") }}</th>
-{%- endfor %}
-</tr>
-</thead>
-{%- endif %}
-{%- set body = block.blocks[columns:] if has_header else block.blocks %}
-{%- if body %}
-<tbody>
-{%- for cell in body %}
-{%- if loop.index0 % columns == 0 %}
-<tr>
-{%- endif %}
-<td class="tableblock halign-left valign-top"><p class="tableblock">{{ render_cell(cell, '</p>\n<p class="tableblock">') }}</p></td>
-{%- if loop.index0 % columns == columns - 1 or loop.last %}
-</tr>
-{%- endif %}
-{%- endfor %}
-</tbody>
-{%- endif %}
+{{- render_rows("thead", sections.head) }}
+{{- render_rows("tbody", sections.body) }}
+{{- render_rows("tfoot", sections.foot) }}
 </table>
+{%- endmacro -%}
+
+{%- macro render_rows(section, rows) %}
+{%- if rows %}
+<{{ section }}>
+{%- for row in rows %}
+<tr>
+{%- for cell in row %}
+{%- set tag = "th" if section == "thead" or cell.style == "header" else "td" %}
+<{{ tag }} class="tableblock halign-{{ cell.halign or "left" }} valign-{{ cell.valign or "top" }}"{% if cell.colspan %} colspan="{{ cell.colspan }}"{% endif %}{% if cell.rowspan %} rowspan="{{ cell.rowspan }}"{% endif %}>
+{%- if section == "thead" -%}
+{{ render_cell(cell, "\n\n") }}
+{%- elif cell.style == "asciidoc" -%}
+<div class="content">
+{%- for child in cell.blocks or [] %}
+{{ render_block(child) }}
+{%- endfor -%}
+</div>
+{%- elif cell.style == "literal" -%}
+<div class="literal"><pre>{{ render_inlines(cell.inlines) }}</pre></div>
+{%- elif cell.inlines -%}
+<p class="tableblock">{{ render_cell(cell, '</p>\n<p class="tableblock">') }}</p>
+{%- endif -%}
+</{{ tag }}>
+{%- endfor %}
+</tr>
+{%- endfor %}
+</{{ section }}>
+{%- endif %}
 {%- endmacro -%}
 
 {%- macro render_image(block) %}

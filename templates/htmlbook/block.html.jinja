@@ -244,8 +244,17 @@ loading code simple.
     {{- warn_unrendered_list_title(block) -}}
     {%- set tag = "ul" if block.variant == "unordered" else "ol" -%}
     <{{tag}}
-    {%- if block.metadata and block.metadata.roles %} class="{{ block.metadata.roles | join(" ") | escape_attr }}"{%- endif -%}
-    {{- id_attr(block) -}}>
+    {%- set roles = block.metadata.roles if block.metadata and block.metadata.roles else [] -%}
+    {%- set classes = (["colist"] if block.variant == "callout" else ["checklist"] if is_checklist(block) else []) + roles -%}
+    {%- if classes %} class="{{ classes | join(" ") | escape_attr }}"{%- endif -%}
+    {{- id_attr(block) -}}
+    {%- if block.variant == "ordered" -%}
+        {#- without a style, how lists nested by marker (`..`) are numbered is up to the stylesheet -#}
+        {%- set numbering = list_numbering(block) -%}
+        {%- if numbering.type and not numbering.from_marker %} type="{{ numbering.type }}"{%- endif -%}
+        {%- if numbering.start is not none %} start="{{ numbering.start }}"{%- endif -%}
+        {%- if numbering.reversed %} reversed="reversed"{%- endif -%}
+    {%- endif -%}>
     {%- for item in block.items -%}
         {{ render_block(item) }}
     {%- endfor -%}
@@ -254,7 +263,9 @@ loading code simple.
 
 {%- macro render_principal(block) -%}
     {%- if block.principal -%}
-        <p>{%- for inline in block.principal -%}
+        <p>
+        {%- if checked(block) is not none -%}{{ "&#10003; " if checked(block) else "&#10063; " }}{%- endif -%}
+        {%- for inline in block.principal -%}
             {{- render_inline(inline) -}}
         {%- endfor -%}</p>
     {%- endif -%}
@@ -336,8 +347,8 @@ loading code simple.
         {%- endif -%}
     {%- endif -%}
     {%- for child in block.blocks -%}
-        {#- the block syntax for admonitions wraps its content in an example block (from the ==== delimiter); unwrap it -#}
-        {%- if block.name == "admonition" and child.name == "example" -%}
+        {#- the block syntax for admonitions wraps its content in an example or an open block (from the ==== or -- delimiter); unwrap it -#}
+        {%- if block.name == "admonition" and child.name in ["example", "open"] -%}
             {#- ...so the title lives on the wrapper, but is still the admonition's title -#}
             {%- if child.title -%}
                 {{ render_title_for_block(child, 1) }}
@@ -434,8 +445,7 @@ loading code simple.
 {{- id_attr(block) -}}
 {%- if data_type %} data-type="{{ data_type }}"{%- endif -%}
 {%- if code_language %} data-code-language="{{ code_language | escape_attr }}" {%- endif -%}>{%- endif -%}
-    {#- The ASG keeps the newlines next to a delimited block's delimiters, and whitespace matters
-        inside <pre>, so those are dropped there -#}
+    {#- <pre> has no blank lines at the start and end -#}
     {%- set content -%}
     {%- for inline in block.inlines -%}
     {#- passthrough content is output exactly as written -#}
@@ -450,52 +460,56 @@ loading code simple.
 
 
 {%- macro render_table(block) -%}
-{#- Collect Cells into rows; should be save to assume that all tables have a cols attr -#}
-{% set cols = block.metadata.attributes.cols | int if block.blocks else 1 %}
-{%- set body_start = 0 -%}
-{%- if block.blocks and "header" in block.metadata.options -%}
-{%- set header = true -%}
-{%- set body_start = cols -%}
-{%- endif -%}
+    {%- set sections = table_sections(block) -%}
     <table{{ class_attr(block) }}{{ id_attr(block) }}>
     {%- if block.title -%}
     <caption>{%- for inline in block.title -%}
         {{- render_inline(inline) -}}
     {%- endfor -%}</caption>
     {%- endif -%}
-    {%- if block.blocks %}
-    {% if header %}
-    <thead>
-        <tr>
-        {% for idx in range(0, body_start) -%}
-            {%- set cell = block.blocks[idx] -%}
-                {{ process_table_cell(cell, tag="th") }}
-    {% endfor %}</tr>
-    </thead>
-    {%- if body_start < block.blocks | length %}
-    <tbody>
-        <tr>{%- endif %}
-        {%- else -%}
-        <tr>
-        {%- endif %}
-        {% set num_cells = block.blocks | length -%}
-        {% for idx in range(body_start, num_cells) -%}
-            {%- set cell = block.blocks[idx] -%}
-                {{ process_table_cell(cell=cell, tag="td") -}}
-        {% if idx > 0 and (idx + 1) % cols == 0 and idx+1 != num_cells %}
-        </tr>
-        <tr>{%- endif %}
-        {% endfor %}
-    {%- if not header %}</tr>
-    {%- elif body_start < num_cells %}</tr>
-    </tbody>{%- endif %}
-    {%- endif %}
+    {%- if block.column_widths and not has_option(block, "autowidth") %}
+    <colgroup>
+        {%- for column_width in sections.widths -%}
+        <col{% if column_width %} style="width: {{ column_width }}%"{% endif %} />
+        {%- endfor -%}
+    </colgroup>
+    {%- endif -%}
+    {{- render_rows("thead", sections.head) -}}
+    {#- a table with neither a header nor a footer is only rows -#}
+    {{- render_rows("tbody" if sections.head or sections.foot else none, sections.body) -}}
+    {{- render_rows("tfoot", sections.foot) }}
     </table>
 {%- endmacro -%}
 
+{%- macro render_rows(section, rows) -%}
+    {%- if rows -%}
+    {%- if section %}
+    <{{ section }}>
+    {%- endif -%}
+    {%- for row in rows %}
+        <tr>
+        {%- for cell in row %}
+        {{ process_table_cell(cell, tag="th" if section == "thead" or cell.style == "header" else "td") }}
+        {%- endfor %}
+        </tr>
+    {%- endfor -%}
+    {%- if section %}
+    </{{ section }}>
+    {%- endif -%}
+    {%- endif -%}
+{%- endmacro -%}
+
 {%- macro process_table_cell(cell, tag) -%}
-    <{{tag}}>
-    {%- if cell.inlines -%}
+    {%- set alignment = (["text-align: " ~ cell.halign] if cell.halign else [])
+        + (["vertical-align: " ~ cell.valign] if cell.valign else []) -%}
+    <{{tag}}{% if cell.colspan %} colspan="{{ cell.colspan }}"{% endif %}{% if cell.rowspan %} rowspan="{{ cell.rowspan }}"{% endif %}{% if alignment %} style="{{ alignment | join("; ") }}"{% endif %}>
+    {%- if cell.style == "asciidoc" -%}
+    {%- for child in cell.blocks or [] -%}
+    {{ render_block(child) }}
+    {%- endfor -%}
+    {%- elif cell.style == "literal" -%}
+    <pre>{% for inline in cell.inlines %}{{ render_inline(inline) }}{% endfor %}</pre>
+    {%- elif cell.inlines -%}
     {#- a header cell can't hold paragraphs -#}
     {%- set split = cell.paragraph_starts and tag == "td" -%}
     {%- if split %}<p>{% endif -%}

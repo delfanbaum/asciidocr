@@ -57,11 +57,11 @@ fn test_list_marker_lookalikes(#[case] adoc: &str, #[case] expected: &str) {
 )]
 #[case::continued_listing_then_item(
     "* one\n+\n----\ncode\n----\n* two\n",
-    "list(* \"one\"(listing \"\ncode\n\"), * \"two\")"
+    "list(* \"one\"(listing \"code\"), * \"two\")"
 )]
 #[case::text_after_attached_block(
     "* a\n+\n----\nx\n----\nmore text\n* b\n",
-    "list(* \"a\"(listing \"\nx\n\", paragraph \"more text\"), * \"b\")"
+    "list(* \"a\"(listing \"x\", paragraph \"more text\"), * \"b\")"
 )]
 #[case::multiline_attached_paragraph(
     "* a\n+\nline one\nline two\n",
@@ -116,17 +116,14 @@ fn test_list_item_lazy_line_indentation(#[case] adoc: &str, #[case] expected: &s
 #[rstest]
 #[case::block_without_continuation(
     "* one\n[source,rust]\n----\nfn x() {}\n----\n* two\n",
-    "list(* \"one\") listing \"\nfn x() {}\n\" list(* \"two\")"
+    "list(* \"one\") listing \"fn x() {}\" list(* \"two\")"
 )]
 #[case::heading_then_list("== Head\n* a\n* b\n", "section \"Head\"(list(* \"a\", * \"b\"))")]
 #[case::paragraph_between(
     "* one\n\nA paragraph.\n\n* two\n",
     "list(* \"one\") paragraph \"A paragraph.\" list(* \"two\")"
 )]
-#[case::literal_without_continuation(
-    "* one\n....\nlit\n....\n",
-    "list(* \"one\") literal \"\nlit\n\""
-)]
+#[case::literal_without_continuation("* one\n....\nlit\n....\n", "list(* \"one\") literal \"lit\"")]
 #[case::comment_separator(
     ". one\n. two\n\n//-\n\n. new list\n",
     "list(. \"one\", . \"two\") list(. \"new list\")"
@@ -160,7 +157,7 @@ fn test_list_after_dlist_item() {
     "* a\n* b\n+\n[NOTE]\n====\ntext\n====\n",
     "list(* \"a\", * \"b\"(admonition(example(paragraph \"text\"))))"
 )]
-#[case::unterminated_listing("* a\n+\n----\n", "list(* \"a\"(listing \"\n\"))")]
+#[case::unterminated_listing("* a\n+\n----\n", "list(* \"a\"(listing))")]
 #[case::unterminated_example_with_list(
     "* a\n+\n====\n* x\n",
     "list(* \"a\"(example(list(* \"x\"))))"
@@ -376,7 +373,7 @@ fn test_list_after_dlist_item_and_blank_line() {
 )]
 #[case::block_without_continuation(
     "A:: a\n....\nlit\n....\n",
-    "dlist(\"A\":: \"a\") literal \"\nlit\n\""
+    "dlist(\"A\":: \"a\") literal \"lit\""
 )]
 #[case::two_terms("A::\nB:: b\n", "dlist(\"A\" \"B\":: \"b\")")]
 #[case::two_terms_blank_line("A::\n\nB:: b\n", "dlist(\"A\" \"B\":: \"b\")")]
@@ -458,4 +455,80 @@ fn test_lines_after_term_line() {
 #[case::item_then_heading("* a\n== B\n\ntext\n", "list(* \"a\n== B\") paragraph \"text\"")]
 fn test_list_interrupting_paragraph(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline_with_timeout(adoc), expected);
+}
+
+/// An indented paragraph after an item is the item's, but (unlike in Asciidoctor) the next item
+/// needs no blank line before it
+#[rstest]
+#[case::next_item("* a\n\n  b\n* c\n", "list(* \"a\"(literal \"b\"), * \"c\")")]
+#[case::nested_item("* a\n\n  b\n** c\n", "list(* \"a\"(literal \"b\", list(** \"c\")))")]
+#[case::after_nested(
+    "* a\n** b\n\n  c\n\n* d\n",
+    "list(* \"a\"(list(** \"b\"(literal \"c\"))), * \"d\")"
+)]
+fn test_literal_paragraphs_in_lists(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// An attribute or anchor line directly after an item doesn't end the list if an item follows it:
+/// that item's list is nested as it would be without the line
+#[rstest]
+#[case::nested(
+    ". a\n[loweralpha]\n.. b\n. c\n",
+    "list(. \"a\"(list(.. \"b\")), . \"c\")"
+)]
+#[case::other_marker("* a\n[start=3]\n. b\n", "list(* \"a\"(list(. \"b\")))")]
+#[case::anchor("* a\n[[i]]\n** b\n", "list(* \"a\"(list(** \"b\")))")]
+#[case::two_lines("* a\n[[i]]\n[.r]\n** b\n", "list(* \"a\"(list(** \"b\")))")]
+#[case::blank_line_after("* a\n[.r]\n\n** b\n", "list(* \"a\"(list(** \"b\")))")]
+#[case::comment_after("* a\n[.r]\n// c\n** b\n", "list(* \"a\"(list(** \"b\")))")]
+#[case::after_attached(
+    "* a\n+\nx\n[.r]\n** b\n",
+    "list(* \"a\"(paragraph \"x\", list(** \"b\")))"
+)]
+#[case::same_list("* a\n[.r]\n* b\n", "list(* \"a\", * \"b\")")]
+#[case::outer_list("* a\n** b\n[.r]\n* c\n", "list(* \"a\"(list(** \"b\")), * \"c\")")]
+#[case::continuation(
+    "* a\n** b\n[.r]\n+\nc\n",
+    "list(* \"a\"(list(** \"b\"(paragraph \"c\"))))"
+)]
+#[case::blank_line_before("* a\n\n[.r]\n* b\n", "list(* \"a\") list(* \"b\")")]
+#[case::text("* a\n[.r]\ntext\n", "list(* \"a\") paragraph \"text\"")]
+#[case::literal("* a\n[.r]\n  text\n", "list(* \"a\") literal \"text\"")]
+#[case::verse("* a\n[verse]\ntext\n", "list(* \"a\") verse \"text\"")]
+#[case::delimited("* a\n[.r]\n----\nb\n----\n", "list(* \"a\") listing \"b\"")]
+#[case::end("* a\n[.r]\n", "list(* \"a\")")]
+fn test_attribute_lines_in_lists(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline_with_timeout(adoc), expected);
+}
+
+/// The attributes above an item that joins a list that's already open aren't kept for the next
+/// block
+#[test]
+fn test_attributes_above_an_item_of_an_open_list_are_dropped() {
+    let asg = parsed_asg("* a\n[.r]\n* b\n\npara\n");
+    assert!(asg["blocks"][0].get("metadata").is_none(), "{asg}");
+    assert!(asg["blocks"][1].get("metadata").is_none(), "{asg}");
+}
+
+/// A checkbox isn't part of its item's text or marker; the item has attributes for it
+#[test]
+fn test_checkboxes() {
+    let asg = parsed_asg("* [x] a\n* [ ] b\n* c\n");
+    let items = &asg["blocks"][0]["items"];
+    let attributes = |item: usize| &items[item]["metadata"]["attributes"];
+    assert_eq!(attributes(0).to_string(), r#"{"checkbox":"","checked":""}"#);
+    assert_eq!(attributes(1).to_string(), r#"{"checkbox":""}"#);
+    assert!(items[2].get("metadata").is_none());
+    assert_eq!(items[0]["marker"], "*");
+    assert_eq!(items[0]["principal"][0]["value"], "a");
+    assert_eq!(items[0]["principal"][0]["location"][0]["col"], 7);
+}
+
+/// Where a list marker is text, so is its checkbox
+#[rstest]
+#[case::paragraph("text\n* [x] a\n", "paragraph \"text\n* [x] a\"")]
+#[case::listing("----\n* [x] a\n----\n", "listing \"* [x] a\"")]
+fn test_checkboxes_in_text(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
 }

@@ -65,6 +65,28 @@ fn ordered_numbering_follows_the_marker(
     assert_eq!(number_format(adoc, &id, level).as_deref(), Some(format));
 }
 
+/// A list's style, start and direction are its attributes' (Word can't count down, so each item of a
+/// reversed list has a numbering of its own)
+#[rstest]
+#[case::style("[upperroman]\n. a\n", "a", "upperRoman", "1")]
+#[case::start("[start=4]\n. a\n", "a", "decimal", "4")]
+#[case::start_continues("[start=4]\n. a\n. b\n", "b", "decimal", "4")]
+#[case::start_below_zero("[start=-4]\n. a\n", "a", "decimal", "0")]
+#[case::reversed_first("[%reversed]\n. a\n. b\n", "a", "decimal", "2")]
+#[case::reversed_last("[%reversed]\n. a\n. b\n", "b", "decimal", "1")]
+#[case::reversed_nested("[%reversed]\n. a\n.. c\n. b\n", "b", "decimal", "1")]
+fn ordered_numbering_follows_the_attributes(
+    #[case] adoc: &str,
+    #[case] text: &str,
+    #[case] format: &str,
+    #[case] start: &str,
+) {
+    let (id, level) = numbering_of(&docx_paragraphs(adoc), text);
+    assert_eq!(level, "0");
+    assert_eq!(number_format(adoc, &id, "0").as_deref(), Some(format));
+    assert_eq!(number_start(adoc, &id, "0").as_deref(), Some(start));
+}
+
 /// Word has nine numbering levels, so lists nested deeper than that stay at the last one
 #[test]
 fn deeply_nested_lists_stay_at_the_last_level() {
@@ -295,4 +317,16 @@ fn description_lists() {
     assert_eq!(paragraphs[0].style.as_deref(), Some("Definition Term"));
     assert!(style_properties("x:: a\n", "Definition Term").contains(&"b".to_string()));
     assert!(style_properties("x:: a\n", "Definition").contains(&"ind left=720".to_string()));
+}
+
+/// A checklist's items have checkboxes for bullets, and the others keep theirs
+#[test]
+fn checklist_items_have_checkboxes() {
+    let adoc = "* [x] a\n* [ ] b\n** c\n* d\n";
+    let paragraphs = docx_paragraphs(adoc);
+    let bullet = |text: &str| {
+        let (id, level) = numbering_of(&paragraphs, text);
+        number_text(adoc, &id, &level).unwrap()
+    };
+    assert_eq!(["a", "b", "c", "d"].map(bullet), ["☑", "☐", "◦", "•"]);
 }

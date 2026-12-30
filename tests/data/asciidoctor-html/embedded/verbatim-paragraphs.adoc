@@ -1,0 +1,28 @@
+[source,ruby]
+puts *1*
+  {name} \*2*
+
+[source]
+.Titled
+a -- b
+----
+// not a comment
+* not a list
+
+Back to *text*.
+
+[listing]
+  kept
+    indentation
+
+[literal]
+a "`quote`"
+
+* item
++
+[source]
+in an item
+
+[source%linenums,ruby]
+
+after a blank line

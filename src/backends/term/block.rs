@@ -63,7 +63,29 @@ pub(super) fn append(lines: &mut Vec<Line>, block: Vec<Line>) {
     lines.extend(block);
 }
 
+/// How far the numbering has got
+pub(super) struct Counts {
+    footnotes: usize,
+    examples: usize,
+    figures: usize,
+}
+
 impl<'a> Renderer<'a> {
+    pub(super) fn counts(&self) -> Counts {
+        Counts {
+            footnotes: self.footnotes.len(),
+            examples: self.examples,
+            figures: self.figures,
+        }
+    }
+
+    /// Goes back to where the numbering was, to lay something out again
+    pub(super) fn set_counts(&mut self, counts: Counts) {
+        self.footnotes.truncate(counts.footnotes);
+        self.examples = counts.examples;
+        self.figures = counts.figures;
+    }
+
     pub(super) fn new(options: &'a TermOptions) -> Self {
         Renderer {
             options,
@@ -162,7 +184,7 @@ impl<'a> Renderer<'a> {
                 runs.extend(self.runs(&heading.title(), Context::new(style::HEADING)));
                 wrap(&runs, width)
             }
-            Block::List(list) => self.list(list, block, width, base),
+            Block::List(list) => self.list(list, width, base),
             Block::DList(list) => self.description_list(list, width, base),
             // (items are rendered by their lists)
             Block::ListItem(_) | Block::DListItem(_) => {
@@ -281,7 +303,7 @@ impl<'a> Renderer<'a> {
             ParentBlockName::Example => self.example(parent, width, base),
             ParentBlockName::Sidebar => self.sidebar(parent, width, base),
             ParentBlockName::Quote => self.quote(parent, block, width, base),
-            ParentBlockName::Table => self.table(parent, block, width, base),
+            ParentBlockName::Table => self.table(parent, width, base),
             ParentBlockName::Open => {
                 let mut lines = self.title(&parent.title, width);
                 lines.extend(self.blocks(&parent.blocks, width, base));
@@ -300,9 +322,14 @@ impl<'a> Renderer<'a> {
         };
         let bar = Run::new("▌ ", color);
         let inner = width.saturating_sub(bar.width());
-        // a delimited admonition's blocks, and its title, are in an example block
+        // a delimited admonition's blocks, and its title, are in an example (or an open) block
         let (title, blocks) = match parent.blocks.as_slice() {
-            [Block::ParentBlock(wrapped)] if wrapped.name == ParentBlockName::Example => {
+            [Block::ParentBlock(wrapped)]
+                if matches!(
+                    wrapped.name,
+                    ParentBlockName::Example | ParentBlockName::Open
+                ) =>
+            {
                 let title = if parent.title.is_empty() {
                     &wrapped.title
                 } else {

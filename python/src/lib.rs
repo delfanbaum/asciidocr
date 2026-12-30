@@ -13,6 +13,7 @@ use std::{
 
 use asciidocr::{
     backends::{
+        Backends,
         asciidoctor::{render_asciidoctor_html, render_asciidoctor_html_embedded},
         docx::{DocxOptions, render_docx_to_bytes, render_docx_with},
         htmlbook::{render_htmlbook, render_htmlbook_embedded},
@@ -156,6 +157,19 @@ fn set_attributes(parser: &mut Parser, attributes: &Attributes) -> PyResult<()> 
     Ok(())
 }
 
+/// The backend whose attributes (`{backend}`, `backend-html5`, ...) a document is parsed with
+fn backend_named(name: &str) -> PyResult<Backends> {
+    match name {
+        "htmlbook" => Ok(Backends::Htmlbook),
+        "asciidoctor" => Ok(Backends::Asciidoctor),
+        "docx" => Ok(Backends::Docx),
+        "term" => Ok(Backends::Term),
+        _ => Err(PyValueError::new_err(format!(
+            "unknown backend {name:?}; use \"htmlbook\", \"asciidoctor\", \"docx\" or \"term\""
+        ))),
+    }
+}
+
 /// A parsed AsciiDoc document. Make one with `parse` or `parse_file`.
 #[pyclass(frozen, module = "asciidocr")]
 struct Document {
@@ -174,6 +188,7 @@ impl Document {
         source: &str,
         origin: Option<PathBuf>,
         skip_missing_includes: bool,
+        backend: Option<&str>,
         attributes: Option<Attributes>,
     ) -> PyResult<Self> {
         let reads_files = origin.is_some();
@@ -184,6 +199,9 @@ impl Document {
         parser.read_includes = reads_files;
         parser.resolve_targets = reads_files;
         parser.skip_unresolved_includes = skip_missing_includes;
+        if let Some(name) = backend {
+            parser.set_backend(&backend_named(name)?);
+        }
         set_attributes(&mut parser, &attributes.unwrap_or_default())?;
         py.detach(|| {
             let graph = parser.parse(Scanner::new(source))?;
@@ -346,35 +364,52 @@ impl Document {
 /// process can read, by an absolute path or with `../`. Don't pass it for text from someone you
 /// don't trust.
 ///
+/// `backend` is the format the document is for, if it asks (`ifdef::backend-html5[]`).
 /// `attributes` are document attributes that take the place of the document's own.
 #[pyfunction]
-#[pyo3(signature = (source, *, base_dir = None, skip_missing_includes = false, attributes = None))]
+#[pyo3(signature = (source, *, base_dir = None, skip_missing_includes = false, backend = None, attributes = None))]
 fn parse(
     py: Python<'_>,
     source: &str,
     base_dir: Option<PathBuf>,
     skip_missing_includes: bool,
+    backend: Option<&str>,
     attributes: Option<Attributes>,
 ) -> PyResult<Document> {
     // the parser wants the document's own path; any name in the directory will do
     let origin = base_dir.map(|directory| directory.join("<string>"));
-    Document::new(py, source, origin, skip_missing_includes, attributes)
+    Document::new(
+        py,
+        source,
+        origin,
+        skip_missing_includes,
+        backend,
+        attributes,
+    )
 }
 
 /// Parses an AsciiDoc file, finding its includes and images from its directory. Like `parse` with
 /// a `base_dir`, it is not a sandbox: the file can name any file the process can read.
 #[pyfunction]
-#[pyo3(signature = (path, *, skip_missing_includes = false, attributes = None))]
+#[pyo3(signature = (path, *, skip_missing_includes = false, backend = None, attributes = None))]
 fn parse_file(
     py: Python<'_>,
     path: PathBuf,
     skip_missing_includes: bool,
+    backend: Option<&str>,
     attributes: Option<Attributes>,
 ) -> PyResult<Document> {
     let bytes = fs::read(&path).map_err(|e| os_error(&e, path.clone()))?;
     let source = String::from_utf8(bytes)
         .map_err(|e| PyValueError::new_err(format!("{} is not UTF-8: {e}", path.display())))?;
-    Document::new(py, &source, Some(path), skip_missing_includes, attributes)
+    Document::new(
+        py,
+        &source,
+        Some(path),
+        skip_missing_includes,
+        backend,
+        attributes,
+    )
 }
 
 #[pymodule]

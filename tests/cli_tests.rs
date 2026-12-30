@@ -192,6 +192,61 @@ fn test_json_to_stdout() {
     assert_eq!(graph["name"], "document");
 }
 
+/// Runs the `json` backend on one of the AsciiDoc TCK's requests
+#[cfg(feature = "json")]
+fn run_tck_request(kind: &str, contents: &str) -> Output {
+    let request = serde_json::json!({
+        "tck": { "version": "0.1.0" },
+        "test": "name",
+        "context": kind,
+        "type": kind,
+        "path": "name-input.adoc",
+        "contents": contents,
+        "options": { "attributes": { "x": "1", "y": true, "z": false } },
+    });
+    run_asciidocr(&["-b", "json", "-o", "-", "-"], &request.to_string())
+}
+
+/// The `json` backend answers the TCK's requests: with the graph, or with only the inlines
+#[cfg(feature = "json")]
+#[test]
+fn test_tck_requests() {
+    let answer = |kind: &str, contents: &str| -> serde_json::Value {
+        let output = run_tck_request(kind, contents);
+        assert!(output.status.success());
+        serde_json::from_slice(&output.stdout).expect("Not JSON")
+    };
+    let graph = answer("block", ":z: 3\n\n{x}\n\nifdef::y[a]\n\nifdef::z[b]\n");
+    let blocks = graph["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 2, "{graph:#}");
+    assert_eq!(blocks[0]["inlines"][0]["value"], "1");
+    assert_eq!(blocks[1]["inlines"][0]["value"], "a");
+
+    let inlines = answer("inline", "*a* b");
+    assert_eq!(inlines[0]["variant"], "strong");
+    assert_eq!(inlines[1]["value"], " b");
+    assert_eq!(answer("inline", ""), serde_json::json!([]));
+}
+
+/// What the preprocessor makes of a document isn't something we can say
+#[cfg(feature = "json")]
+#[test]
+fn test_tck_preprocessor_requests_fail() {
+    assert_fails_with(
+        &run_tck_request("preprocessor", "a"),
+        "TCK's \"preprocessor\" tests aren't supported",
+    );
+}
+
+/// A document that is JSON, but not a request, is a document
+#[cfg(feature = "json")]
+#[test]
+fn test_json_that_is_not_a_tck_request() {
+    let output = run_asciidocr(&["-b", "json", "-o", "-", "-"], r#"{"contents": "a"}"#);
+    let graph: serde_json::Value = serde_json::from_slice(&output.stdout).expect("Not JSON");
+    assert_eq!(graph["blocks"][0]["name"], "paragraph");
+}
+
 #[cfg(feature = "docx")]
 #[rstest]
 #[case::to_stdout(&["-b", "docx", "-o", "-", "doc.adoc"], "can't send docx backend to stdout")]
@@ -259,6 +314,26 @@ fn test_output_does_not_overwrite_input(#[case] input: &str, #[case] args: &[&st
     );
 }
 
+/// A hard link is another name for the input, so writing to it would replace the input too
+#[cfg(unix)]
+#[rstest]
+#[case::input("doc.adoc", "would overwrite the input file")]
+#[case::included("part.adoc", "would overwrite an included file")]
+fn test_output_does_not_overwrite_through_a_hard_link(
+    #[case] target: &str,
+    #[case] expected: &str,
+) {
+    let dir = dir_with("doc.adoc", "include::part.adoc[]\n");
+    fs::write(dir.path().join("part.adoc"), "Part.\n").unwrap();
+    let before = fs::read_to_string(dir.path().join(target)).unwrap();
+    fs::hard_link(dir.path().join(target), dir.path().join("link.html")).unwrap();
+    assert_fails_with(
+        &run_in(dir.path(), &["-o", "link.html", "doc.adoc"]),
+        expected,
+    );
+    assert_eq!(fs::read_to_string(dir.path().join(target)).unwrap(), before);
+}
+
 /// Nor is a file the document includes, directly or through another include
 #[rstest]
 #[case::included("part.adoc", &["-o", "part.adoc", "doc.adoc"])]
@@ -323,7 +398,10 @@ fn test_unwritable_output_fails(#[case] args: &[&str]) {
     let dir = dir_with("doc.adoc", DOCUMENT);
     let output = run_in(dir.path(), args);
     assert_fails_with(&output, "Error converting document");
-    assert!(!String::from_utf8_lossy(&output.stderr).contains("panicked"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("panicked"));
+    // (the reason, once)
+    assert_eq!(stderr.matches("os error").count(), 1, "{stderr}");
 }
 
 /// `-c` prints the word count and nothing else, and writes no file
@@ -568,4 +646,43 @@ fn author_parts_from_the_command_line() {
     let output = run_asciidocr(&["-b", "asciidoctor", "-a", "firstname=Sam", "-"], adoc);
     let html = String::from_utf8_lossy(&output.stdout);
     assert!(html.contains("<p>Sam Doe</p>"), "{html}");
+}
+
+/// `{backend}` and the attributes that go with it, for each format we write, whatever the document
+/// says
+#[rstest]
+#[case::default_backend(&[], "in html5 html A B C")]
+#[case::asciidoctor(&["-b", "asciidoctor"], "in html5 html A B")]
+#[cfg_attr(feature = "term", case::term(&["-b", "term"], "in term term"))]
+#[cfg_attr(feature = "json", case::json(&["-b", "json"], "in other {basebackend}"))]
+#[case::set_by_hand(&["-a", "backend=mine"], "in mine html B C")]
+fn test_backend_attributes(#[case] options: &[&str], #[case] expected: &str) {
+    let document = ":backend: other\n\nin {backend} {basebackend}\n\
+        ifeval::[\"{backend}\" == \"html5\"]\nA\nendif::[]\n\
+        ifdef::backend-html5+basebackend-html[B]\nifdef::backend-htmlbook[C]\n";
+    let args: Vec<_> = [options, &["-o", "-", "-"]].concat();
+    let output = run_asciidocr(&args, document);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    // (each line of the paragraph is a line of the output, or in JSON, one string)
+    let text = text
+        .replace("\\n", " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let is_end = |rest: &str| rest.starts_with(['<', '"']) || rest.is_empty();
+    let found = text
+        .match_indices(expected)
+        .any(|(at, _)| is_end(&text[at + expected.len()..]));
+    assert!(found, "No {expected:?} in {text}");
+}
+
+/// DOCX is a zip file, so what is in it is seen by its word count
+#[cfg(feature = "docx")]
+#[test]
+fn test_docx_backend_attributes() {
+    let document =
+        "ifeval::[\"{backend}\" == \"docx\"]\none two\nendif::[]\nifdef::basebackend-docx[three]\n";
+    let output = run_asciidocr(&["-b", "docx", "-c", "-"], document);
+    assert!(String::from_utf8_lossy(&output.stdout).starts_with("3 words"));
 }

@@ -7,9 +7,9 @@ use crate::errors::{ParserError, ScannerError};
 use crate::graph::{
     asg::Asg,
     attributes::Attributes,
-    blocks::{Block, LeafBlock, ParentBlock, remove_commented_out},
+    blocks::{Block, LeafBlock, ParentBlock, ParentBlockName, remove_commented_out},
     header::Header,
-    inlines::{Inline, LineBreak},
+    inlines::{Inline, LineBreak, add_hard_breaks},
     location::Location,
     metadata::{AttributeType, ElementMetadata},
 };
@@ -17,8 +17,10 @@ use crate::scanner::{Token, TokenType};
 
 mod attributes;
 mod blocks;
+mod cells;
 mod conditionals;
 mod header;
+mod ifeval;
 mod images;
 mod includes;
 mod inlines;
@@ -27,10 +29,18 @@ mod lists;
 mod quotes;
 mod values;
 
+use blocks::{styled_leaf, styled_parent};
 use header::{HeaderLine, PresetAttribute};
 use includes::IncludedText;
 use list_context::ListContext;
-use quotes::{take_quoted_paragraph_attribution, undelimited_quote};
+use quotes::{take_quoted_paragraph_attribution, undelimited_parent};
+
+/// Ends every line of the text with a break
+fn break_lines(text: &mut VecDeque<Inline>) {
+    let mut inlines = Vec::from(std::mem::take(text));
+    add_hard_breaks(&mut inlines);
+    *text = inlines.into();
+}
 
 /// An `include::` directive whose file couldn't be found or read, so it was left out
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +85,8 @@ pub struct Parser {
     attribute_place: Option<(usize, usize, usize)>,
     /// whether a blank line comes before the first cell of the open table
     table_starts_with_blank_line: bool,
+    /// whether the open table has literal or AsciiDoc columns
+    table_has_source_columns: bool,
     /// holding ground for graph blocks until it's time to push to the main graph
     block_stack: Vec<Block>,
     /// the open lists, kept off the block stack until they are complete
@@ -106,7 +118,7 @@ pub struct Parser {
     /// holding ground for block metadata, to be applied to the subsequent block
     metadata: Option<ElementMetadata>,
     /// an inline style (`[.role]`), to be applied to the span that follows it
-    inline_style: Option<ElementMetadata>,
+    inline_style: Option<Token>,
     /// counts in/out delimited blocks by line reference; allows us to warn/error if they are
     /// unclosed at the end of the document
     open_delimited_block_lines: Vec<usize>,
@@ -173,6 +185,7 @@ impl Parser {
             conditional_depth: 0,
             attribute_place: None,
             table_starts_with_blank_line: false,
+            table_has_source_columns: false,
             block_stack: vec![],
             lists: ListContext::default(),
             inline_stack: VecDeque::new(),
@@ -246,39 +259,7 @@ impl Parser {
             }
         }
 
-        // like Asciidoctor, a comment block that was never closed comments out the rest
-        self.discard_unclosed_comment();
-        // (a header can end in such a comment)
-        if self.document_header.is_some() {
-            self.check_and_move_header(&mut asg)?;
-        }
-        // add any dangling inlines
-        if self.section_title_open {
-            // a heading on the last line, with no newline to end its title
-            self.in_block_line = false;
-        }
-        self.add_inlines_to_block_stack()?;
-        self.complete_heading(&mut asg)?;
-        self.add_empty_admonition(&mut asg)?;
-        // a delimited block that was never closed runs to the end of the document
-        self.close_unclosed_blocks(&mut asg)?;
-        // and any open lists
-        self.close_lists(&mut asg)?;
-        // add any dangling blocks (most often sections); a block left open in a list item (an
-        // unclosed listing, say) goes to its item
-        while !self.block_stack.is_empty() {
-            self.add_last_block_to_graph(&mut asg)?;
-        }
-        // which leaves the lists at the top level open (inside an unclosed delimited block, a
-        // closed list goes onto the stack, so it is drained again)
-        self.close_lists(&mut asg)?;
-        while !self.block_stack.is_empty() {
-            self.add_last_block_to_graph(&mut asg)?;
-        }
-        debug_assert!(
-            self.lists.is_empty(),
-            "Lists left open inside closed blocks"
-        );
+        self.finish_blocks(&mut asg)?;
         // paragraphs and open blocks in the `comment` style are left out
         remove_commented_out(&mut asg.blocks);
         // cleanup the final tree locations and xrefs
@@ -290,6 +271,44 @@ impl Parser {
         self.resolve_titles(&mut asg)?;
         asg.consolidate();
         Ok(asg)
+    }
+
+    /// Completes the blocks that are still open at the end of the text
+    fn finish_blocks(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
+        // like Asciidoctor, a comment block that was never closed comments out the rest
+        self.discard_unclosed_comment();
+        // (a header can end in such a comment)
+        if self.document_header.is_some() {
+            self.check_and_move_header(asg)?;
+        }
+        // add any dangling inlines
+        if self.section_title_open {
+            // a heading on the last line, with no newline to end its title
+            self.in_block_line = false;
+        }
+        self.add_inlines_to_block_stack()?;
+        self.complete_heading(asg)?;
+        self.add_empty_admonition(asg)?;
+        // a delimited block that was never closed runs to the end of the document
+        self.close_unclosed_blocks(asg)?;
+        // and any open lists
+        self.close_lists(asg)?;
+        // add any dangling blocks (most often sections); a block left open in a list item (an
+        // unclosed listing, say) goes to its item
+        while !self.block_stack.is_empty() {
+            self.add_last_block_to_graph(asg)?;
+        }
+        // which leaves the lists at the top level open (inside an unclosed delimited block, a
+        // closed list goes onto the stack, so it is drained again)
+        self.close_lists(asg)?;
+        while !self.block_stack.is_empty() {
+            self.add_last_block_to_graph(asg)?;
+        }
+        debug_assert!(
+            self.lists.is_empty(),
+            "Lists left open inside closed blocks"
+        );
+        Ok(())
     }
 
     /// Forgets everything about the last document, keeping the parser's settings
@@ -310,6 +329,10 @@ impl Parser {
         if let Some((line, startcol, endcol)) = self.attribute_place {
             (token.line, token.startcol, token.endcol) = (line, startcol, endcol);
         }
+        if self.add_to_cell_source(&token) {
+            self.last_token_type = token.token_type();
+            return Ok(());
+        }
         if token.token_type() == TokenType::Conditional {
             return self.parse_conditional(&token, true, &mut IncludedText::everything(), asg);
         }
@@ -321,10 +344,18 @@ impl Parser {
         let fits_header = token.token_type().can_be_in_document_header()
             || (self.header_line == HeaderLine::Title
                 && token.token_type().can_be_in_document_title());
-        if self.document_header.is_some() && !fits_header && !self.is_comment(&token) {
+        if self.document_header.is_some()
+            && (!fits_header || token.is_indented)
+            && !self.is_comment(&token)
+        {
             self.check_and_move_header(asg)?;
         }
+        self.end_list_after_attributes(&token, asg)?;
         self.open_or_close_text_paragraph(&token, asg)?;
+        if self.closes_styled_leaf(&token) {
+            self.last_token_type = token.token_type();
+            return self.parse_delimited_leaf_block(token, asg);
+        }
         if token.token_type() == TokenType::BlockContinuation {
             self.make_text_if_not_a_continuation(&mut token, asg)?;
         }
@@ -344,14 +375,39 @@ impl Parser {
             token.literal = None;
         }
         let token_type = token.token_type();
+        if token_type == TokenType::NewLineChar && self.follows_included_line() {
+            self.last_token_type = token_type;
+            return Ok(());
+        }
         self.parse_token(token, asg)?;
         self.last_token_type = token_type;
         Ok(())
     }
 
+    /// Whether the line an include is on has ended already, in text whose newlines all count: the
+    /// file's last line ended with a newline, or there was nothing to include
+    fn follows_included_line(&self) -> bool {
+        if self.last_token_type != TokenType::Include
+            || self.open_parse_after_as_text_type.is_none()
+        {
+            return false;
+        }
+        match (self.inline_stack.back(), self.block_stack.last()) {
+            (Some(inline), _) => inline.ends_with_newline(),
+            (None, Some(Block::LeafBlock(leaf))) => {
+                leaf.last_inline().is_some_and(Inline::ends_with_newline)
+            }
+            _ => false,
+        }
+    }
+
     /// Whether this is a delimiter of the kind that the open verbatim block (or verse) has, but
     /// of another length, which makes it part of the block's text
     fn is_text_in_open_leaf(&self, token: &Token) -> bool {
+        if self.in_text_paragraph {
+            // (a paragraph has no delimiter to close it)
+            return self.open_parse_after_as_text_type == Some(token.token_type());
+        }
         matches!(
             self.block_stack.last(),
             Some(Block::LeafBlock(LeafBlock { delimiter: Some(delimiter), .. }))
@@ -364,7 +420,8 @@ impl Parser {
         if let Some(token_type) = self.open_parse_after_as_text_type {
             match token_type {
                 TokenType::QuoteVerseBlock => {
-                    if token.token_type() == TokenType::QuoteVerseBlock
+                    if [TokenType::QuoteVerseBlock, TokenType::Include]
+                        .contains(&token.token_type())
                         || token.token_type().is_markup_in_verse()
                     {
                         self.open_parse_after_as_text_type = Some(token_type);
@@ -396,13 +453,20 @@ impl Parser {
                         return Ok(());
                     }
                 }
-                TokenType::PassthroughBlock | TokenType::LiteralBlock | TokenType::CommentBlock => {
+                TokenType::PassthroughBlock => {
+                    // (includes are still included)
+                    if ![token_type, TokenType::Include].contains(&token.token_type()) {
+                        self.pass_text_through(token)?;
+                        return Ok(());
+                    }
+                }
+                TokenType::CommentBlock => {
                     if token.token_type() != token_type {
                         self.pass_text_through(token)?;
                         return Ok(());
                     }
                 }
-                TokenType::SourceBlock => {
+                TokenType::SourceBlock | TokenType::LiteralBlock => {
                     // allow callouts and includes
                     if ![token_type, TokenType::CodeCallout, TokenType::Include]
                         .contains(&token.token_type())
@@ -435,7 +499,7 @@ impl Parser {
         self.end_list_after_blank_line(token.token_type(), asg)?;
         // the start of a block ends the current list item's text, and the list too, unless a `+`
         // attached the block to the item
-        if token.token_type().ends_list_item() {
+        if token.token_type().ends_list_item() && !self.keep_list_at_attributes(&token)? {
             self.end_list_item_at_block(asg)?;
         }
 
@@ -520,6 +584,15 @@ impl Parser {
                 Ok(())
             }
             // delimited blocks
+            TokenType::OpenBlock
+                if styled_leaf(
+                    TokenType::OpenBlock,
+                    self.metadata.as_ref().and_then(ElementMetadata::style),
+                )
+                .is_some() =>
+            {
+                self.parse_delimited_leaf_block(token, asg)
+            }
             TokenType::SidebarBlock
             | TokenType::OpenBlock
             | TokenType::ExampleBlock
@@ -543,6 +616,9 @@ impl Parser {
                     return Ok(());
                 }
 
+                if let Some(metadata) = &mut self.metadata {
+                    metadata.apply_quote_credits();
+                }
                 self.parse_delimited_parent_block(token, asg)?;
                 Ok(())
             }
@@ -675,6 +751,7 @@ impl Parser {
         } else if closes_title
             || closes_section_title
             || self.last_token_type.clears_newline_after()
+            || (self.last_token_type == TokenType::Include && !self.text_goes_on())
         {
             // don't add a newline ahead of text in these cases (including the newline that ends
             // a block title line, which would otherwise be glued onto the following block's text)
@@ -683,6 +760,18 @@ impl Parser {
             self.dangling_newline = Some(token);
         }
         Ok(())
+    }
+
+    /// Whether text here would be more of the text before it. After an include, it isn't if the
+    /// file ended with a complete block
+    fn text_goes_on(&mut self) -> bool {
+        !self.inline_stack.is_empty()
+            || self.open_parse_after_as_text_type.is_some()
+            || self.lists.active(self.block_stack.len()).is_some()
+            || self
+                .block_stack
+                .last()
+                .is_some_and(|block| block.takes_inlines() && !block.is_section())
     }
 
     /// A discrete heading is its line and nothing else
@@ -859,6 +948,30 @@ impl Parser {
         }
     }
 
+    /// Whether every line of the text about to be added to a block ends with a break: the document
+    /// says so, or the block does (`[%hardbreaks]`), which only a paragraph can
+    fn has_hard_breaks(&self) -> bool {
+        let is_verbatim = self
+            .open_parse_after_as_text_type
+            .is_some_and(|mode| mode != TokenType::QuoteVerseBlock);
+        if is_verbatim {
+            return false;
+        }
+        let has_option = |metadata: Option<&ElementMetadata>| {
+            metadata.is_some_and(|metadata| metadata.has_option("hardbreaks"))
+        };
+        let in_block = match self.block_stack.last() {
+            Some(Block::LeafBlock(verse)) if self.open_parse_after_as_text_type.is_some() => {
+                has_option(verse.metadata.as_ref())
+            }
+            _ => has_option(self.metadata.as_ref()),
+        };
+        in_block
+            || ["hardbreaks-option", "hardbreaks"]
+                .iter()
+                .any(|name| self.document_attributes.is_set(name))
+    }
+
     fn add_inlines_to_block_stack(&mut self) -> Result<(), ParserError> {
         // guard
         if self.inline_stack.is_empty() {
@@ -877,10 +990,14 @@ impl Parser {
             return Ok(());
         }
 
+        let has_hard_breaks = self.has_hard_breaks();
         // the current list item's principal text
         let depth = self.block_stack.len();
         // a table cell takes all the text up to the next cell
         if let Some(cell @ Block::TableCell(_)) = self.block_stack.last_mut() {
+            if has_hard_breaks {
+                break_lines(&mut self.inline_stack);
+            }
             while let Some(inline) = self.inline_stack.pop_front() {
                 cell.push_inline(inline)?;
             }
@@ -889,6 +1006,9 @@ impl Parser {
         if let Some(scope) = self.lists.active(depth)
             && scope.principal_open
         {
+            if has_hard_breaks {
+                break_lines(&mut self.inline_stack);
+            }
             while let Some(inline) = self.inline_stack.pop_front() {
                 scope.push_principal(inline)?;
             }
@@ -900,6 +1020,9 @@ impl Parser {
             && !self.in_block_line
             && !self.force_new_block
         {
+            if has_hard_breaks {
+                break_lines(&mut self.inline_stack);
+            }
             while !self.inline_stack.is_empty() {
                 let inline = self.inline_stack.pop_front().unwrap();
                 last_block.push_inline(inline)?;
@@ -927,7 +1050,7 @@ impl Parser {
             }
         }
         self.warn_unsupported_block_macro(&para_block);
-        // a styled paragraph: an admonition (`NOTE: text`), or a quote
+        // a styled paragraph: an admonition (`NOTE: text`), or a quote, a sidebar, etc.
         let mut block = para_block;
         let styled = self.pending_admonition.is_some()
             || self
@@ -940,6 +1063,10 @@ impl Parser {
             }
             _ => None,
         };
+        // (only now, as a quoted paragraph's last line is told by the newline before it)
+        if has_hard_breaks && let Block::LeafBlock(paragraph) = &mut block {
+            add_hard_breaks(paragraph.inlines_mut());
+        }
         let mut title_dropped = pending_title.clone();
         if let Some((attribution, citation)) = attribution {
             // the attributes above are the quote's
@@ -950,7 +1077,7 @@ impl Parser {
             if let Some(citation) = citation {
                 metadata.attributes.insert("citation".to_string(), citation);
             }
-            let mut quote = undelimited_quote(Some(metadata));
+            let mut quote = undelimited_parent(ParentBlockName::Quote, Some(metadata));
             if let Some(title) = title_dropped.take() {
                 quote.title = title;
             }
@@ -968,17 +1095,19 @@ impl Parser {
         } else if let Some(ref block_metadata) = self.metadata {
             // check to see if we need to apply metadata to the para block
             let line_above = block.locations().first().map_or(0, |loc| loc.line) + 1;
-            if self.open_delimited_block_lines.last() == Some(&line_above)
-                || block_metadata.declared_type == Some(AttributeType::Quote)
-            {
-                let mut quote = undelimited_quote(None);
-                // the title belongs to the quote, not the paragraph inside it
+            let container = styled_parent(block_metadata.style()).or_else(|| {
+                (self.open_delimited_block_lines.last() == Some(&line_above))
+                    .then_some(ParentBlockName::Quote)
+            });
+            if let Some(name) = container {
+                let mut container = undelimited_parent(name, None);
+                // the title belongs to the block, not the paragraph inside it
                 if let Some(title) = title_dropped.take() {
-                    quote.title = title;
+                    container.title = title;
                 }
-                let mut quote = Block::ParentBlock(quote);
-                quote.push_block(block)?;
-                block = quote;
+                let mut container = Block::ParentBlock(container);
+                container.push_block(block)?;
+                block = container;
             }
         }
         if let Block::LeafBlock(_) = block {

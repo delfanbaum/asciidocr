@@ -684,10 +684,10 @@ Block title
 ───────────────────────────────────────────
 ....
 
-Tables:: Dim box lines, a bold header row and the title above. Columns fit their
+Tables:: Dim box lines, bold header and footer rows and the title above. Columns fit their
 content up to the page width; then the widest shrink and wrap. If a table still
 can't fit, each row becomes a list of `Header: value` lines, so nothing is cut
-off. Column widths, spans and cell alignment wait for the parser (see 0.7.1).
+off. Column widths are ignored.
 +
 ....
 Planets
@@ -978,61 +978,104 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 
 === Blocks (S–M each)
 
-* [ ] `:lang:` in the Asciidoctor-style output, which always says `lang="en"`
-* [ ] Ordered lists: `[start=4]`, `[%reversed]` and the numbering styles
+* [x] `:lang:` in the Asciidoctor-style output, which always said `lang="en"`
+* [x] Ordered lists: `[start=4]`, `[%reversed]` and the numbering styles
   (`[loweralpha]`)
-* [ ] `[literal]`, `[listing]` and `[abstract]` on a paragraph
-* [ ] `:notitle:` hides the title in the Asciidoctor-style backend, as it does in
+* [x] `[literal]` and `[listing]` on a paragraph, an open block or each other's
+  delimiters, and `[pass]` and `[verse]` on an open block
+* [x] `[abstract]`, `[sidebar]` and `[example]` on a paragraph
+* [x] `:notitle:` hides the title in the Asciidoctor-style backend, as it does in
   Asciidoctor and the HTMLBook backend
-* [ ] `[source]` on a paragraph, literal or open block makes it a listing, and
+* [x] `[source]` on a paragraph, literal or open block makes it a listing, and
   `:source-language:` makes every listing a source block
-* [ ] Callout lists: the parser should produce `ListVariant::Callout`, which is
+* [x] Callout lists: the parser should produce `ListVariant::Callout`, which is
   what the ASG schema has, and both HTML backends need to tell callout lists
   from ordered lists (*decided* 2026-12-27)
-* [ ] Table column widths (`cols="3,1,1"`), then column and row spanning (`2+|`,
-  `.2+|`), then cell alignment and styles (`a|`, `^`, `>`)
-* [ ] Checklists (`+* [x]+`, `+* [ ]+`)
-* [ ] The hardbreaks option (`[%hardbreaks]`, `:hardbreaks-option:`), for our
+* [x] Callouts work in literal blocks and paragraphs, several to a line, as `<.>`
+  and as `<!--1-->`; `\<1>` and one at the end of a paragraph's line are text
+* [x] Table column widths (`cols="3,1,1"`)
+* [x] Column and row spanning in tables (`2+|`, `.2+|`), and repeated cells (`3*|`)
+* [x] Table cell alignment and styles (`^|`, `.>|`, `h|`, `e|`, `m|`, `s|`)
+* [x] Literal and AsciiDoc cells (`l|`, `a|`)
+* [x] `[%footer]` on a table, which makes its last row a footer
+* [x] Checklists (`+* [x]+`, `+* [ ]+`)
+* [x] The hardbreaks option (`[%hardbreaks]`, `:hardbreaks-option:`), for our
   poet friends who don't want to wrap everything in `[verse]`
-* [ ] Literal paragraphs (a paragraph whose first line is indented) aren't
-  recognized; Asciidoctor makes them literal blocks, and attaches one to a list
-  item after a blank line (`+* a+`, a blank line, `  literal`)
-* [ ] A listing's text in the ASG starts with the newline after the opening
-  delimiter (`"\ncode\n"`); check against the ASG schema
-* [ ] A one-column table's implicit header isn't recognized
-* [ ] After a table in an included file, the next paragraph starts with a stray
-  newline
-* [ ] `[sidebar]`, `[abstract]`, `[example]` or `[source]` above an open block
-  (`--`) leaves it an open block; Asciidoctor makes it that kind of block
+* [x] Literal paragraphs (a paragraph whose first line is indented) weren't
+  recognized. One after a list item and a blank line is the item's (`+* a+`, a
+  blank line, `  literal`)
+* [x] A listing's text in the ASG had the newlines next to its delimiters
+  (`"\ncode\n"`), which the TCK's doesn't
+* [x] A one-column table's implicit header isn't recognized
+* [x] A verse can include a file, and a `[source]`, `[literal]` or `[verse]` paragraph
+  goes on after an include
+* [x] Code after an `include::` in a listing had a blank line before it
+* [x] After an included file that ends with a block (a table, say), a paragraph
+  directly under the include starts with a stray newline
+* [x] Text after an include wasn't in the section that the included file ends with,
+  as it is in Asciidoctor, and didn't go on with the file's last paragraph
+* [x] `[sidebar]`, `[abstract]`, `[example]` or `[quote]` above an open block
+  (`--`) left it an open block; it's that kind of block, as in Asciidoctor
+* [x] A line with only spaces or tabs on it didn't end a paragraph
+* [x] An attribute line in a list (`[loweralpha]` above a nested list) ended the
+  list. It only does with a blank line before it, or if no item follows
 
 === Inlines (S each)
 
-* [ ] Some highlights with a role (`+([.note]#text#)+`) in a long document are
-  left as text; not yet reduced to a small example. (One with a footnote, an
-  image or a line break in it was, which is fixed; check that document again)
+* [x] Some highlights with a role (`+([.note]#text#)+`) in a long document were left as
+  text: a mark directly before a `[` or `{` (`+#a#[b]+`) didn't close its span, and then the
+  marks after it were off by one. (To be checked against that document)
+* [x] A style (`[.note]`) was dropped if the mark after it turned out to be text
 
 === Robustness (S each)
 
-* [ ] A very large `lines=` range on an include (`lines=1..2147483647`) overflows
+* [x] A very large `lines=` range on an include (`lines=1..2147483647`) overflowed
   (a panic in a debug build, and nothing included in a release one), and large
-  ranges are expanded into a list of every line
-* [ ] Generating IDs for many sections with the same title is slow (quadratic)
-* [ ] `-o` naming a hard link to the input overwrites the input
+  ranges were expanded into a list of every line
+* [x] `include::` in a literal block or a passthrough (`....`, `++++`) was output as
+  text. A paragraph's text can be from a file, too (`[source,ruby]`, then
+  `include::a.rb[]`)
+* [x] `lines=` with no value included nothing, a range to the end before another
+  (`lines=4..;1`) was lost, and `lines=-1` included the whole file
+* [x] Generating IDs for many sections with the same title was slow (quadratic)
+* [x] `-o` naming a hard link to the input, or to an included file, overwrote it.
+  (Not checked on Windows, where the standard library can't tell)
 
 === DOCX (S)
 
-* [ ] DOCX: an output file that can't be written is reported with the reason
+* [x] DOCX: an output file that can't be written was reported with the reason
   twice
+
+=== GitHub issues (S each)
+
+* [x] https://github.com/delfanbaum/asciidocr/issues/52[#52]: `[epigraph, Dante,
+  Inferno]` above a quote block lost its attribution and citation, in every
+  backend, as did any style but `quote`. (The nicer epigraphs in DOCX, in
+  0.7.2, need the attribution)
+* [x] https://github.com/delfanbaum/asciidocr/issues/53[#53]: make
+  `LeafBlock::inlines_mut()` public, so that a program can change a paragraph's
+  text (an inline image's path, or a link) before rendering it
 
 === Conformance (M)
 
-* [ ] Research where the
+* [x] Research where the
   https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck[AsciiDoc TCK]
-  and the language specification stand now: what has been standardized, which
-  parts of the ASG schema are stable, and what the TCK actually tests. The
-  answer decides how much the next item is worth
-* [ ] Run the TCK through the `json` backend in CI, publish the pass count in
-  the README, and treat a drop as a regression
+  and the language specification stand (2026-12-30). Both are active, but early:
+  a few chapters are drafted, and thirteen decisions (SDRs) made. The ASG schema
+  is a draft from 2023, with no tables, footnotes, superscript, subscript, inline
+  images or hard line breaks, so our own output for those may have to change. Of
+  the TCK's 129 tests, 79 are for `ifeval` and 27 for strong text
+* [x] `ifeval::`, whose rules the specification has now decided (SDR-9)
+* [x] `{backend}`, `backend-html5` and the like, which documents ask `ifeval::` and
+  `ifdef::` about. HTMLBook is `html5` too (*decided* 2026-12-30), with a
+  `backend-htmlbook` of its own
+* [x] Columns in the ASG counted bytes, so they were off after an `é`
+* [x] A tab after a block's marker (`*`, `==`, `NOTE:`), which made it text
+* [x] The `json` backend answers the TCK's requests, as it said it did, and CI
+  shows how many tests pass (*decided* 2026-12-30: a score, which doesn't block)
+* [ ] The specification's preprocessor (SDR-10) only knows attributes from new
+  `def::` directives, not the document's own. Wait until they decide how existing
+  documents are to change
 * [ ] Spec checks against the official AsciiDoc language specification and ASG
   schema, not just the Asciidoctor docs: which blocks may carry a `title`
   (lists, description lists, paragraphs?); whether a blank line may come
@@ -1062,8 +1105,7 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   (and `Term ;; def`) a description list, while we keep it as text (see
   `description_list_mark_not_if_space_before`)
 * [ ] `pass` blocks with roles
-* [ ] List marker edge cases that differ from Asciidoctor: a tab after the
-  marker (`+*<TAB>a+`) isn't an item; six or more dots (`......`) are an
+* [ ] List marker edge cases that differ from Asciidoctor: six or more dots (`......`) are an
   ellipsis rather than a marker; `+* +` with no text, then `+* b+`, gives
   "* * b" (Asciidoctor: "** b")
 * [ ] Three or more `+` lines in a row in a list item make two paragraphs;
@@ -1075,8 +1117,6 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   goes on dropping it, as Asciidoctor does
 * [ ] A `//` line in a verse is dropped, in both forms; Asciidoctor keeps it as
   text
-* [ ] An `include::` line in a verse is output as text, in both forms;
-  Asciidoctor includes the file
 * [ ] A `+` line that opens a verse paragraph ends up as a paragraph after the
   verse; Asciidoctor keeps it as the verse's first line
 * [ ] `[TIP]` (or another admonition label) above a listing or literal block
@@ -1133,15 +1173,17 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   and for other places epigraphs go: a page of several epigraphs at the front of
   a book, for example
 
-=== GitHub issues (S each)
+=== From the 0.7.1 code review (S each)
 
-* [ ] https://github.com/delfanbaum/asciidocr/issues/52[#52]: `[epigraph, Dante,
-  Inferno]` above a quote block loses its attribution and citation, in every
-  backend; `[quote, ...]` keeps them. (Before the nicer epigraphs in DOCX, which
-  need the attribution)
-* [ ] https://github.com/delfanbaum/asciidocr/issues/53[#53]: make
-  `LeafBlock::inlines_mut()` public, so that a program can change a paragraph's
-  text (an inline image's path, or a link) before rendering it
+* [ ] In the JSON output, the text of a literal table cell (`l|`) starts at the
+  cell's `|`, where other cells' text starts after it
+* [ ] In the JSON output, an ordinary table cell that runs on to a second line
+  ends on its first one, though its text ends later
+* [ ] A conditional on an AsciiDoc cell's first line (`a|ifdef::x[]`) works;
+  Asciidoctor doesn't take it for a directive there, nor will the specification
+  (SDR-10)
+* [ ] `<!--1--> <2>` at the end of a line of code is two callouts; Asciidoctor
+  only takes the second for one, and keeps `<!--1-->` as text
 
 === From the 0.7 code review (S each)
 

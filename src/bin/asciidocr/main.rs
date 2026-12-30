@@ -2,6 +2,8 @@ mod cli;
 mod logger;
 #[cfg(feature = "term")]
 mod pager;
+#[cfg(feature = "json")]
+mod tck;
 #[cfg(feature = "term")]
 mod term;
 
@@ -11,6 +13,9 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 
 use asciidocr::{
     backends::{
@@ -103,6 +108,7 @@ fn run(args: Cli) -> Result<()> {
         parser.skip_unresolved_includes = true;
     }
 
+    parser.set_backend(&args.backend);
     for attribute in &args.attributes {
         parser.set_attribute(
             &attribute.name,
@@ -112,6 +118,16 @@ fn run(args: Cli) -> Result<()> {
     }
 
     let input = read_input(&args);
+    #[cfg(feature = "json")]
+    if matches!(args.backend, Backends::Json)
+        && args.file == "-"
+        && let Some(request) = tck::Request::read(&input)
+    {
+        request.check()?;
+        request.set_attributes(&mut parser);
+        let answer = request.answer(&parser.parse(Scanner::new(&request.contents))?)?;
+        return render_string(serde_json::to_string_pretty(&answer)?, output);
+    }
     #[cfg(feature = "term")]
     let destination = (matches!(args.backend, Backends::Term) && !args.count)
         .then(|| term::Destination::new(&args, output.clone()));
@@ -192,6 +208,11 @@ fn is_asciidoc_file(path: &Path) -> bool {
 
 /// Whether two paths name the same file; a path to nothing is no file's
 fn is_same_file(first: &Path, second: &Path) -> bool {
+    // hard links to a file have paths of their own
+    #[cfg(unix)]
+    if let (Ok(first), Ok(second)) = (fs::metadata(first), fs::metadata(second)) {
+        return first.dev() == second.dev() && first.ino() == second.ino();
+    }
     match (paths::canonicalize(first), paths::canonicalize(second)) {
         (Ok(first), Ok(second)) => first == second,
         _ => false,

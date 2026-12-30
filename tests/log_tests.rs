@@ -411,9 +411,25 @@ fn test_empty_part_warns() {
     "ifdef::[]\nx\n",
     "Line 1: ifdef::[] isn't a valid directive; ignoring it"
 )]
-#[case::ifeval(
-    "ifeval::[1 == 2]\nx\nendif::[]\n",
-    "Line 1: ifeval isn't supported; keeping the text it holds"
+#[case::malformed_ifeval(
+    "a\n\nifeval::[1 = 2]\nx\nendif::[]\n",
+    "Line 3: ifeval::[1 = 2] isn't a comparison; leaving out the text it holds"
+)]
+#[case::in_a_literal_cell(
+    "|===\nl|x\nendif::[]\ny\n|===\n",
+    "Line 3: endif::[] doesn't end a conditional; ignoring it"
+)]
+#[case::in_a_literal_column(
+    "[cols=\"1l\"]\n|===\n|x\nendif::[]\ny\n|===\n",
+    "Line 4: endif::[] doesn't end a conditional; ignoring it"
+)]
+#[case::after_a_conditional_on_a_literal_cell_first_line(
+    "|===\nl|ifdef::x[]\ny\nendif::[]\n|===\n",
+    "Line 4: endif::[] doesn't end a conditional; ignoring it"
+)]
+#[case::second_in_an_asciidoc_cell(
+    "|===\na|ifdef::x[]\ny\nendif::[]\nz\nendif::[]\n|===\n",
+    "Line 6: endif::[] doesn't end a conditional; ignoring it"
 )]
 fn test_conditionals_warn(#[case] adoc: &str, #[case] expected: &str) {
     let mut logger = logger();
@@ -578,4 +594,36 @@ fn test_braces_without_a_name_do_not_warn(#[case] adoc: &str) {
         "{html}"
     );
     assert!(!std::iter::from_fn(|| logger.pop()).any(|record| record.args().contains("attribute")));
+}
+
+#[test]
+fn test_list_start_that_is_not_a_number_warns() {
+    let mut logger = logger();
+    Parser::new_no_target_resolution(Default::default())
+        .parse(Scanner::new("text\n\n[start=x]\n. a\n"))
+        .unwrap();
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .filter(|record| record.level() == log::Level::Warn)
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert_eq!(
+        warnings,
+        ["Line 3: A list's start must be a number, not \"x\""]
+    );
+}
+
+#[test]
+fn test_table_cell_that_is_too_wide_warns() {
+    let mut logger = logger();
+    Parser::new_no_target_resolution(Default::default())
+        .parse(Scanner::new("|===\n|a |b\n3+|c\n|===\n"))
+        .unwrap();
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .filter(|record| record.level() == log::Level::Warn)
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert_eq!(
+        warnings,
+        ["Line 3: A table cell spans more columns than are left in its row"]
+    );
 }

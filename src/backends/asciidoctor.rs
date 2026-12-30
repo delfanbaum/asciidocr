@@ -10,7 +10,6 @@ use minijinja::{Environment, Value};
 use crate::errors::ConversionError;
 use crate::graph::asg::{Asg, Doctype};
 use crate::graph::blocks::Block;
-use crate::graph::lists::NumeralStyle;
 
 use super::html::{self, default_image_alt, location_key, location_key_of};
 
@@ -132,10 +131,6 @@ fn add_helpers(env: &mut Environment<'static>, graph: &Asg) {
     });
     env.add_function("footnotes", move || footnotes.lock().unwrap().clone());
     env.add_function("image_alt", |target: String| default_image_alt(&target));
-    // ordered lists are numbered by their marker (`a.` is `loweralpha`, ...)
-    env.add_function("numeral_style", |marker: String| {
-        NumeralStyle::from_marker(&marker).name()
-    });
 }
 
 fn gather_asciidoctor_templates(full_document: bool) -> Vec<(&'static str, &'static str)> {

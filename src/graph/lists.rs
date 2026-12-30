@@ -59,14 +59,59 @@ impl List {
         &self.marker
     }
 
-    /// How the list is numbered, if it is an ordered list
+    /// How the list is numbered, if it is an ordered list: as its style says (`[loweralpha]`), or
+    /// else as its marker does
     pub fn numeral_style(&self) -> Option<NumeralStyle> {
-        (self.variant == ListVariant::Ordered).then(|| NumeralStyle::from_marker(&self.marker))
+        (self.variant == ListVariant::Ordered).then(|| {
+            self.metadata
+                .as_ref()
+                .and_then(ElementMetadata::style)
+                .and_then(NumeralStyle::from_name)
+                .unwrap_or_else(|| NumeralStyle::from_marker(&self.marker))
+        })
+    }
+
+    /// The number the list says it starts at (`[start=4]`), if it does
+    pub fn start(&self) -> Option<i32> {
+        parse_start(self.metadata.as_ref()?.attributes.get("start")?)
+    }
+
+    /// Whether the numbers count down (`[%reversed]`)
+    pub fn is_reversed(&self) -> bool {
+        self.metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.has_option("reversed"))
+    }
+
+    /// Whether any of the items has a checkbox (`* [x] done`)
+    pub fn is_checklist(&self) -> bool {
+        self.items
+            .iter()
+            .any(|item| matches!(item, Block::ListItem(item) if item.checked().is_some()))
+    }
+
+    /// The number of the item at this index. Like HTML's, a reversed list without a start counts
+    /// down to 1
+    #[cfg_attr(not(any(feature = "docx", feature = "term")), allow(dead_code))]
+    pub(crate) fn item_number(&self, index: usize) -> i64 {
+        let index = i64::try_from(index).unwrap_or(i64::MAX);
+        let start = self.start().map(i64::from);
+        if self.is_reversed() {
+            let count = i64::try_from(self.items.len()).unwrap_or(i64::MAX);
+            start.unwrap_or(count).saturating_sub(index)
+        } else {
+            start.unwrap_or(1).saturating_add(index)
+        }
     }
 }
 
-/// How an ordered list is numbered. Like Asciidoctor, the style follows the marker, not the
-/// list's depth: `.` and `1.` are arabic, `..` and `a.` lower alpha, `...` and `i)` lower roman,
+/// The value of a list's `start` attribute, if it's a number
+pub(crate) fn parse_start(value: &str) -> Option<i32> {
+    value.trim().parse().ok()
+}
+
+/// How an ordered list is numbered. A style above the list says (`[loweralpha]`); without one, like
+/// Asciidoctor, it follows the marker, not the list's depth: `.` and `1.` are arabic, `..` and `a.` lower alpha, `...` and `i)` lower roman,
 /// `....` and `A.` upper alpha, `.....` and `I)` upper roman.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -81,6 +126,8 @@ pub enum NumeralStyle {
     UpperAlpha,
     /// I, II, III
     UpperRoman,
+    /// α, β, γ (no marker asks for it, only `[lowergreek]`)
+    LowerGreek,
 }
 
 impl NumeralStyle {
@@ -112,6 +159,31 @@ impl NumeralStyle {
         }
     }
 
+    /// The style with this name, as in an attribute line (`[loweralpha]`)
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "arabic" | "decimal" => Some(Self::Arabic),
+            "loweralpha" => Some(Self::LowerAlpha),
+            "lowerroman" => Some(Self::LowerRoman),
+            "upperalpha" => Some(Self::UpperAlpha),
+            "upperroman" => Some(Self::UpperRoman),
+            "lowergreek" => Some(Self::LowerGreek),
+            _ => None,
+        }
+    }
+
+    /// The `type` that an HTML `<ol>` in this style has. Arabic is the default, and HTML has
+    /// none for Greek letters
+    pub(crate) fn html_type(&self) -> Option<&'static str> {
+        match self {
+            Self::Arabic | Self::LowerGreek => None,
+            Self::LowerAlpha => Some("a"),
+            Self::LowerRoman => Some("i"),
+            Self::UpperAlpha => Some("A"),
+            Self::UpperRoman => Some("I"),
+        }
+    }
+
     /// The name Asciidoctor (and its stylesheet) uses: `arabic`, `loweralpha`, ...
     pub fn name(&self) -> &'static str {
         match self {
@@ -120,6 +192,7 @@ impl NumeralStyle {
             Self::LowerRoman => "lowerroman",
             Self::UpperAlpha => "upperalpha",
             Self::UpperRoman => "upperroman",
+            Self::LowerGreek => "lowergreek",
         }
     }
 }
@@ -129,7 +202,7 @@ impl NumeralStyle {
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum ListVariant {
-    /// A list of source code callouts (the parser doesn't produce these yet)
+    /// What the callouts in the code before it are (`<1>`)
     Callout,
     /// Numbered or lettered items
     Ordered,
@@ -180,6 +253,30 @@ impl ListItem {
 
     pub(crate) fn add_inline(&mut self, inline: Inline) {
         self.principal.push(inline)
+    }
+
+    /// Gives the item a checkbox. Like Asciidoctor, it's kept as attributes: `checkbox`, and
+    /// `checked` if it is
+    pub(crate) fn add_checkbox(&mut self, checked: bool, token: &Token) {
+        let mut metadata = ElementMetadata {
+            line: token.line,
+            location: token.locations(),
+            ..Default::default()
+        };
+        let mut set = |name: &str| metadata.attributes.insert(name.to_string(), String::new());
+        set("checkbox");
+        if checked {
+            set("checked");
+        }
+        self.metadata = Some(metadata);
+    }
+
+    /// Whether the item's checkbox is checked, if it has one (`* [x] done`, `* [ ] to do`)
+    pub fn checked(&self) -> Option<bool> {
+        let attributes = &self.metadata.as_ref()?.attributes;
+        attributes
+            .contains_key("checkbox")
+            .then(|| attributes.contains_key("checked"))
     }
 
     /// The item's own text

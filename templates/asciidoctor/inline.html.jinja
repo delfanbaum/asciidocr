@@ -47,6 +47,7 @@
     {%- set id = inline.metadata.attributes.id if inline.metadata and inline.metadata.attributes else none -%}
     {#- a mark with a role or an ID is a plain span carrying it -#}
     {%- if tag == "mark" and (roles or id) -%}{%- set tag = "span" -%}{%- endif -%}
+    {%- if "conum" in roles -%}{%- set tag = "b" -%}{%- endif -%}
     {%- if tag -%}<{{ tag }}{%- if id %} id="{{ id | escape_attr }}"{%- endif -%}{%- if roles %} class="{{ roles | join(" ") | escape_attr }}"{%- endif -%}>{%- endif -%}
     {{- render_inlines(inline.inlines) -}}
     {%- if tag -%}</{{ tag }}>{%- endif -%}

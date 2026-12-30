@@ -17,15 +17,15 @@
             {
               "name": "text",
               "type": "string",
-              "value": "\nprint(f\"Hello, {name}!\")\n",
+              "value": "print(f\"Hello, {name}!\")",
               "location": [
                 {
-                  "line": 4,
-                  "col": 5
+                  "line": 5,
+                  "col": 1
                 },
                 {
                   "line": 5,
-                  "col": 25
+                  "col": 24
                 }
               ]
             }

@@ -4,6 +4,7 @@ use std::fmt::Debug;
 
 use log::warn;
 
+use crate::backends::Backends;
 use crate::errors::ParserError;
 use crate::graph::passthrough::Passthrough;
 use crate::graph::{asg::Asg, asg::Doctype, header::Author, header::Revision, location::Location};
@@ -44,6 +45,8 @@ pub(super) struct PresetAttribute {
     value: Option<String>,
     /// Whether the document can change it
     is_default: bool,
+    /// Whether [`set_backend`](Parser::set_backend) set it, so that the next call forgets it
+    is_from_backend: bool,
 }
 
 /// An attribute entry's value, with the lines it goes on to (after a ` \\`) joined by spaces
@@ -95,7 +98,34 @@ impl Parser {
             name,
             value: value.map(str::to_string),
             is_default,
+            is_from_backend: false,
         });
+    }
+
+    /// Sets the attributes that say which format the document is for (`backend`, `basebackend`,
+    /// `backend-html5` and the like), which documents ask about in conditionals. Parsing comes
+    /// before rendering, so without this they aren't set. The document can't change them, but
+    /// [`set_attribute`](Self::set_attribute) can, after this. Calling it again forgets the last
+    /// backend's attributes, apart from any that `set_attribute` has set since.
+    ///
+    /// ```
+    /// use asciidocr::{backends::Backends, parser::Parser, scanner::Scanner};
+    ///
+    /// let mut parser = Parser::default();
+    /// parser.set_backend(&Backends::Htmlbook);
+    /// let graph = parser.parse(Scanner::new("ifdef::backend-html5[For the web.]\n"))?;
+    /// assert_eq!(graph.blocks[0].block_text().trim(), "For the web.");
+    /// # Ok::<(), asciidocr::errors::ParserError>(())
+    /// ```
+    pub fn set_backend(&mut self, backend: &Backends) {
+        self.preset_attributes
+            .retain(|preset| !preset.is_from_backend);
+        for (name, value) in backend.attributes() {
+            self.set_attribute(name, Some(value), false);
+            if let Some(preset) = self.preset_attributes.last_mut() {
+                preset.is_from_backend = true;
+            }
+        }
     }
 
     /// Starts a document with the attributes from [`set_attribute`](Self::set_attribute)

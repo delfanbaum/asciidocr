@@ -732,6 +732,28 @@ fn test_epigraph() {
     );
 }
 
+/// Any quote block's second and third attributes say who it's by, whatever its style (#52)
+#[rstest]
+#[case::epigraph("epigraph, A, B", "data-type=\"epigraph\"", "A, B")]
+#[case::author_only("epigraph, A", "data-type=\"epigraph\"", "A")]
+#[case::source_only("epigraph,,B", "data-type=\"epigraph\"", "B")]
+#[case::role(".epigraph, A, B", "class=\"epigraph\"", "A, B")]
+#[case::no_style(", A, B", "", "A, B")]
+#[case::named(
+    "epigraph, attribution=A, citation=B",
+    "data-type=\"epigraph\"",
+    "A, B"
+)]
+fn test_quote_credits(#[case] attributes: &str, #[case] tag: &str, #[case] credits: &str) {
+    let html = render_htmlbook_embedded_from_str(&format!("[{attributes}]\n____\nx\n____\n"));
+    assert_html_eq(
+        &html,
+        &format!(
+            "<blockquote {tag}><p>x</p><p data-type=\"attribution\">{credits}</p></blockquote>"
+        ),
+    );
+}
+
 #[test]
 fn test_a_file_included_twice_has_unique_ids() {
     let dir = tempfile::tempdir().unwrap();
@@ -926,5 +948,122 @@ fn test_email() {
         r#"<p><a href="mailto:me@example.com?subject=Hi%2C%20S%26T&amp;body=A%20message">Me</a>
         <a href="mailto:me@example.com?cc=a@b.co&amp;subject=Hi">Me</a>
         <a href="https://a.com">write to me@example.com now</a></p>"#,
+    );
+}
+
+/// A style makes an open block or a paragraph another kind of block
+#[rstest]
+#[case::sidebar(
+    ".T\n[sidebar]\n--\na\n--\n",
+    "<aside data-type=\"sidebar\"><h1>T</h1><p>a</p></aside>"
+)]
+#[case::sidebar_paragraph("[sidebar]\na\n", "<aside data-type=\"sidebar\"><p>a</p></aside>")]
+#[case::example("[example]\na\n", "<div data-type=\"example\"><p>a</p></div>")]
+#[case::quote(
+    "[quote,A]\n--\na\n--\n",
+    "<blockquote><p>a</p><p data-type=\"attribution\">A</p></blockquote>"
+)]
+#[case::abstract_block("[abstract]\n--\na\n--\n", "<div class=\"abstract\"><p>a</p></div>")]
+#[case::abstract_paragraph("[abstract]\na\n", "<div class=\"abstract\"><p>a</p></div>")]
+#[case::admonition("[NOTE]\n--\na\n--\n", "<div data-type=\"note\"><p>a</p></div>")]
+fn test_styled_blocks(#[case] adoc: &str, #[case] expected: &str) {
+    assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
+}
+
+/// An ordered list has its attributes' numbering; how `..` is numbered is up to the stylesheet
+#[rstest]
+#[case::plain(". a\n", "<ol><li><p>a</p></li></ol>")]
+#[case::marker(".. a\n", "<ol><li><p>a</p></li></ol>")]
+#[case::style("[loweralpha]\n. a\n", "<ol type=\"a\"><li><p>a</p></li></ol>")]
+#[case::start("[start=4]\n. a\n", "<ol start=\"4\"><li><p>a</p></li></ol>")]
+#[case::bad_start("[start=x]\n. a\n", "<ol><li><p>a</p></li></ol>")]
+#[case::reversed(
+    "[%reversed]\n. a\n",
+    "<ol reversed=\"reversed\"><li><p>a</p></li></ol>"
+)]
+fn test_list_numbering(#[case] adoc: &str, #[case] expected: &str) {
+    assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
+}
+
+#[test]
+fn test_checklist() {
+    assert_html_eq(
+        &render_htmlbook_embedded_from_str("[.r]\n* [x] a\n* [ ] b\n* c\n"),
+        "<ul class=\"checklist r\"><li><p>&#10003; a</p></li><li><p>&#10063; b</p></li>\
+         <li><p>c</p></li></ul>",
+    );
+}
+
+/// A callout list keeps its class when it has roles of its own
+#[test]
+fn test_callout_list_with_a_role() {
+    let html = render_htmlbook_embedded_from_str("----\na <1>\n----\n[.r]\n<1> x\n");
+    assert_html_eq(
+        &select(&html, "ol"),
+        "<ol class=\"colist r\"><li><p>x</p></li></ol>",
+    );
+}
+
+#[rstest]
+#[case::footer(
+    "[%footer]\n|===\n|a\n|b\n|===\n",
+    "<table><tbody><tr><td>a</td></tr></tbody><tfoot><tr><td>b</td></tr></tfoot></table>"
+)]
+#[case::header_and_footer(
+    "[%header%footer]\n|===\n|a\n|b\n|===\n",
+    "<table><thead><tr><th>a</th></tr></thead><tfoot><tr><td>b</td></tr></tfoot></table>"
+)]
+fn test_table_footer(#[case] adoc: &str, #[case] expected: &str) {
+    assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
+}
+
+/// Only a table whose `cols` has widths says how wide its columns are
+#[rstest]
+#[case::widths(
+    "[cols=\"3,1\"]\n|===\n|a |b\n|===\n",
+    "<colgroup><col style=\"width: 75%\"/><col style=\"width: 25%\"/></colgroup>"
+)]
+#[case::automatic(
+    "[cols=\"~,25%\"]\n|===\n|a |b\n|===\n",
+    "<colgroup><col/><col style=\"width: 25%\"/></colgroup>"
+)]
+#[case::even("[cols=\"2*\"]\n|===\n|a |b\n|===\n", "")]
+#[case::autowidth("[%autowidth,cols=\"3,1\"]\n|===\n|a |b\n|===\n", "")]
+fn test_table_column_widths(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_htmlbook_embedded_from_str(adoc);
+    assert_html_eq(&select(&html, "colgroup"), expected);
+}
+
+#[test]
+fn test_table_spans() {
+    assert_html_eq(
+        &render_htmlbook_embedded_from_str("|===\n2+|a .2+|b\n2*|c\n|===\n"),
+        "<table><tr><td colspan=\"2\">a </td><td rowspan=\"2\">b</td></tr>\
+         <tr><td>c</td><td>c</td></tr></table>",
+    );
+}
+
+#[rstest]
+#[case::alignment(
+    "|===\n^.>|a\n|===\n",
+    "<td style=\"text-align: center; vertical-align: bottom\">a</td>"
+)]
+#[case::header("|===\nh|a\n|===\n", "<th>a</th>")]
+#[case::strong("|===\ns|a\n|===\n", "<td><strong>a</strong></td>")]
+#[case::column(
+    "[cols=\">e\"]\n|===\n|a\n|===\n",
+    "<td style=\"text-align: right\"><em>a</em></td>"
+)]
+fn test_table_cell_styles(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_htmlbook_embedded_from_str(adoc);
+    assert_html_eq(&select(&html, "td, th"), expected);
+}
+
+#[test]
+fn test_table_cells_with_blocks() {
+    let html = render_htmlbook_embedded_from_str("|===\na|* x\n\ny\nl|  z *z*\n  zz\n|===\n");
+    assert_html_eq(
+        &select(&html, "td"),
+        "<td><ul><li><p>x</p></li></ul><p>y</p></td><td><pre>  z *z*\n  zz</pre></td>",
     );
 }

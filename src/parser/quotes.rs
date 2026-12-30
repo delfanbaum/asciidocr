@@ -1,5 +1,6 @@
-//! Verses, passthroughs and quotes written without delimiters: a paragraph under `[verse]` or
-//! `[pass]`, and a quoted paragraph (`"text"`, then `-- Author, Title`). A paragraph under `[quote]` needs no more than
+//! Verses, verbatim text and quotes written without delimiters: a paragraph under `[verse]`,
+//! `[source]`, `[listing]`, `[literal]` or `[pass]`, one that is indented (which is literal text),
+//! and a quoted paragraph (`"text"`, then `-- Author, Title`). A paragraph under `[quote]` needs no more than
 //! to be wrapped in a quote when it is complete.
 
 use crate::errors::ParserError;
@@ -7,17 +8,20 @@ use crate::graph::{
     asg::Asg,
     blocks::{Block, LeafBlock, LeafBlockForm, LeafBlockName, ParentBlock, ParentBlockName},
     inlines::{Inline, InlineLiteralName},
-    metadata::{AttributeType, ElementMetadata},
+    metadata::ElementMetadata,
     substitutions::decode_references,
 };
-use crate::scanner::{Token, TokenKind, TokenType};
+use crate::scanner::{Token, TokenKind, TokenType, includes_asciidoc};
 
 use super::Parser;
+use super::blocks::text_mode;
 
 impl Parser {
-    /// Called with each token, before it is parsed: opens a verse (or passthrough) paragraph at the
-    /// first line of text under `[verse]` (or `[pass]`), and closes it at a blank line, or at a
-    /// line that starts another block. In between, its lines are text, as in the delimited block.
+    /// Called with each token, before it is parsed: opens a verse (or verbatim) paragraph at the
+    /// first line of text under `[verse]` (or `[source]`, `[pass]`, ...), and closes it at a blank
+    /// line, or at a line that starts another block, which in a listing or a literal paragraph
+    /// is only a `+`. In between, its lines are text, as in the delimited block. An indented
+    /// paragraph is literal text without a style.
     pub(super) fn open_or_close_text_paragraph(
         &mut self,
         token: &Token,
@@ -29,57 +33,108 @@ impl Parser {
                 .lists
                 .get(self.block_stack.len().saturating_sub(1))
                 .is_some();
+            let is_indented = matches!(
+                self.block_stack.last(),
+                Some(Block::LeafBlock(leaf)) if leaf.is_indented()
+            );
+            let is_verbatim = !is_indented
+                && matches!(
+                    self.open_parse_after_as_text_type,
+                    Some(TokenType::SourceBlock | TokenType::LiteralBlock)
+                );
             let ends = match token_type {
                 TokenType::NewLineChar => self.last_token_type == TokenType::NewLineChar,
-                TokenType::Eof => true,
+                // (the end of an included file isn't the end of the document)
+                TokenType::Eof => self.active_includes.is_empty(),
+                _ if is_verbatim => token_type == TokenType::BlockContinuation,
+                TokenType::BlockContinuation if is_indented => true,
                 TokenType::UnorderedListItem
                 | TokenType::OrderedListItem
                 | TokenType::BlockContinuation => in_list,
+                _ if token.is_admonition_label_line() => is_indented,
                 TokenType::BlockAnchor | TokenType::ElementAttributes => true,
                 token_type => token_type.kind() == TokenKind::Delimiter,
             };
             if ends {
                 self.close_text_paragraph(asg)?;
             }
-        } else if let Some(name) = self.starts_text_paragraph(token_type) {
-            self.open_text_paragraph(name, token)?;
+        } else if let Some(name) = self.starts_text_paragraph(token) {
+            self.open_text_paragraph(name, LeafBlockForm::Paragraph, token)?;
+        } else if self.starts_literal_paragraph(token) {
+            // in a list, it belongs to the current item, without a `+`
+            if let Some(scope) = self.lists.active(self.block_stack.len()) {
+                scope.attach_next = true;
+                scope.after_blank = false;
+            }
+            self.open_text_paragraph(LeafBlockName::Literal, LeafBlockForm::Indented, token)?;
         }
         Ok(())
     }
 
-    fn starts_text_paragraph(&self, token_type: TokenType) -> Option<LeafBlockName> {
-        let metadata = self.metadata.as_ref()?;
-        let is_pass = metadata
-            .attributes
-            .get("positional_1")
-            .is_some_and(|style| style == "pass");
-        let name = match metadata.declared_type {
-            Some(AttributeType::Verse) => LeafBlockName::Verse,
-            None if is_pass => LeafBlockName::Pass,
+    /// Whether this is the first line of a paragraph, and indented. (It isn't literal text if it is
+    /// a list item's text, or a term's, or if a style says what it is)
+    fn starts_literal_paragraph(&self, token: &Token) -> bool {
+        const STYLES: [&str; 8] = [
+            "quote",
+            "sidebar",
+            "example",
+            "abstract",
+            "partintro",
+            "normal",
+            "comment",
+            "stem",
+        ];
+        token.is_indented
+            && self.open_parse_after_as_text_type.is_none()
+            && self.pending_admonition.is_none()
+            && !self.block_title_open
+            && !self.section_title_open
+            && !self.in_open_table()
+            && self.inline_stack.is_empty()
+            && self
+                .lists
+                .get(self.block_stack.len())
+                .is_none_or(|scope| scope.after_blank || scope.attach_next)
+            && !self
+                .metadata
+                .as_ref()
+                .and_then(ElementMetadata::style)
+                .is_some_and(|style| STYLES.contains(&style))
+    }
+
+    pub(super) fn starts_text_paragraph(&self, token: &Token) -> Option<LeafBlockName> {
+        let name = match self.metadata.as_ref()?.style()? {
+            "verse" => LeafBlockName::Verse,
+            "pass" => LeafBlockName::Pass,
+            "source" | "listing" => LeafBlockName::Listing,
+            "literal" => LeafBlockName::Literal,
             _ => return None,
         };
+        let is_verbatim = matches!(name, LeafBlockName::Listing | LeafBlockName::Literal);
         let starts = self.open_parse_after_as_text_type.is_none()
             && !self.block_title_open
-            && token_type.starts_styled_paragraph();
+            && (token.token_type().starts_styled_paragraph()
+                || is_verbatim
+                    && token.token_type() == TokenType::Include
+                    && !includes_asciidoc(&token.lexeme))
+            && !(is_verbatim
+                && (token.token_type().kind() == TokenKind::Heading
+                    || token.is_admonition_label_line()
+                    || self.in_open_table()));
         starts.then_some(name)
     }
 
     fn open_text_paragraph(
         &mut self,
         name: LeafBlockName,
+        form: LeafBlockForm,
         token: &Token,
     ) -> Result<(), ParserError> {
-        let text_mode = match name {
-            LeafBlockName::Pass => TokenType::PassthroughBlock,
-            _ => TokenType::QuoteVerseBlock,
-        };
-        let mut paragraph = LeafBlock::new(
-            name,
-            LeafBlockForm::Paragraph,
-            None,
-            token.locations(),
-            vec![],
-        );
+        let text_mode = text_mode(&name);
+        if name == LeafBlockName::Listing {
+            self.apply_listing_attributes();
+        }
+        let mut paragraph = LeafBlock::new(name, form, None, token.locations(), vec![]);
         if let Some(title) = self.block_title.take() {
             paragraph.title = title;
         }
@@ -94,20 +149,27 @@ impl Parser {
     }
 
     fn close_text_paragraph(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
-        self.in_text_paragraph = false;
-        self.open_parse_after_as_text_type = None;
         self.force_new_block = false;
         self.add_inlines_to_block_stack()?;
+        self.in_text_paragraph = false;
+        self.open_parse_after_as_text_type = None;
         self.dangling_newline = None;
         match self.block_stack.pop() {
             Some(mut paragraph) => {
                 // (a verse's last newline isn't in its text)
                 if let Block::LeafBlock(leaf) = &mut paragraph
-                    && leaf.name == LeafBlockName::Pass
+                    && leaf.name != LeafBlockName::Verse
                     && let Some(Inline::InlineLiteral(last)) = leaf.inlines_mut().last_mut()
-                    && last.value().ends_with('\n')
                 {
-                    last.remove_from_end(1);
+                    // (text from a file ends with a newline of its own)
+                    while last.value().ends_with('\n') {
+                        last.remove_from_end(1);
+                    }
+                }
+                if let Block::LeafBlock(leaf) = &mut paragraph
+                    && leaf.is_indented()
+                {
+                    leaf.remove_indentation();
                 }
                 self.complete_block(paragraph, asg)
             }
@@ -116,11 +178,14 @@ impl Parser {
     }
 }
 
-/// An empty quote written without delimiters, to hold a paragraph
-pub(super) fn undelimited_quote(metadata: Option<ElementMetadata>) -> ParentBlock {
-    let mut quote = ParentBlock::new(ParentBlockName::Quote, None, "".to_string(), vec![], vec![]);
-    quote.metadata = metadata;
-    quote
+/// An empty quote (or sidebar, etc.) written without delimiters, to hold a paragraph
+pub(super) fn undelimited_parent(
+    name: ParentBlockName,
+    metadata: Option<ElementMetadata>,
+) -> ParentBlock {
+    let mut parent = ParentBlock::new(name, None, "".to_string(), vec![], vec![]);
+    parent.metadata = metadata;
+    parent
 }
 
 /// Takes the quotation marks and the attribution line off a quoted paragraph, as Asciidoctor

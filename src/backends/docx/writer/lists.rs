@@ -13,7 +13,8 @@ use crate::graph::{
 };
 
 use crate::backends::docx::numbering::{
-    LEVELS, bullet_abstract_numbering, level_indent, ordered_abstract_numbering,
+    BULLETS, CHECKBOXES, LEVELS, bullet_abstract_numbering, level_indent,
+    ordered_abstract_numbering,
 };
 use crate::backends::docx::styles::DocumentStyles;
 
@@ -40,22 +41,21 @@ impl DocxWriter {
         Ok(())
     }
 
-    /// Each list gets its own numbering, so that an ordered list starts at 1, and its items are
-    /// numbered at the list's depth
+    /// Each list gets its own numbering, so that an ordered list starts at its own number, and its
+    /// items are numbered at the list's depth. Word can't count down, so in a reversed list each
+    /// item has a numbering that starts at the item's number
     pub(super) fn add_list(&mut self, docx: &mut Docx, list: &List) -> Result<(), DocxRenderError> {
         let numbering = self.next_numbering_id;
         self.next_numbering_id += 1;
         let abstract_numbering = match list.variant {
             ListVariant::Ordered | ListVariant::Callout => {
-                let style = NumeralStyle::from_marker(list.marker());
-                let definition = ordered_abstract_numbering(numbering, style);
-                append(docx, |docx| docx.add_abstract_numbering(definition));
+                define_ordered_numbering(docx, list, numbering, 0);
                 numbering
             }
             ListVariant::Unordered => match self.bullet_numbering {
                 Some(id) => id,
                 None => {
-                    let definition = bullet_abstract_numbering(numbering);
+                    let definition = bullet_abstract_numbering(numbering, BULLETS);
                     append(docx, |docx| docx.add_abstract_numbering(definition));
                     self.bullet_numbering = Some(numbering);
                     numbering
@@ -68,9 +68,22 @@ impl DocxWriter {
 
         // (a nested list, written among these items, puts the numbering back when it ends)
         self.context.numbering = numbering;
-        for item in list.items.iter() {
+        for (index, item) in list.items.iter().enumerate() {
+            if index > 0 && list.variant == ListVariant::Ordered && list.is_reversed() {
+                let numbering = self.next_numbering_id;
+                self.next_numbering_id += 1;
+                define_ordered_numbering(docx, list, numbering, index);
+                append(docx, |docx| {
+                    docx.add_numbering(Numbering::new(numbering, numbering))
+                });
+                self.context.numbering = numbering;
+            }
             match (item, &list.variant) {
                 (Block::ListItem(item), ListVariant::Unordered) => {
+                    self.context.numbering = match item.checked() {
+                        Some(checked) => self.checkbox_numbering(docx, checked),
+                        None => numbering,
+                    };
                     self.add_list_item(docx, item, DocumentStyles::ListParagraph)?
                 }
                 (Block::ListItem(item), _) => {
@@ -80,6 +93,23 @@ impl DocxWriter {
             }
         }
         Ok(())
+    }
+
+    /// The numbering that has a checkbox for a bullet, which is defined when it's first needed
+    fn checkbox_numbering(&mut self, docx: &mut Docx, checked: bool) -> usize {
+        let kind = usize::from(checked);
+        if let Some(id) = self.checkbox_numbering[kind] {
+            return id;
+        }
+        let id = self.next_numbering_id;
+        self.next_numbering_id += 1;
+        let definition = bullet_abstract_numbering(id, [CHECKBOXES[kind]; 3]);
+        append(docx, |docx| {
+            docx.add_abstract_numbering(definition)
+                .add_numbering(Numbering::new(id, id))
+        });
+        self.checkbox_numbering[kind] = Some(id);
+        id
     }
 
     pub(super) fn add_list_item(
@@ -215,4 +245,13 @@ impl DocxWriter {
             para.property.line_spacing = Some(LineSpacing::new().line(240).after(240));
         }
     }
+}
+
+/// Defines the numbering of an ordered list, from the item at `index` on (Word has no numbers below
+/// 0)
+fn define_ordered_numbering(docx: &mut Docx, list: &List, id: usize, index: usize) {
+    let style = list.numeral_style().unwrap_or(NumeralStyle::Arabic);
+    let start = usize::try_from(list.item_number(index)).unwrap_or(0);
+    let definition = ordered_abstract_numbering(id, style, start);
+    append(docx, |docx| docx.add_abstract_numbering(definition));
 }

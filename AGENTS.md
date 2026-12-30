@@ -18,7 +18,8 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
 - `src/parser/`: consumes tokens and builds the `Asg`. It uses stacks for blocks and inlines,
   and it resolves includes, attributes and targets. Lists (description lists too) stay off the
   block stack while they are open, in `src/parser/list_context.rs`; its module docs explain the
-  scopes.
+  scopes. Table cells that can be literal or AsciiDoc (`l|`, `a|`) keep their source until the
+  table closes, and then have a parser of their own (`src/parser/cells.rs`).
 - `src/graph/`: the ASG types (`asg`, `blocks`, `header`, `inlines`, `lists`, `location`,
   `metadata`, `substitutions`). They roughly follow the official Asciidoc ASG schema and are all
   `serde`-serializable. That serialization is how the JSON/TCK output and the templates work.
@@ -32,7 +33,8 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   `Backends` enum in `backends/mod.rs` is also the CLI's `--backend` value enum.
 - `src/errors.rs`: every error type, defined with `thiserror`.
 - `src/bin/asciidocr/`: the CLI (`clap` derive in `cli.rs`), and for `term` its options
-  (`term.rs`) and the handoff to the person's pager (`pager.rs`; we don't write one).
+  (`term.rs`) and the handoff to the person's pager (`pager.rs`; we don't write one), and for
+  `json` the answers to the AsciiDoc TCK's requests (`tck.rs`).
 - `templates/`: HTML templates, embedded at compile time with `include_str!`. Changing a
   template requires a rebuild.
 - `python/`: the Python bindings (PyO3, built with maturin), a workspace member of its own that

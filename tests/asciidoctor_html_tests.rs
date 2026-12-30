@@ -19,6 +19,7 @@ use rstest::rstest;
 #[case::book("asciidoctor-html/book")]
 #[case::toc_left("asciidoctor-html/toc-left")]
 #[case::toc_book("asciidoctor-html/toc-book")]
+#[case::notitle("asciidoctor-html/notitle")]
 fn test_full_documents(#[case] fn_pattern: &str) {
     let adoc_fn = format!("{}.adoc", fn_pattern);
     let html_fn = format!("{}.html", fn_pattern);
@@ -47,6 +48,22 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::ids_and_roles("asciidoctor-html/embedded/ids-and-roles")]
 #[case::footnotes("asciidoctor-html/embedded/footnotes")]
 #[case::verse_attribution("asciidoctor-html/embedded/verse-attribution")]
+#[case::quote_credits("asciidoctor-html/embedded/quote-credits")]
+#[case::verbatim_paragraphs("asciidoctor-html/embedded/verbatim-paragraphs")]
+#[case::verbatim_styles("asciidoctor-html/embedded/verbatim-styles")]
+#[case::source_language("asciidoctor-html/embedded/source-language")]
+#[case::styled_open_blocks("asciidoctor-html/embedded/styled-open-blocks")]
+#[case::styled_paragraphs("asciidoctor-html/embedded/styled-paragraphs")]
+#[case::literal_paragraphs("asciidoctor-html/embedded/literal-paragraphs")]
+#[case::list_numbering("asciidoctor-html/embedded/list-numbering")]
+#[case::checklists("asciidoctor-html/embedded/checklists")]
+#[case::callouts("asciidoctor-html/embedded/callouts")]
+#[case::table_footers("asciidoctor-html/embedded/table-footers")]
+#[case::table_widths("asciidoctor-html/embedded/table-widths")]
+#[case::table_spans("asciidoctor-html/embedded/table-spans")]
+#[case::table_cell_styles("asciidoctor-html/embedded/table-cell-styles")]
+#[case::table_cell_blocks("asciidoctor-html/embedded/table-cell-blocks")]
+#[case::hardbreaks("asciidoctor-html/embedded/hardbreaks")]
 #[case::preamble("asciidoctor-html/embedded/preamble")]
 #[case::no_preamble("asciidoctor-html/embedded/no-preamble")]
 #[case::escaping("asciidoctor-html/embedded/escaping")]
@@ -96,6 +113,7 @@ fn test_full_documents(#[case] fn_pattern: &str) {
 #[case::section_numbers_book("asciidoctor-html/embedded/section-numbers-book")]
 #[case::section_numbers("asciidoctor-html/embedded/section-numbers")]
 #[case::conditionals("asciidoctor-html/embedded/conditionals")]
+#[case::ifeval("asciidoctor-html/embedded/ifeval")]
 #[case::unset_attributes("asciidoctor-html/embedded/unset-attributes")]
 #[case::curly_quotes("asciidoctor-html/embedded/curly-quotes")]
 #[case::escaped_bracket("asciidoctor-html/embedded/escaped-bracket")]
@@ -367,4 +385,27 @@ fn test_revision_attributes(#[case] header: &str, #[case] expected: &str) {
 fn test_attributes_in_attribute_lists(#[case] body: &str, #[case] expected: &str) {
     let html = render_asciidoctor_embedded_from_str(&format!("= T\n:toc: macro\n:x: y\n\n{body}"));
     assert!(html.contains(expected), "{html}");
+}
+
+#[rstest]
+#[case::default("= T\n\nx\n", "<html lang=\"en\">")]
+#[case::set("= T\n:lang: de\n\nx\n", "<html lang=\"de\">")]
+#[case::escaped(":lang: d\"e\n\nx\n", "<html lang=\"d&quot;e\">")]
+#[case::none("= T\n:nolang:\n\nx\n", "<html>")]
+fn test_language(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}
+
+/// The parts of a passthrough's text (an included file, say) keep the newlines between them
+#[test]
+fn test_include_in_a_passthrough() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("x.html"), "x\n").unwrap();
+    let adoc = "++++\n<pre>\ninclude::x.html[]\n</pre>\n++++\n";
+    let graph = asciidocr::parser::Parser::new(directory.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new(adoc))
+        .unwrap();
+    let html = asciidocr::backends::asciidoctor::render_asciidoctor_html_embedded(&graph).unwrap();
+    assert!(html.contains("<pre>\nx\n</pre>"), "{html}");
 }

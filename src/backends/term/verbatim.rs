@@ -1,8 +1,10 @@
 //! Blocks whose line breaks are kept: code, verse and passthroughs
 
+use anstyle::Style;
 use unicode_width::UnicodeWidthStr;
 
 use crate::graph::blocks::{Block, LeafBlock};
+use crate::graph::inlines::Inline;
 
 use super::block::{Renderer, attribute};
 use super::inline::{Context, decode};
@@ -69,6 +71,23 @@ impl Renderer<'_> {
         }
         lines.push(Line::new(vec![Run::new("─".repeat(width), style::DIM)]));
         lines
+    }
+
+    /// Text whose line breaks and spaces are kept, in a table's cell
+    pub(super) fn preformatted(
+        &mut self,
+        inlines: &[Inline],
+        width: usize,
+        base: Style,
+    ) -> Vec<Line> {
+        let context = Context {
+            verbatim: true,
+            ..Context::new(base)
+        };
+        split_lines(&self.runs(inlines, context))
+            .iter()
+            .flat_map(|line| cut(line, width, 0, false))
+            .collect()
     }
 
     /// Passthrough content, as written

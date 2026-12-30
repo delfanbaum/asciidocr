@@ -1,9 +1,10 @@
 pub mod common;
 use std::fs;
 
+use common::html::{assert_html_eq, select};
 use common::{
     assert_parsed_doc_matches_expected_asg, assert_parsed_doc_matches_expected_asg_from_str,
-    parsed_text, render_asciidoctor_embedded_from_str,
+    parsed_asg, parsed_text, render_asciidoctor_embedded_from_str,
 };
 use rstest::rstest;
 
@@ -430,7 +431,7 @@ fn test_nested_spans(#[case] adoc: &str, #[case] expected: &str) {
 #[case::before_a_quote("a...\"", "a&#8230;&#8203;\"")]
 #[case::two_dots("a.. b", "a.. b")]
 #[case::escaped("a\\... b", "a... b")]
-#[case::in_a_listing("----\na...b\n----\n", "\na...b\n")]
+#[case::in_a_listing("----\na...b\n----\n", "a...b")]
 fn test_ellipsis(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(parsed_text(adoc), expected);
 }
@@ -441,7 +442,7 @@ fn test_ellipsis(#[case] adoc: &str, #[case] expected: &str) {
 #[case::text_on_the_next_line("a <<x,\nb>> d", "a b d")]
 #[case::another_paragraph("a <<x,b\n\nc>> d", "a <<x,bc>> d")]
 #[case::list_item("* a <<x,b\n* c>> d", "a <<x,bc>> d")]
-#[case::listing("----\na <<x,b\nc>> d\n----", "\na <<x,b\nc>> d\n")]
+#[case::listing("----\na <<x,b\nc>> d\n----", "a <<x,b\nc>> d")]
 fn test_references_over_lines(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(parsed_text(adoc), expected);
 }
@@ -524,7 +525,7 @@ fn test_backslash_escapes(#[case] adoc: &str, #[case] expected: &str) {
 // (a section's blocks come before its title in the JSON)
 #[case::ending_a_heading("== a --\n\nb", "ba &#8212;")]
 #[case::three_dashes("a ---\nb", "a ---\nb")]
-#[case::in_a_listing("----\na --\n----\n", "\na --\n")]
+#[case::in_a_listing("----\na --\n----\n", "a --")]
 fn test_em_dash_at_line_edges(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(parsed_text(adoc), expected);
 }
@@ -607,8 +608,8 @@ fn test_mark_before_hyphen_only_closes(#[case] adoc: &str, #[case] expected: &st
 #[rstest]
 #[case::escaped("a \\[[x]] b", "a [[x]] b")]
 #[case::escaped_macro("a \\anchor:x[] b", "a anchor:x[] b")]
-#[case::escaped_in_a_listing("----\n\\[[x]]\n----", "\n\\[[x]]\n")]
-#[case::in_a_listing("----\na [[x]]\n----", "\na [[x]]\n")]
+#[case::escaped_in_a_listing("----\n\\[[x]]\n----", "\\[[x]]")]
+#[case::in_a_listing("----\na [[x]]\n----", "a [[x]]")]
 #[case::index("a[[0]]", "a[[0]]")]
 #[case::test_command("if [[ -f x ]]", "if [[ -f x ]]")]
 #[case::unclosed("a [[x] b", "a [[x] b")]
@@ -635,7 +636,7 @@ fn test_inline_anchor_in_the_graph() {
 
 /// Links whose text looks like it has attributes or ends in `^`, where they aren't a link's
 #[rstest]
-#[case::in_a_listing("----\nlink:a[b^]\n----", "\nlink:a[b^]\n")]
+#[case::in_a_listing("----\nlink:a[b^]\n----", "link:a[b^]")]
 #[case::in_a_passthrough("pass:[link:a[b^]]", "link:a[b^]")]
 #[case::over_a_block("link:a[b\n----\nc^]\n----", "link:a[b")]
 #[case::arrow("link:a[b => c]", "b &#8658; c")]
@@ -675,7 +676,7 @@ fn test_link_with_attributes_locations() {
 /// their separators
 #[rstest]
 #[case::over_paragraphs("a +++b\n\nc+++ d", "paragraph \"a +++b\" paragraph \"c+++ d\"")]
-#[case::over_a_block("+++a\n----\nb+++\n----", "paragraph \"+++a\" listing \"\nb+++\n\"")]
+#[case::over_a_block("+++a\n----\nb+++\n----", "paragraph \"+++a\" listing \"b+++\"")]
 #[case::over_cells(
     "|===\n|+++a|b+++\n|===",
     "table(tableCell \"+++a\", tableCell \"b+++\")"
@@ -847,7 +848,7 @@ fn test_quoted_positional_attributes(#[case] line: &str) {
 fn test_no_continued_attributes_in_a_listing() {
     assert_eq!(
         common::block_outline("----\n:a: b \\\n----\n\nc\n"),
-        "listing \"\n:a: b \\\n\" paragraph \"c\""
+        "listing \":a: b \\\" paragraph \"c\""
     );
 }
 
@@ -1039,4 +1040,63 @@ fn test_columns_of_links_from_attributes(#[case] line: &str, #[case] expected: &
     let entries = ":u: https://a.b\n:v: see https://a.b[T] now\n:p: pass:q[<b>*x*]";
     let adoc = format!("{entries}\n\n{line}\n");
     assert_eq!(columns(&adoc), expected);
+}
+
+/// A mark can close a span right before a bracket or a brace, as before other punctuation
+#[rstest]
+#[case::highlight("#c#[x] #a#\n", "<mark>c</mark>[x] <mark>a</mark>")]
+#[case::strong("*c*[x]\n", "<strong>c</strong>[x]")]
+#[case::before_a_style(
+    "[.s]#t#[.q]*r*\n",
+    "<span class=\"s\">t</span><strong class=\"q\">r</strong>"
+)]
+#[case::reference("_c_{empty}.\n", "<em>c</em>.")]
+#[case::not_an_opening_mark("a*[x] b*\n", "a*[x] b*")]
+fn test_marks_before_brackets(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_embedded_from_str(adoc);
+    assert_html_eq(&select(&html, "p"), &format!("<p>{expected}</p>"));
+}
+
+/// A style before a mark that turns out to be text is text too
+#[rstest]
+#[case::cannot_close("#c [.r]#a#\n", "<mark>c [.r]#a</mark>")]
+#[case::closing("#c [.r]#\n", "<mark>c [.r]</mark>")]
+#[case::never_closed("a [.r]#b\n", "a [.r]#b")]
+#[case::closed_around("*b [.r]#a* c\n", "<strong>b [.r]#a</strong> c")]
+#[case::before_a_space("a [.r]# b\n", "a [.r]# b")]
+fn test_style_before_text(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_embedded_from_str(adoc);
+    assert_html_eq(&select(&html, "p"), &format!("<p>{expected}</p>"));
+}
+
+/// Columns count characters, not bytes, whatever the text is part of
+#[rstest]
+#[case::text("*b*é\n", &[("*b*é", 1, 4)])]
+#[case::before_a_span("é *b* c\n", &[("é ", 1, 2), ("b", 4, 4), (" c", 6, 7)])]
+#[case::in_a_span("*é* b\n", &[("é", 2, 2), (" b", 4, 5)])]
+#[case::link_text("é https://a.com[ü *b*] c\n", &[("é ", 1, 2), ("ü ", 17, 18), ("b", 20, 20), (" c", 23, 24)])]
+#[case::link_attributes("é https://a.com[ü,role=é] c\n", &[("é ", 1, 2), ("ü", 17, 17), (" c", 26, 27)])]
+#[case::cross_reference("é <<a,ü *b*>> c\n", &[("é ", 1, 2), ("ü ", 7, 8), ("b", 10, 10), (" c", 14, 15)])]
+#[case::list_item("* é *b*\n", &[("é ", 3, 4), ("b", 6, 6)])]
+#[case::attribute_link(":u: https://a.com\n\n{u}/é[ü *b*]\n", &[("ü ", 7, 8), ("b", 10, 10)])]
+#[case::table_cell("|===\n|é *b* |ü\n|===\n", &[("é ", 2, 3), ("b", 5, 5), (" ", 7, 7), ("ü", 9, 9)])]
+#[case::asciidoc_cell("|===\na|é *b*\n|===\n", &[("é ", 3, 4), ("b", 6, 6)])]
+#[case::indented_term("\u{a0}\u{3000}é:: b\n", &[("b", 7, 7), ("é", 3, 3)])]
+#[case::second_line("é\nü *b*\n", &[("é\nü ", 1, 2), ("b", 4, 4)])]
+fn test_columns_count_characters(#[case] adoc: &str, #[case] expected: &[(&str, u64, u64)]) {
+    fn texts(node: &serde_json::Value, found: &mut Vec<(String, u64, u64)>) {
+        if let Some(value) = node["value"].as_str() {
+            let col = |end: usize| node["location"][end]["col"].as_u64().unwrap();
+            found.push((value.to_string(), col(0), col(1)));
+        }
+        match node {
+            serde_json::Value::Object(fields) => fields.values().for_each(|v| texts(v, found)),
+            serde_json::Value::Array(items) => items.iter().for_each(|v| texts(v, found)),
+            _ => {}
+        }
+    }
+    let mut found = vec![];
+    texts(&serde_json::to_value(parsed_asg(adoc)).unwrap(), &mut found);
+    let found: Vec<_> = found.iter().map(|(v, a, b)| (v.as_str(), *a, *b)).collect();
+    assert_eq!(found, expected);
 }

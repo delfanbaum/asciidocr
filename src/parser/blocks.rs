@@ -6,15 +6,15 @@ use std::collections::VecDeque;
 use log::warn;
 
 use crate::graph::asg::Doctype;
-use crate::scanner::{Token, TokenType};
+use crate::scanner::{Token, TokenKind, TokenType, width};
 use crate::{errors::ParserError, scanner::Scanner};
 use crate::{
     graph::metadata::target_and_attrs_from_token,
     graph::{
         asg::Asg,
         blocks::{
-            Block, BlockMacro, BlockMacroName, Break, Heading, LeafBlock, LeafBlockName,
-            ParentBlock, Section, TableCell,
+            Block, BlockMacro, BlockMacroName, Break, CellSource, Heading, LeafBlock,
+            LeafBlockName, ParentBlock, ParentBlockName, Section, TableCell,
         },
         header::Header,
         location::Location,
@@ -36,8 +36,47 @@ fn warn_unclosed(block: &Block) {
 fn is_closed_by(block: &Block, delimiter: &ParentBlock) -> bool {
     matches!(
         block,
-        Block::ParentBlock(open) if open == delimiter && open.delimiter == delimiter.delimiter
+        // (its style may have made it another kind than its delimiter does)
+        Block::ParentBlock(open)
+            if !open.delimiter.is_empty() && open.delimiter == delimiter.delimiter
     )
+}
+
+/// The kind of block that this style makes of an open block or a paragraph, which hold other blocks.
+/// (An abstract is an open block in the ASG)
+pub(super) fn styled_parent(style: Option<&str>) -> Option<ParentBlockName> {
+    match style? {
+        "quote" => Some(ParentBlockName::Quote),
+        "sidebar" => Some(ParentBlockName::Sidebar),
+        "example" => Some(ParentBlockName::Example),
+        "abstract" => Some(ParentBlockName::Open),
+        _ => None,
+    }
+}
+
+/// The kind of verbatim block (or verse) that this style makes of a block with this delimiter, if
+/// it isn't the delimiter's own
+pub(super) fn styled_leaf(delimiter: TokenType, style: Option<&str>) -> Option<LeafBlockName> {
+    match (delimiter, style?) {
+        (TokenType::OpenBlock | TokenType::LiteralBlock, "source" | "listing") => {
+            Some(LeafBlockName::Listing)
+        }
+        (TokenType::OpenBlock | TokenType::SourceBlock, "literal") => Some(LeafBlockName::Literal),
+        (TokenType::OpenBlock, "pass") => Some(LeafBlockName::Pass),
+        (TokenType::OpenBlock, "verse") => Some(LeafBlockName::Verse),
+        _ => None,
+    }
+}
+
+/// How the text of this kind of block is read (see `open_parse_after_as_text_type`): as in a block
+/// with this kind of delimiter
+pub(super) fn text_mode(name: &LeafBlockName) -> TokenType {
+    match name {
+        LeafBlockName::Listing => TokenType::SourceBlock,
+        LeafBlockName::Literal => TokenType::LiteralBlock,
+        LeafBlockName::Pass => TokenType::PassthroughBlock,
+        _ => TokenType::QuoteVerseBlock,
+    }
 }
 
 /// The deepest section level, an `h6` in HTML
@@ -362,6 +401,36 @@ impl Parser {
         self.add_to_block_stack_or_graph(asg, Block::BlockMacro(block))
     }
 
+    /// Works out what the attributes above a listing say about it
+    pub(super) fn apply_listing_attributes(&mut self) {
+        if let Some(metadata) = &mut self.metadata {
+            metadata.apply_listing_style();
+        }
+        // (a comment block is parsed as a listing, but has no use for a language)
+        if self.open_parse_after_as_text_type != Some(TokenType::CommentBlock)
+            && let Some(language) = self.document_attributes.get("source-language")
+            && !language.is_empty()
+        {
+            self.metadata
+                .get_or_insert_default()
+                .set_default_language(language);
+        }
+    }
+
+    /// Whether this is the closing delimiter of a block whose style makes it another kind than its
+    /// delimiter does (`[source]` above `....`, say)
+    pub(super) fn closes_styled_leaf(&self, token: &Token) -> bool {
+        token.token_type().kind() == TokenKind::Delimiter
+            && self
+                .open_parse_after_as_text_type
+                .is_some_and(|mode| mode != token.token_type())
+            && matches!(
+                self.block_stack.last(),
+                Some(Block::LeafBlock(LeafBlock { delimiter: Some(delimiter), .. }))
+                    if *delimiter == token.text()
+            )
+    }
+
     pub(super) fn parse_delimited_leaf_block(
         &mut self,
         token: Token,
@@ -373,6 +442,9 @@ impl Parser {
             match self.block_stack.pop() {
                 Some(mut open_leaf) => {
                     open_leaf.add_locations(token.locations().clone());
+                    if let Block::LeafBlock(leaf) = &mut open_leaf {
+                        leaf.trim_delimiter_newlines();
+                    }
                     self.complete_block(open_leaf, asg)?;
                     self.open_parse_after_as_text_type = None;
                     Ok(())
@@ -380,8 +452,17 @@ impl Parser {
                 None => Err(ParserError::OpenParse(token.line)),
             }
         } else {
-            self.open_parse_after_as_text_type = Some(token.token_type());
-            let mut block = LeafBlock::new_from_token(token)?;
+            let style = self.metadata.as_ref().and_then(ElementMetadata::style);
+            let mut block = match styled_leaf(token.token_type(), style) {
+                Some(name) => {
+                    self.open_parse_after_as_text_type = Some(text_mode(&name));
+                    LeafBlock::new_delimited_block(token, name)
+                }
+                None => {
+                    self.open_parse_after_as_text_type = Some(token.token_type());
+                    LeafBlock::new_from_token(token)?
+                }
+            };
             // a pending block title belongs to this block (and must not linger, or it will
             // swallow the inlines that follow)
             if let Some(title) = self.block_title.take() {
@@ -390,10 +471,8 @@ impl Parser {
             // the block is open (it takes the text that follows), so even after a `+` it stays
             // on the stack until it closes; only then is it attached
             self.open_pending_admonition();
-            if block.name == LeafBlockName::Listing
-                && let Some(metadata) = &mut self.metadata
-            {
-                metadata.apply_listing_style();
+            if block.name == LeafBlockName::Listing {
+                self.apply_listing_attributes();
             }
             self.push_block_to_stack(Block::LeafBlock(block))?;
             // note that we're to just add
@@ -439,6 +518,12 @@ impl Parser {
                 .map(|start| start.file.clone())
                 .unwrap_or_default(),
         );
+        let style = self.metadata.as_ref().and_then(ElementMetadata::style);
+        if block.name == ParentBlockName::Open
+            && let Some(name) = styled_parent(style)
+        {
+            block.name = name;
+        }
         // the attributes above are the admonition's, if there is one
         if let Some(admonition) = &mut self.pending_admonition
             && let Some(metadata) = self.metadata.take()
@@ -446,7 +531,13 @@ impl Parser {
             admonition.metadata = Some(metadata).filter(|metadata| !metadata.is_empty());
         }
         self.open_pending_admonition();
-        self.push_block_to_stack(Block::ParentBlock(block))
+        self.push_block_to_stack(Block::ParentBlock(block))?;
+        if let Some(Block::ParentBlock(block)) = self.block_stack.last()
+            && block.name == ParentBlockName::Table
+        {
+            self.table_has_source_columns = block.has_source_columns();
+        }
+        Ok(())
     }
 
     /// Whether a delimited block with this one's delimiter is still open
@@ -526,6 +617,7 @@ impl Parser {
         if delimited_block.is_table() {
             let starts_with_blank_line = std::mem::take(&mut self.table_starts_with_blank_line);
             delimited_block.consolidate_table_info(starts_with_blank_line)?;
+            self.parse_cell_sources(&mut delimited_block, asg)?;
         }
         self.complete_block(delimited_block, asg)
     }
@@ -553,9 +645,12 @@ impl Parser {
     pub(super) fn close_unclosed_blocks(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
         // a verbatim block (a listing, say) is the innermost one
         if self.open_parse_after_as_text_type.is_some()
-            && let Some(leaf) = self.block_stack.last()
+            && let Some(leaf) = self.block_stack.last_mut()
         {
             warn_unclosed(leaf);
+            if let Block::LeafBlock(leaf) = leaf {
+                leaf.trim_delimiter_newlines();
+            }
             // inside other blocks, it is complete before they are
             if !self.open_delimited_block_lines.is_empty()
                 && let Some(mut leaf) = self.block_stack.pop()
@@ -603,16 +698,29 @@ impl Parser {
         token: Token,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
-        // take the token text, which begins with a `|`, and then use everything after
-        let cell_contents = token.text()[1..].replace("\\|", "|");
+        // the text after the cell's `|`, which can have a specifier (`2+`) before it
+        let text = token.text();
+        let (specifier, contents) = text.split_once('|').unwrap_or(("", &text));
+        let cell_contents = contents.replace("\\|", "|");
         let cell_line = token.first_location().line;
-        let cell_col = token.first_location().col;
+        let cell_col = token.first_location().col + width(specifier);
 
         // text on the lines since the last cell is the rest of that cell's
         if matches!(self.block_stack.last(), Some(Block::TableCell(_))) {
             self.add_inlines_to_block_stack()?;
         }
-        self.push_block_to_stack(Block::TableCell(TableCell::new_from_token(token)))?;
+        let mut cell = TableCell::new_from_token(token);
+        if self.table_has_source_columns || cell.asks_for_source() {
+            cell.source = Some(CellSource {
+                text: contents.to_string(),
+                column: cell_col,
+                last_line: cell_line,
+                kept_ends: vec![],
+            });
+            self.dangling_newline = None;
+            return self.push_block_to_stack(Block::TableCell(cell));
+        }
+        self.push_block_to_stack(Block::TableCell(cell))?;
 
         // create new inlines from the stack, clearing any dangling newlines
         self.dangling_newline = None;

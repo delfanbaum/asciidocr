@@ -376,3 +376,85 @@ fn test_images_directory() {
     let rendered = plain(":imagesdir: pics\n\nimage::a.png[]\n");
     assert_eq!(rendered, "[image: a] (pics/a.png)\n");
 }
+
+#[rstest]
+#[case::start("[start=9]\n. a\n. b\n", "9.  a\n10. b\n")]
+#[case::style("[upperroman,start=3]\n. a\n", "III. a\n")]
+#[case::reversed("[%reversed]\n. a\n. b\n", "2. a\n1. b\n")]
+#[case::reversed_start("[%reversed,start=1]\n. a\n. b\n", "1. a\n0. b\n")]
+fn test_list_numbering(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(plain(adoc), expected);
+}
+
+#[test]
+fn test_checklist() {
+    let rendered = plain("* [x] a\n* [ ] b\n* c\n");
+    assert_eq!(rendered, "☑ a\n☐ b\n• c\n");
+}
+
+#[test]
+fn test_table_footer() {
+    let expected = "\
+┌───┐
+│ a │
+├───┤
+│ b │
+╞═══╡
+│ c │
+└───┘
+";
+    assert_eq!(plain("[%footer]\n|===\n|a\n|b\n|c\n|===\n"), expected);
+}
+
+#[test]
+fn test_table_spans() {
+    let adoc = "[%header]\n|===\n2+|a |b\n.2+|c |d |e\n2+|a wide cell over two\n|===\n";
+    let expected = "\
+┌───────┬──────────────────┐
+│ a     │ b                │
+╞═══╤═══╪══════════════════╡
+│ c │ d │ e                │
+│   ├───┴──────────────────┤
+│   │ a wide cell over two │
+└───┴──────────────────────┘
+";
+    assert_eq!(plain(adoc), expected);
+}
+
+#[test]
+fn test_table_alignment() {
+    let adoc = "[cols=\"^,>\"]\n|===\n|centered |right\n|ab |c\n|===\n";
+    let expected = "\
+┌──────────┬───────┐
+│ centered │ right │
+├──────────┼───────┤
+│    ab    │     c │
+└──────────┴───────┘
+";
+    assert_eq!(plain(adoc), expected);
+}
+
+/// Blocks are laid out twice to fit their cell, but are only counted once
+#[test]
+fn test_table_cells_with_blocks() {
+    let adoc =
+        "|===\na|* one\n* twofootnote:[note]\n|x\nl|  a\n b\n|===\n\nlast.footnote:[other]\n";
+    let expected = "\
+┌──────────┐
+│ • one    │
+│ • two[1] │
+├──────────┤
+│ x        │
+├──────────┤
+│   a      │
+│  b       │
+└──────────┘
+
+last.[2]
+
+────────────────
+[1] note
+[2] other
+";
+    assert_eq!(plain(adoc), expected);
+}

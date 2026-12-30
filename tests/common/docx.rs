@@ -191,6 +191,20 @@ pub fn docx_paragraphs(adoc: &str) -> Vec<DocxParagraph> {
 
 /// The number format of a numbering's level, from numbering.xml
 pub fn number_format(adoc: &str, num_id: &str, level: &str) -> Option<String> {
+    numbering_value(adoc, num_id, level, "numFmt")
+}
+
+/// The bullet (or the pattern of the number) of a numbering's level, from numbering.xml
+pub fn number_text(adoc: &str, num_id: &str, level: &str) -> Option<String> {
+    numbering_value(adoc, num_id, level, "lvlText")
+}
+
+/// The number that a numbering's level starts at, from numbering.xml
+pub fn number_start(adoc: &str, num_id: &str, level: &str) -> Option<String> {
+    numbering_value(adoc, num_id, level, "start")
+}
+
+fn numbering_value(adoc: &str, num_id: &str, level: &str, name: &str) -> Option<String> {
     let numbering = rendered_docx_part(adoc, "word/numbering.xml");
     let doc = roxmltree::Document::parse(&numbering).unwrap();
     let attr = |n: roxmltree::Node, name: &str| {
@@ -212,7 +226,7 @@ pub fn number_format(adoc: &str, num_id: &str, level: &str) -> Option<String> {
     let lvl = abstract_num.children().find(|n| {
         n.is_element() && n.tag_name().name() == "lvl" && attr(*n, "ilvl").as_deref() == Some(level)
     })?;
-    val(lvl, "numFmt")
+    val(lvl, name)
 }
 
 pub fn numbering_of(paragraphs: &[DocxParagraph], text: &str) -> (String, String) {

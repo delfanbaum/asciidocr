@@ -13,6 +13,8 @@ use std::sync::Mutex;
 use crate::errors::ConversionError;
 use crate::graph::asg::{Asg, Doctype};
 use crate::graph::blocks::Block;
+use crate::graph::lists::{NumeralStyle, parse_start};
+use crate::graph::tables::{self, Sections};
 use crate::graph::toc::{Toc, parse_levels};
 
 /// Escapes the characters that would otherwise be read as markup when placed in HTML text.
@@ -38,8 +40,7 @@ fn escape_attr(text: &str) -> String {
 }
 
 /// The styles of an open block that Asciidoctor makes it something else, rather than a class
-const OPEN_BLOCK_STYLES: [&str; 11] = [
-    "abstract",
+const OPEN_BLOCK_STYLES: [&str; 10] = [
     "example",
     "literal",
     "pass",
@@ -52,7 +53,7 @@ const OPEN_BLOCK_STYLES: [&str; 11] = [
     "normal",
 ];
 
-/// The class an open block gets from a style we don't know (`[aside]`), if it has one
+/// The class an open block gets from its style (`[abstract]`, or one we don't know), if it has one
 fn open_block_style(block: &Value) -> Option<String> {
     let style = block
         .get_attr("metadata")
@@ -64,6 +65,116 @@ fn open_block_style(block: &Value) -> Option<String> {
     let style = style.as_str()?.trim();
     let usable = !style.is_empty() && !OPEN_BLOCK_STYLES.contains(&style);
     usable.then(|| style.to_string())
+}
+
+/// A block's attribute, as the templates see the block
+fn attribute(block: &Value, name: &str) -> Option<String> {
+    let attributes = block
+        .get_attr("metadata")
+        .ok()?
+        .get_attr("attributes")
+        .ok()?;
+    attributes.get_attr(name).ok()?.as_str().map(str::to_string)
+}
+
+/// Whether a block has this option (`%name`, or in `options=`)
+fn has_option(block: &Value, name: &str) -> bool {
+    let options = block
+        .get_attr("metadata")
+        .and_then(|metadata| metadata.get_attr("options"))
+        .and_then(|options| options.try_iter())
+        .is_ok_and(|mut options| options.any(|option| option.as_str() == Some(name)));
+    options
+        || ["options", "opts"]
+            .into_iter()
+            .filter_map(|key| attribute(block, key))
+            .any(|value| value.split([',', ' ']).any(|option| option.trim() == name))
+}
+
+/// What an `<ol>` says about its numbers: its `style` (the one the list was given, whether or not
+/// we know it, or else its marker's), the `type` for the style, `start` and `reversed`. The `type`
+/// is left out if only the marker says so (`from_marker`)
+fn list_numbering(block: &Value) -> Value {
+    let marker = block.get_attr("marker").ok();
+    let from_marker =
+        NumeralStyle::from_marker(marker.as_ref().and_then(Value::as_str).unwrap_or_default());
+    let given = attribute(block, "positional_1").filter(|style| !style.is_empty());
+    let html_type = match &given {
+        Some(style) => NumeralStyle::from_name(style),
+        None => Some(from_marker),
+    }
+    .and_then(|style| style.html_type());
+    context! {
+        from_marker => given.is_none(),
+        style => given.unwrap_or_else(|| from_marker.name().to_string()),
+        type => html_type,
+        start => attribute(block, "start").and_then(|start| parse_start(&start)),
+        reversed => has_option(block, "reversed"),
+    }
+}
+
+/// A table's rows, each a list of cells, as its `head`, `body` and `foot`
+fn table_sections(table: &Value) -> Value {
+    let cells: Vec<Value> = table
+        .get_attr("blocks")
+        .and_then(|cells| cells.try_iter())
+        .map(|cells| cells.collect())
+        .unwrap_or_default();
+    let columns = attribute(table, "cols")
+        .and_then(|columns| columns.parse().ok())
+        .unwrap_or(1);
+    let span = |cell: &Value, name: &str| {
+        let span = cell.get_attr(name).ok();
+        span.and_then(|span| span.as_usize()).unwrap_or(1)
+    };
+    let spans = cells
+        .iter()
+        .map(|cell| (span(cell, "colspan"), span(cell, "rowspan")));
+    let rows: Vec<Value> = tables::rows(&tables::place(spans, columns))
+        .into_iter()
+        .map(|row| Value::from(cells[row].to_vec()))
+        .collect();
+    let sections = Sections::new(
+        rows,
+        has_option(table, "header"),
+        has_option(table, "footer"),
+    );
+    // each column's width, as a percentage, or none
+    let given = table
+        .get_attr("column_widths")
+        .ok()
+        .filter(|widths| !widths.is_undefined())
+        .and_then(|widths| widths.try_iter().ok());
+    let widths: Vec<Option<f64>> = if has_option(table, "autowidth") {
+        vec![None; columns.max(1)]
+    } else if let Some(given) = given {
+        given.map(|width| f64::try_from(width).ok()).collect()
+    } else {
+        tables::even_widths(columns.max(1))
+    };
+    let widths: Vec<Option<String>> = widths
+        .into_iter()
+        .map(|width| width.map(|width| width.to_string()))
+        .collect();
+    let one_row = |row: Option<Value>| row.into_iter().collect::<Vec<_>>();
+    context! {
+        widths,
+        head => one_row(sections.head),
+        body => sections.body,
+        foot => one_row(sections.foot),
+    }
+}
+
+/// Whether a list item's checkbox is checked, or none if it doesn't have one
+fn checked(item: &Value) -> Option<bool> {
+    attribute(item, "checkbox").map(|_| attribute(item, "checked").is_some())
+}
+
+/// Whether any of a list's items has a checkbox
+fn is_checklist(list: &Value) -> bool {
+    list.get_attr("items")
+        .and_then(|items| items.try_iter())
+        .is_ok_and(|mut items| items.any(|item| checked(&item).is_some()))
 }
 
 /// Where a block starts, as a key to find it by
@@ -177,6 +288,12 @@ pub(super) fn render(
         warn!("{message}");
         String::new()
     });
+    let language = graph
+        .language
+        .clone()
+        .filter(|language| !language.is_empty())
+        .unwrap_or_else(|| "en".to_string());
+    env.add_function("language", move || language.clone());
     // a section's ID: the one it was given, or the one the parser generated (see
     // `crate::graph::ids`); none if `sectids` is unset
     let section_ids = section_ids_by_location(graph);
@@ -210,6 +327,13 @@ pub(super) fn render(
     // The parser leaves special characters in text as they were written (and makes character
     // references of replacements, which must not be escaped again), so templates escape text and
     // attribute values themselves
+    env.add_function("has_option", |block: Value, name: String| {
+        has_option(&block, &name)
+    });
+    env.add_function("table_sections", |table: Value| table_sections(&table));
+    env.add_function("checked", |item: Value| checked(&item));
+    env.add_function("is_checklist", |list: Value| is_checklist(&list));
+    env.add_function("list_numbering", |block: Value| list_numbering(&block));
     env.add_filter("escape_text", |text: String| escape_text(&text));
     env.add_filter("escape_attr", |text: String| escape_attr(&text));
     // (minijinja's own `trim` does both ends)

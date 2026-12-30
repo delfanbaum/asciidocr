@@ -3,16 +3,15 @@
 use std::{
     fmt::Debug,
     fs,
+    ops::RangeInclusive,
     path::{Path, PathBuf},
     str::FromStr,
 };
 
 use log::{info, warn};
-use once_cell::sync::Lazy;
-use regex::Regex;
 
 use crate::paths;
-use crate::scanner::{Token, TokenType};
+use crate::scanner::{Token, TokenType, is_asciidoc_file};
 use crate::{
     errors::{ParserError, ScannerError},
     scanner::Scanner,
@@ -24,14 +23,10 @@ use super::{Parser, UnresolvedInclude};
 /// How deeply includes can nest (Asciidoctor's `max-include-depth`)
 const MAX_INCLUDE_DEPTH: usize = 64;
 
-static RE_LINE_RANGES: Lazy<Regex> = Lazy::new(|| Regex::new(r#"([^,;]*)"#).unwrap());
-
 /// Which part of a file an include asks for, and how it is parsed
 pub(super) struct IncludedText {
-    /// The lines asked for, if some were
-    lines: Vec<i32>,
-    /// Whether everything after the last of them is, too
-    to_end: bool,
+    /// The ranges of lines asked for, if some were
+    lines: Vec<RangeInclusive<usize>>,
     /// The tags asked for, if some were
     tags: Vec<String>,
     /// The tag that the current line is in, of those asked for
@@ -45,7 +40,6 @@ impl IncludedText {
     pub(super) fn everything() -> Self {
         IncludedText {
             lines: vec![],
-            to_end: false,
             tags: vec![],
             current_tag: None,
             is_asciidoc: true,
@@ -59,12 +53,8 @@ impl IncludedText {
 
     /// Whether this token, the file's next one, is included
     fn includes(&mut self, token: &Token) -> bool {
-        if !self.lines.is_empty() {
-            if !self.lines.contains(&(token.line as i32)) {
-                return false;
-            } else if self.to_end && &(token.line as i32) >= self.lines.last().unwrap() {
-                self.lines.clear()
-            }
+        if !self.lines.is_empty() && !self.lines.iter().any(|range| range.contains(&token.line)) {
+            return false;
         }
         if !self.tags.is_empty() {
             if token.token_type() == TokenType::StartTag
@@ -148,13 +138,7 @@ impl Parser {
                 offsets_levels = true;
             }
             if let Some(value) = metadata.attributes.get("lines") {
-                included_text.lines = extract_page_ranges(value);
-                if let Some(line) = included_text.lines.last()
-                    && *line == -1
-                {
-                    included_text.to_end = true;
-                    included_text.lines.pop();
-                }
+                included_text.lines = line_ranges(value);
             }
             if let Some(value) = metadata.attributes.get("tag") {
                 included_text.tags.push(value.clone());
@@ -213,13 +197,8 @@ impl Parser {
         asg.documents.add(&self.file_directory().join(&target));
         self.file_stack.push(target.clone());
 
-        let current_block_stack_len = self.block_stack.len();
-
         // Are we including another asciidoc file that should be scanned and parsed?
-        if matches!(
-            target.split('.').next_back().unwrap_or(""),
-            "adoc" | "asciidoc" | "txt" // note that per the spec we parse txt as asciidoc
-        ) {
+        if is_asciidoc_file(&target) {
             included_text.is_asciidoc = true;
         }
 
@@ -235,17 +214,12 @@ impl Parser {
         scanner.set_table_delimiter(self.open_table_delimiter());
         self.parse_included_text(scanner, &mut included_text, asg)?;
 
-        // clean up inlines
-        self.add_inlines_to_block_stack()?;
-
-        // get the blocks stack back to where it was; inside a delimited block, though, the blocks
-        // from the include wait on the stack, in order, for its closing delimiter to collect them
-        while self.block_stack.len() > current_block_stack_len
-            && self.open_delimited_block_lines.is_empty()
-        {
-            self.add_last_block_to_graph(asg)?
+        // (a listing's text has a part for each file)
+        if self.open_parse_after_as_text_type.is_some() {
+            self.add_inlines_to_block_stack()?;
         }
-        // ...then pop the file off the stack
+        // (what the file ends with stays open: as in Asciidoctor, its lines are the document's, so
+        // what follows the include can be in its last section, or more of its last paragraph)
         self.file_stack.pop();
         self.active_includes.pop();
         if offsets_levels {
@@ -307,35 +281,30 @@ where
     }
 }
 
-/// Extracts included page ranges from the "lines=" attribute of an include directive
-fn extract_page_ranges(ranges_str: &str) -> Vec<i32> {
-    let mut ranges: Vec<i32> = vec![];
-
-    let mut captured_ranges = RE_LINE_RANGES.captures_iter(ranges_str).peekable();
-    while let Some(range) = captured_ranges.next() {
-        let (range_str, [_]) = range.extract();
-        let parts: Vec<&str> = range_str.split("..").collect();
-        if !parts.is_empty() {
-            let start = parts[0].parse::<i32>().unwrap_or(0);
-            if parts.len() == 2 {
-                // if there is an end value
-                if let Ok(mut end) = parts[1].parse::<i32>() {
-                    if end == -1 {
-                        // if we're reading to the end, read to the end
-                        ranges.push(start);
-                        ranges.push(-1);
-                    } else {
-                        end += 1; // because we want an inclusive range 
-                        ranges.extend(start..end)
-                    }
-                } else if captured_ranges.peek().is_none() {
-                    ranges.push(start);
-                    ranges.push(-1); // signals that we read to the end
-                }
-            } else {
-                ranges.push(start);
+/// The ranges of lines in an include's `lines=` attribute (`1..3;7;10..`). They stay ranges, as one
+/// can be far longer than the file. As in Asciidoctor, a value that asks for no lines (it's empty,
+/// or its ranges run backwards) gives none, which includes the whole file
+fn line_ranges(value: &str) -> Vec<RangeInclusive<usize>> {
+    value
+        .split([',', ';'])
+        .filter(|part| !part.trim().is_empty())
+        .map(|part| match part.split_once("..") {
+            // no end, or a negative one, is the end of the file
+            Some((start, end)) => {
+                line_number(start).unwrap_or(0)..=line_number(end).unwrap_or(usize::MAX)
             }
-        }
-    }
-    ranges
+            None => {
+                let line = line_number(part).unwrap_or(0);
+                line..=line
+            }
+        })
+        .filter(|range| !range.is_empty())
+        .collect()
+}
+
+/// A line number, if this is one; one too large to hold is past the end of any file
+fn line_number(text: &str) -> Option<usize> {
+    let text = text.trim();
+    let is_number = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    is_number.then(|| text.parse().unwrap_or(usize::MAX))
 }

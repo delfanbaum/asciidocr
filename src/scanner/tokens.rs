@@ -4,6 +4,8 @@ use crate::errors::TokenError;
 use crate::graph::location::Location;
 use crate::graph::references::can_be_target;
 
+use super::width;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Produced by the Scanner; contains the text, location information about itself, and what
 /// file it came from (helpful when sorting out `include::` directives... and because its required
@@ -23,6 +25,9 @@ pub struct Token {
     pub(crate) can_close: bool,
     /// Whether a constrained mark can only close a span: it is text if none of its kind is open
     pub(crate) close_only: bool,
+    /// Whether this starts a line of text that is indented, which makes it a literal paragraph if it
+    /// is the first line of one
+    pub(crate) is_indented: bool,
 }
 
 impl Default for Token {
@@ -38,6 +43,7 @@ impl Default for Token {
             file_stack: vec![],
             can_close: true,
             close_only: false,
+            is_indented: false,
         }
     }
 }
@@ -64,6 +70,7 @@ impl Token {
             file_stack,
             can_close: true,
             close_only: false,
+            is_indented: false,
         }
     }
 
@@ -87,6 +94,7 @@ impl Token {
             file_stack: vec![],
             can_close: true,
             close_only: false,
+            is_indented: false,
         }
     }
 
@@ -101,6 +109,7 @@ impl Token {
             file_stack,
             can_close: true,
             close_only: false,
+            is_indented: false,
         }
     }
 
@@ -139,7 +148,7 @@ impl Token {
         bracket.literal = Some("]".to_string());
         if newlines > 0 {
             bracket.line += newlines;
-            bracket.endcol = self.lexeme.rsplit('\n').next().map_or(1, str::len);
+            bracket.endcol = self.lexeme.rsplit('\n').next().map_or(1, width);
         }
         bracket.startcol = bracket.endcol;
         bracket
@@ -159,8 +168,8 @@ impl Token {
             part.token_type = TokenType::Text;
             part.lexeme = self.lexeme[from..to].to_string();
             part.literal = Some(part.lexeme.clone());
-            part.startcol = self.startcol + from;
-            part.endcol = self.startcol + to.saturating_sub(1);
+            part.startcol = self.startcol + width(&self.lexeme[..from]);
+            part.endcol = self.startcol + width(&self.lexeme[..to]).saturating_sub(1);
             part
         };
         (part(0, at), part(at, self.lexeme.len()))
@@ -178,8 +187,8 @@ impl Token {
             part.token_type = token_type;
             part.lexeme = self.lexeme[from..to].to_string();
             part.literal = Some(part.lexeme.clone());
-            part.startcol = self.startcol + from;
-            part.endcol = (self.startcol + to).saturating_sub(1);
+            part.startcol = self.startcol + width(&self.lexeme[..from]);
+            part.endcol = (self.startcol + width(&self.lexeme[..to])).saturating_sub(1);
             part
         };
         let mut ellipsis = part(TokenType::CharRef, indent, indent + 3);

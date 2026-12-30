@@ -1,9 +1,11 @@
 use std::{fs, path::PathBuf};
 
 use asciidocr::{
+    backends::htmlbook::render_htmlbook_embedded,
     graph::{
         asg::{Asg, Doctype},
         blocks::Block,
+        inlines::Inline,
     },
     parser::Parser,
     scanner::Scanner,
@@ -484,6 +486,37 @@ fn test_set_attributes_are_kept_between_documents() {
     assert_eq!(text("{x} {y}\n"), "1 {y}");
 }
 
+/// What one backend set is forgotten when another is set
+#[cfg(all(feature = "docx", feature = "json"))]
+#[test]
+fn test_setting_another_backend() {
+    use asciidocr::backends::Backends;
+
+    let adoc = "{backend} {basebackend}\nifdef::backend-html5[html5]\n\
+                ifdef::backend-htmlbook[htmlbook]\nifdef::basebackend-html[web]\n";
+    let text = |parser: &mut Parser| {
+        let graph = parser
+            .parse(Scanner::new(adoc))
+            .expect("Failed to parse document");
+        graph.blocks[0].block_text().trim().to_string()
+    };
+
+    let mut parser = Parser::default();
+    parser.set_backend(&Backends::Htmlbook);
+    parser.set_backend(&Backends::Docx);
+    assert_eq!(text(&mut parser), "docx docx");
+    parser.set_backend(&Backends::Json);
+    assert_eq!(text(&mut parser), "{backend} {basebackend}");
+
+    // what the caller has set since isn't the backend's to forget
+    let mut parser = Parser::default();
+    parser.set_backend(&Backends::Htmlbook);
+    parser.set_attribute("backend", Some("mine"), false);
+    parser.set_attribute("backend-htmlbook", Some(""), false);
+    parser.set_backend(&Backends::Json);
+    assert_eq!(text(&mut parser), "mine {basebackend}\nhtmlbook");
+}
+
 /// An include's file and options can be in attributes
 #[test]
 fn test_attributes_in_includes() {
@@ -508,4 +541,22 @@ fn test_attributes_in_includes() {
 fn test_unset_attributes(#[case] entries: &str, #[case] expected: serde_json::Value) {
     let asg = common::parsed_asg(&format!("= T\n:foo: 1\n{entries}\nb\n"));
     assert_eq!(asg["attributes"], expected);
+}
+
+/// A program can change a paragraph's text between parsing and rendering (#53)
+#[test]
+fn test_change_a_paragraphs_inlines() {
+    let mut graph = Parser::new_no_target_resolution(PathBuf::from("-"))
+        .parse(Scanner::new("Some image:pic.png[] here.\n"))
+        .expect("Failed to parse document");
+    let Some(Block::LeafBlock(paragraph)) = graph.blocks.first_mut() else {
+        panic!("Expected a paragraph");
+    };
+    for inline in paragraph.inlines_mut() {
+        if let Inline::InlineRef(image) = inline {
+            image.target = format!("images/{}", image.target);
+        }
+    }
+    let html = render_htmlbook_embedded(&graph).expect("Failed to render");
+    assert!(html.contains("src=\"images/pic.png\""), "{html}");
 }

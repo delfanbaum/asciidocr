@@ -72,33 +72,18 @@
         {
           "name": "text",
           "type": "string",
-          "value": "\n        <the-element-we-want />\n",
+          "value": "        <the-element-we-want />",
           "location": [
             {
-              "line": 6,
-              "col": 5
+              "line": 7,
+              "col": 1
             },
             {
               "line": 4,
-              "col": 32,
+              "col": 31,
               "file": [
                 "included.xml"
               ]
-            }
-          ]
-        },
-        {
-          "name": "text",
-          "type": "string",
-          "value": "\n",
-          "location": [
-            {
-              "line": 7,
-              "col": 32
-            },
-            {
-              "line": 7,
-              "col": 32
             }
           ]
         }

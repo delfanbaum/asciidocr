@@ -11,6 +11,7 @@ use rstest::rstest;
 
 #[rstest]
 #[case::para_single_line("blocks/para-single-line")]
+#[case::para_hardbreaks("blocks/para-hardbreaks")]
 #[case::para_two_lines_space_between("blocks/para-two-paras-line-between")]
 #[case::para_internal_line_break("blocks/para-internal-line-break")]
 fn test_paragraphs(#[case] fn_pattern: &str) {
@@ -186,9 +187,10 @@ fn test_block_meta_appropriately_affects_leaf_blocks() {
     assert_parsed_doc_matches_expected_asg(&adoc_fn, &asg_json_fn)
 }
 
-#[test]
-fn test_literal() {
-    let fn_pattern = "blocks/literal";
+#[rstest]
+#[case::delimited("blocks/literal")]
+#[case::paragraph("blocks/literal-paragraph")]
+fn test_literal(#[case] fn_pattern: &str) {
     let adoc_fn = format!("{}.adoc", fn_pattern);
     let asg_json_fn = format!("{}.json", fn_pattern);
     assert_parsed_doc_matches_expected_asg(&adoc_fn, &asg_json_fn)
@@ -415,17 +417,17 @@ fn test_heading_lines(#[case] adoc: &str, #[case] expected: &str) {
 /// is a new paragraph (`Text` then `----` is a setext title in Asciidoctor, which we don't support,
 /// so these use other delimiters)
 #[rstest]
-#[case::literal_after_text("Text\n....\nx\n....\n", "paragraph \"Text\" literal \"\nx\n\"")]
+#[case::literal_after_text("Text\n....\nx\n....\n", "paragraph \"Text\" literal \"x\"")]
 #[case::sidebar_after_text("Text\n****\nx\n****\n", "paragraph \"Text\" sidebar(paragraph \"x\")")]
 #[case::text_after_listing(
     "Para\n\n----\nx\n----\nmore\n",
-    "paragraph \"Para\" listing \"\nx\n\" paragraph \"more\""
+    "paragraph \"Para\" listing \"x\" paragraph \"more\""
 )]
-#[case::text_after_literal("....\nx\n....\nmore\n", "literal \"\nx\n\" paragraph \"more\"")]
+#[case::text_after_literal("....\nx\n....\nmore\n", "literal \"x\" paragraph \"more\"")]
 #[case::text_after_sidebar("****\nx\n****\nmore\n", "sidebar(paragraph \"x\") paragraph \"more\"")]
 #[case::in_section(
     "== S\n\n....\nx\n....\nmore\n",
-    "section \"S\"(literal \"\nx\n\", paragraph \"more\")"
+    "section \"S\"(literal \"x\", paragraph \"more\")"
 )]
 fn test_delimiters_end_paragraphs(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
@@ -560,10 +562,7 @@ fn test_inputs_found_by_fuzzing(#[case] adoc: &str, #[case] expected: &str) {
 #[case::first_line("+\nafter\n", "paragraph \"+\nafter\"")]
 #[case::twice("+\n+\nx\n", "paragraph \"+\" paragraph \"+\nx\"")]
 #[case::after_heading("== Head\n+\nafter\n", "section \"Head\"(paragraph \"+\nafter\")")]
-#[case::after_listing(
-    "----\nx\n----\n+\nafter\n",
-    "listing \"\nx\n\" paragraph \"+\nafter\""
-)]
+#[case::after_listing("----\nx\n----\n+\nafter\n", "listing \"x\" paragraph \"+\nafter\"")]
 #[case::in_example(
     "====\na\n+\nb\n====\n",
     "example(paragraph \"a\", paragraph \"+\nb\")"
@@ -574,7 +573,7 @@ fn test_inputs_found_by_fuzzing(#[case] adoc: &str, #[case] expected: &str) {
 )]
 #[case::after_header("= T\n\n+\nafter\n", "paragraph \"+\nafter\"")]
 #[case::second_in_list("* a\n+\n+\nb\n", "list(* \"a\"(paragraph \"+\nb\"))")]
-#[case::in_listing("----\na\n+\nb\n----\n", "listing \"\na\n+\nb\n\"")]
+#[case::in_listing("----\na\n+\nb\n----\n", "listing \"a\n+\nb\"")]
 #[case::author_line("= T\n+\n\ny\n", "paragraph \"y\"")]
 #[case::revision_line("= T\nJane Doe\n+\n\ny\n", "paragraph \"y\"")]
 #[case::in_verse("[verse]\n____\na\n+\nb\n____\n", "verse \"a\n+\nb\"")]
@@ -794,6 +793,10 @@ fn test_table_cells(#[case] adoc: &str, #[case] expected: &str) {
 #[case::blank_after_row("|===\n|a |b\n\n|c |d\n|===\n", true)]
 #[case::one_row_then_blank("|===\n|a |b\n\n|===\n", true)]
 #[case::one_row("|===\n|a |b\n|===\n", false)]
+#[case::one_column("|===\n|a\n\n|b\n|===\n", true)]
+#[case::one_column_no_blank_line("|===\n|a\n|b\n\n|c\n|===\n", false)]
+#[case::one_column_second_paragraph("|===\n|a\n\nmore\n|b\n|===\n", false)]
+#[case::one_cell_of_two("[cols=2]\n|===\n|a\n\n|b\n|c |d\n|===\n", true)]
 #[case::no_blank_line("|===\n|a |b\n|c |d\n|===\n", false)]
 #[case::blank_before("|===\n\n|a |b\n\n|c |d\n|===\n", false)]
 #[case::row_continues("|===\n|a |b\nmore\n\n|c |d\n|===\n", false)]
@@ -852,17 +855,25 @@ fn test_table_rows_in_include() {
     );
 }
 
-/// Cell specifiers (spans, alignment and styles) aren't supported, but they aren't text either
+/// Cell specifiers (spans, alignment and styles) aren't text
 #[rstest]
 #[case::span("|===\n|a\n2+|b\n|===\n", "table(tableCell \"a\", tableCell \"b\")")]
 #[case::row_span("|===\n|a .2+|b\n|===\n", "table(tableCell \"a \", tableCell \"b\")")]
+#[case::after_text(
+    "|===\n|a\nb 2+|c\n|===\n",
+    "table(tableCell \"a\nb \", tableCell \"c\")"
+)]
+#[case::repeated(
+    "|===\n3*|a\n|===\n",
+    "table(tableCell \"a\", tableCell \"a\", tableCell \"a\")"
+)]
 #[case::alignment(
     "|===\n|a ^|b >.^|c\n|===\n",
     "table(tableCell \"a \", tableCell \"b \", tableCell \"c\")"
 )]
 #[case::style(
     "|===\n|a h|b\na|c\n|===\n",
-    "table(tableCell \"a \", tableCell \"b\", tableCell \"c\")"
+    "table(tableCell \"a \", tableCell \"b\", tableCell(paragraph \"c\"))"
 )]
 #[case::words(
     "|===\n|plan a\n|vitamin|b\n|===\n",
@@ -932,7 +943,7 @@ fn test_delimiters_that_start_table_cells_are_text() {
 #[case::nested("== A\n\n====== B\n", "section \"A\"(section \"B\")")]
 #[case::after_text("x\n====== A\n", "paragraph \"x\n====== A\"")]
 #[case::seven("======= A\n", "paragraph \"======= A\"")]
-#[case::in_listing("----\n====== A\n----\n", "listing \"\n====== A\n\"")]
+#[case::in_listing("----\n====== A\n----\n", "listing \"====== A\"")]
 fn test_deepest_headings(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
 }
@@ -1083,7 +1094,7 @@ fn test_not_a_quoted_paragraph(#[case] adoc: &str) {
 )]
 #[case::listing_inside(
     "====\none\n\n----\ntwo\n",
-    "example(paragraph \"one\", listing \"\ntwo\n\")"
+    "example(paragraph \"one\", listing \"two\")"
 )]
 #[case::admonition(
     "[NOTE]\n====\none\n\ntwo\n",
@@ -1184,7 +1195,7 @@ fn test_reference_text_of_a_section_without_an_id() {
     "example(paragraph \"a\") paragraph \"after\""
 )]
 #[case::open("-- \na\n-- \n\nafter\n", "open(paragraph \"a\") paragraph \"after\"")]
-#[case::listing("---- \na\n---- \n\nafter\n", "listing \"\na\n\" paragraph \"after\"")]
+#[case::listing("---- \na\n---- \n\nafter\n", "listing \"a\" paragraph \"after\"")]
 fn test_whitespace_after_delimiters(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
 }
@@ -1290,6 +1301,22 @@ fn test_non_ascii_table_cells(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_tree(adoc).split('(').next(), Some("table"));
 }
 
+/// Only spaces, tabs and line endings are trimmed from a styled cell, so a non-breaking or wide
+/// space at its edge stays, and none of its text goes with it
+#[rstest]
+#[case::emphasis_no_break("|===\ne|abc\u{a0}\n|===\n", "<em>abc\u{a0}</em>")]
+#[case::emphasis_ideographic("|===\ne|abc\u{3000}\n|===\n", "<em>abc\u{3000}</em>")]
+#[case::monospace_no_break("|===\nm|abc\u{a0}\n|===\n", "<code>abc\u{a0}</code>")]
+#[case::monospace_ideographic("|===\nm|abc\u{3000}\n|===\n", "<code>abc\u{3000}</code>")]
+#[case::strong_no_break("|===\ns|abc\u{a0} \n|===\n", "<strong>abc\u{a0}</strong>")]
+#[case::strong_ideographic("|===\ns|abc\u{3000}\t\n|===\n", "<strong>abc\u{3000}</strong>")]
+#[case::short_text("[cols=\"1m\"]\n|===\n|x \u{2003}\n|===\n", "<code>x \u{2003}</code>")]
+#[case::at_the_start("|===\ne| \u{a0}abc\n|===\n", "<em>\u{a0}abc</em>")]
+fn test_styled_cells_keep_wide_spaces(#[case] adoc: &str, #[case] expected: &str) {
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}
+
 /// An attribute's value is everything after its name, colons included
 #[rstest]
 #[case::path(":a: x:y//z:/a\n\n{a}\n", "x:y//z:/a")]
@@ -1328,7 +1355,7 @@ fn test_comments_in_header(#[case] adoc: &str) {
     "====\n[comment]\n--\nsecret\n--\nb\n====\n",
     "example(paragraph \"b\")"
 )]
-#[case::listing("[comment]\n----\nb\n----\n", "listing \"\nb\n\"")]
+#[case::listing("[comment]\n----\nb\n----\n", "listing \"b\"")]
 #[case::role("[comment.draft]\nsecret\n\nafter\n", "paragraph \"after\"")]
 #[case::id("[comment#x]\n--\nsecret\n--\nafter\n", "paragraph \"after\"")]
 #[case::option("[comment%draft]\nsecret\n\nafter\n", "paragraph \"after\"")]
@@ -1566,6 +1593,104 @@ fn test_conditionals_and_includes(#[case] files: &[(&str, &str)], #[case] expect
     );
 }
 
+/// A verbatim block's text can be from a file, as can that of a paragraph with a verbatim style
+#[rstest]
+#[case::literal("....\ninclude::a.rs[]\n....\n", "literal(x *1* y)")]
+#[case::passthrough("++++\ninclude::a.rs[]\n++++\n", "pass(x *1* y)")]
+#[case::source_paragraph(
+    "[source,rust]\ninclude::a.rs[]\n\nb\n",
+    "listing(x *1* y)|paragraph(b)"
+)]
+#[case::literal_paragraph(
+    "[literal]\ninclude::a.rs[]\nb\n\nc\n",
+    "literal(x *1* y b)|paragraph(c)"
+)]
+#[case::source_open_block("[source]\n--\ninclude::a.rs[]\n--\n", "listing(x *1* y)")]
+// (an AsciiDoc file can have the delimiters in it)
+#[case::source_above_asciidoc(
+    "[source]\ninclude::a.adoc[]\n\n\\*b*\n",
+    "listing(z)|paragraph(*b*)"
+)]
+// (nor does a style go past a block that it means nothing to)
+#[case::style_above_heading("[source]\n== H\n\n\\*b*\n", "section(H*b*)")]
+#[case::comment("////\ninclude::missing.rs[]\n////\n\nb\n", "paragraph(b)")]
+fn test_includes_in_verbatim_text(#[case] adoc: &str, #[case] expected: &str) {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    fs::write(dir.path().join("a.rs"), "x *1*\n\ny\n").expect("Unable to write a file");
+    fs::write(dir.path().join("a.adoc"), "----\nz\n----\n").expect("Unable to write a file");
+    let graph = asciidocr::parser::Parser::new(dir.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new(adoc))
+        .expect("Failed to parse document");
+    let blocks: Vec<String> = graph
+        .blocks
+        .iter()
+        .map(|block| {
+            let name = match block {
+                asciidocr::graph::blocks::Block::LeafBlock(leaf) => format!("{:?}", leaf.name),
+                block => block.to_string(),
+            };
+            let text = block.block_text();
+            let words: Vec<&str> = text.split_whitespace().collect();
+            format!("{}({})", name.to_lowercase(), words.join(" "))
+        })
+        .collect();
+    assert_eq!(blocks.join("|"), expected);
+}
+
+/// A line with only spaces and tabs is a blank one
+#[rstest]
+#[case::paragraphs("a\n  \nb\n", &["paragraph", "paragraph"])]
+#[case::tab("a\n\t\nb\n", &["paragraph", "paragraph"])]
+#[case::list("* a\n  \n\nb\n", &["list", "paragraph"])]
+#[case::source_paragraph("[source]\na\n  \nb\n", &["listing", "paragraph"])]
+#[case::end_of_file("a\n  ", &["paragraph"])]
+#[case::start_of_file("  \na\n", &["paragraph"])]
+#[case::listing("----\na\n  \nb\n----\n", &["listing"])]
+fn test_lines_of_spaces(#[case] adoc: &str, #[case] expected: &[&str]) {
+    assert_eq!(top_level_block_names(adoc), expected);
+}
+
+/// Callouts and conditionals work in text that only its style makes a listing
+#[rstest]
+#[case::paragraph("[source]\na <1>\nifdef::x[]\nb\nendif::[]\nc\n\n<1> d\n")]
+#[case::open_block("[source]\n--\na <1>\nifdef::x[]\nb\nendif::[]\nc\n--\n<1> d\n")]
+#[case::literal_delimiter("[source]\n....\na <1>\nifdef::x[]\nb\nendif::[]\nc\n....\n<1> d\n")]
+fn test_callouts_in_styled_listings(#[case] adoc: &str) {
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains("class=\"conum\">(1)</"), "{html}");
+    assert!(html.contains("\nc</code></pre>"), "{html}");
+    assert!(html.contains("<p>d</p>"), "{html}");
+}
+
+/// The lines an include asks for, as in Asciidoctor (which can't finish the largest ranges)
+#[rstest]
+#[case::range("2..4", "b|c|d")]
+#[case::to_end("4..", "d|e")]
+#[case::to_end_as_minus_one("4..-1", "d|e")]
+#[case::to_end_before_others("4..;1", "a|d|e")]
+#[case::out_of_order("5,1..2", "a|b|e")]
+#[case::overlapping("2;2..3", "b|c")]
+#[case::past_the_end("4..200", "d|e")]
+#[case::largest_i32("4..2147483647", "d|e")]
+#[case::end_too_large_for_a_number("4..99999999999999999999", "d|e")]
+#[case::start_too_large_for_a_number("99999999999999999999..", "")]
+#[case::no_value("", "a|b|c|d|e")]
+#[case::backwards("4..2", "a|b|c|d|e")]
+#[case::no_such_line("-1", "")]
+fn test_include_line_ranges(#[case] lines: &str, #[case] expected: &str) {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    fs::write(dir.path().join("a.rs"), "a\nb\nc\nd\ne\n").expect("Unable to write a file");
+    let main = format!("----\ninclude::a.rs[lines=\"{lines}\"]\n----\n");
+    let graph = asciidocr::parser::Parser::new(dir.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new(&main))
+        .expect("Failed to parse document");
+    let text = graph.blocks[0].block_text();
+    assert_eq!(
+        text.split_whitespace().collect::<Vec<_>>().join("|"),
+        expected
+    );
+}
+
 /// Text after a conditional, and in it, is where it is in the document
 #[test]
 fn test_conditionals_keep_line_numbers() {
@@ -1590,7 +1715,7 @@ fn test_deeply_nested_conditionals_stop() {
 #[case::several_words("[Citation needed]\ntext\n", "paragraph \"text\"")]
 #[case::one_letter("[T]\ntext\n", "paragraph \"text\"")]
 #[case::longer_word("[NOTES]\ntext\n", "paragraph \"text\"")]
-#[case::listing("[Class]\n----\na\n----\n", "listing \"\na\n\"")]
+#[case::listing("[Class]\n----\na\n----\n", "listing \"a\"")]
 fn test_not_an_admonition_label(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
 }
@@ -1618,8 +1743,365 @@ fn test_admonition_label_above_a_break() {
 #[test]
 fn test_conditional_in_a_listing() {
     let adoc = ":x:\n\n----\nifdef::x[]\n<https://example.com> b\nendif::[]\n----\n";
+    assert_eq!(block_outline(adoc), "listing \"<https://example.com> b\"");
+}
+
+/// Where callouts are callouts, and how `<.>` is numbered in each block
+#[rstest]
+#[case::several("----\na <1> <2>\n----\n", &["(1)", "(2)"])]
+#[case::literal("....\na <1>\n....\n", &["(1)"])]
+#[case::indented("  a <1>\n", &["(1)"])]
+#[case::source_paragraph("[source]\na <1>\n", &["(1)"])]
+#[case::alone("----\n<1>\n----\n", &["(1)"])]
+#[case::last_in_the_document("----\na <1>", &["(1)"])]
+#[case::comment("----\n<!--12-->\n----\n", &["(12)"])]
+#[case::numbered_for_us("----\na <.>\nb <.>\n----\n\n----\nc <.>\n----\n", &["(1)", "(2)", "(1)"])]
+#[case::escaped("----\na \\<1>\n----\n", &[])]
+#[case::not_at_the_end("----\na <1> b\n----\n", &[])]
+#[case::not_a_number("----\na <b> <>\n----\n", &[])]
+#[case::passthrough("++++\na <1>\n++++\n", &[])]
+#[case::paragraph("a <1>\nb\n", &[])]
+#[case::verse("[verse]\na <1>\n", &[])]
+#[case::text_between("----\na <1> <2> x <3> \\<4>\nb <5> x\n----\n", &["(3)"])]
+fn test_callouts(#[case] adoc: &str, #[case] expected: &[&str]) {
+    let asg = common::parsed_asg(adoc);
+    let callouts: Vec<&str> = asg["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|block| block["inlines"].as_array().unwrap())
+        .filter(|inline| inline["metadata"]["roles"][0] == "conum")
+        .map(|inline| inline["inlines"][0]["value"].as_str().unwrap())
+        .collect();
+    assert_eq!(callouts, expected);
+}
+
+/// A line with very many callouts takes time in proportion to their number, whether they are
+/// callouts or have text after them
+#[rstest]
+#[case::callouts("")]
+#[case::text_after_them("x")]
+fn test_many_callouts_on_one_line(#[case] end: &str) {
+    let adoc = format!("----\n{}{end}\n----\n", "<1> ".repeat(30_000));
+    common::parsed_asg_with_timeout(&adoc);
+}
+
+/// The line after an include doesn't start with a newline when the included file ends with a block
+#[rstest]
+#[case::table("|===\n|a\n|===\n", "table(tableCell \"a\")")]
+#[case::listing("----\na\n----\n", "listing \"a\"")]
+#[case::thematic_break("'''\n", "break")]
+fn test_line_after_an_include(#[case] included: &str, #[case] expected: &str) {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("included.adoc"), included).unwrap();
+    let main = directory.path().join("main.adoc");
+    std::fs::write(&main, "== S\n\ninclude::included.adoc[]\npara\n").unwrap();
     assert_eq!(
-        block_outline(adoc),
-        "listing \"\n<https://example.com> b\n\""
+        block_outline_from_file(main.to_str().unwrap()),
+        format!("section \"S\"({expected}, paragraph \"para\")")
     );
+}
+
+/// The newlines after the opening delimiter and before the closing one aren't part of the text
+/// (this is the example in the AsciiDoc TCK)
+#[test]
+fn test_delimited_text_has_no_outer_newlines() {
+    let asg = common::parsed_asg("----\ndef main\n  puts 'hello'\nend\n----\n");
+    let expected = serde_json::json!([{
+        "name": "text",
+        "type": "string",
+        "value": "def main\n  puts 'hello'\nend",
+        "location": [{ "line": 2, "col": 1 }, { "line": 4, "col": 3 }]
+    }]);
+    assert_eq!(asg["blocks"][0]["inlines"], expected);
+}
+
+/// The newline after an include in a listing isn't one more than the file's own
+#[rstest]
+#[case::text_after("a\nb\n", "c\n", "a\nb\nc")]
+#[case::no_newline_at_the_end("a\nb", "c\n", "a\nb\nc")]
+#[case::nothing_after("a\n", "", "a")]
+#[case::blank_line_at_the_end("a\n\n", "c\n", "a\n\nc")]
+#[case::blank_line_after("a\n", "\nc\n", "a\n\nc")]
+#[case::empty_file("", "c\n", "c")]
+#[case::another_include("a\n", "include::code.rb[]\n", "a\na")]
+fn test_include_in_a_listing(#[case] code: &str, #[case] after: &str, #[case] expected: &str) {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("code.rb"), code).unwrap();
+    let main = directory.path().join("main.adoc");
+    for (delimiter, name) in [("----", "listing"), ("....", "literal")] {
+        let adoc = format!("{delimiter}\ninclude::code.rb[]\n{after}{delimiter}\n");
+        std::fs::write(&main, adoc).unwrap();
+        assert_eq!(
+            block_outline_from_file(main.to_str().unwrap()),
+            format!("{name} \"{expected}\"")
+        );
+    }
+}
+
+/// A verse can include a file, and a paragraph with a style goes on after one
+#[rstest]
+#[case::verse("[verse]\n____\na\ninclude::x.txt[]\nb\n____\n", "verse \"a\nx\nb\"")]
+#[case::verse_paragraph(
+    "[verse]\ninclude::x.txt[]\nb\n\nc\n",
+    "verse \"x\nb\" paragraph \"c\""
+)]
+#[case::source_paragraph(
+    "[source]\ninclude::x.txt[]\nb\n\nc\n",
+    "listing \"x\nb\" paragraph \"c\""
+)]
+#[case::literal_paragraph(
+    " a\ninclude::x.txt[]\nb\n\nc\n",
+    "literal \" a\nx\nb\" paragraph \"c\""
+)]
+#[case::blank_line_after("[source]\ninclude::x.txt[]\n\nc\n", "listing \"x\" paragraph \"c\"")]
+fn test_text_blocks_go_on_after_an_include(#[case] adoc: &str, #[case] expected: &str) {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("x.txt"), "x\n").unwrap();
+    let main = directory.path().join("main.adoc");
+    std::fs::write(&main, adoc).unwrap();
+    assert_eq!(block_outline_from_file(main.to_str().unwrap()), expected);
+}
+
+/// What follows an include goes on from what the file ends with, as if its lines were the
+/// document's
+#[rstest]
+#[case::section("== I\n\na\n", "\nb\n", r#"section "I"(paragraph "a", paragraph "b")"#)]
+#[case::section_and_block(
+    "== I\n\na\n",
+    "\n'''\n\nb\n",
+    r#"section "I"(paragraph "a", break, paragraph "b")"#
+)]
+#[case::section_and_subsection(
+    "== I\n\na\n",
+    "\n=== J\n\nb\n",
+    r#"section "I"(paragraph "a", section "J"(paragraph "b"))"#
+)]
+#[case::section_and_section(
+    "== I\n\na\n",
+    "\n== J\n\nb\n",
+    r#"section "I"(paragraph "a") section "J"(paragraph "b")"#
+)]
+#[case::section_title("== I", "\nb\n", r#"section "I"(paragraph "b")"#)]
+#[case::paragraph("a\n", "b\n", "paragraph \"a\nb\"")]
+#[case::paragraph_with_no_newline("a", "b\n", "paragraph \"a\nb\"")]
+#[case::paragraph_and_blank_line("a\n", "\nb\n", r#"paragraph "a" paragraph "b""#)]
+#[case::file_ends_with_blank_line("a\n\n", "b\n", r#"paragraph "a" paragraph "b""#)]
+#[case::list("* a\n", "* b\n", r#"list(* "a", * "b")"#)]
+#[case::attributes("[quote]\n", "b\n", r#"quote(paragraph "b")"#)]
+fn test_text_goes_on_after_an_include(
+    #[case] included: &str,
+    #[case] after: &str,
+    #[case] expected: &str,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("included.adoc"), included).unwrap();
+    let main = directory.path().join("main.adoc");
+    std::fs::write(&main, format!("include::included.adoc[]\n{after}")).unwrap();
+    assert_eq!(block_outline_from_file(main.to_str().unwrap()), expected);
+}
+
+/// AsciiDoc cells (`a|`) hold blocks. Whether a cell is one can depend on its column, and cells in
+/// a header are never
+#[rstest]
+#[case::list(
+    "|===\na|* x\n* y\n|z\n|===\n",
+    r#"table(tableCell(list(* "x", * "y")), tableCell "z")"#
+)]
+#[case::column("[cols=1a]\n|===\n|* x\n|===\n", r#"table(tableCell(list(* "x")))"#)]
+#[case::header("[%header,cols=1a]\n|===\n|* x\n|===\n", r#"table(tableCell "* x")"#)]
+#[case::delimiter_of_the_block_around_it(
+    "====\n|===\na|====\nx\n====\n|===\n====\n",
+    r#"example(table(tableCell(example(paragraph "x"))))"#
+)]
+#[case::unclosed(
+    "|===\na|====\nx\n|y\n|===\n\nz\n",
+    r#"table(tableCell(example(paragraph "x")), tableCell "y") paragraph "z""#
+)]
+fn test_asciidoc_cells(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// What an AsciiDoc cell sets is only for that cell
+#[test]
+fn test_attributes_in_cells() {
+    let adoc = ":x: out\n\n|===\na|:x: in\n\n{x}\n|===\n\n{x}\n";
+    let expected = r#"table(tableCell(paragraph "in")) paragraph "out""#;
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// What the caller has locked stays locked in an AsciiDoc cell, and a default (`@`) is one that
+/// the document, or the cell, may change
+#[rstest]
+#[case::locked(false, "|===\na|:x: doc\n\n{x}\n|===\n\n{x}\n", "cli", "cli")]
+#[case::locked_unset(false, "|===\na|:x!:\n\n{x}\n|===\n\n{x}\n", "cli", "cli")]
+#[case::default_changed_by_cell(true, "|===\na|:x: doc\n\n{x}\n|===\n\n{x}\n", "doc", "cli")]
+#[case::default_changed_before_table(true, ":x: doc\n\n|===\na|{x}\n|===\n\n{x}\n", "doc", "doc")]
+fn test_preset_attributes_in_cells(
+    #[case] is_default: bool,
+    #[case] adoc: &str,
+    #[case] in_cell: &str,
+    #[case] after: &str,
+) {
+    let mut parser = Parser::default();
+    parser.set_attribute("x", Some("cli"), is_default);
+    let asg = parser.parse(Scanner::new(adoc)).unwrap();
+    let asg = serde_json::to_value(asg).unwrap();
+    let cell = &asg["blocks"][0]["blocks"][0]["blocks"][0];
+    assert_eq!(cell["inlines"][0]["value"], in_cell, "{asg}");
+    assert_eq!(asg["blocks"][1]["inlines"][0]["value"], after, "{asg}");
+}
+
+/// A stray `endif::[]` is left out of a literal cell, and one that ends a conditional on an
+/// AsciiDoc cell's first line does that
+#[rstest]
+#[case::literal("|===\nl|x\nendif::[]\ny\n|===\n", "<pre>x\ny</pre>")]
+#[case::literal_last_line("|===\nl|x\nendif::[]\n|===\n", "<pre>x</pre>")]
+#[case::literal_column("[cols=\"1l\"]\n|===\n|x\nendif::[]\ny\n|===\n", "<pre>x\ny</pre>")]
+#[case::literal_first_line(
+    "|===\nl|ifdef::x[]\ny\nendif::[]\nz\n|===\n",
+    "<pre>ifdef::x[]\ny\nz</pre>"
+)]
+#[case::asciidoc_first_line_unset("|===\na|ifdef::x[]\ny\nendif::[]\nz\n|===\n", "<p>z</p>")]
+#[case::asciidoc_first_line_set(
+    ":x:\n\n|===\na| ifdef::x[]\ny\nendif::x[]\nz\n|===\n",
+    "<p>y\nz</p>"
+)]
+#[case::asciidoc_column_nested(
+    "[cols=\"1a\"]\n|===\n|ifdef::x[]\nifdef::y[]\nv\nendif::[]\nendif::[]\nz\n|===\n",
+    "<p>z</p>"
+)]
+fn test_endif_in_cells(#[case] adoc: &str, #[case] expected: &str) {
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}
+
+/// The blocks in a cell are where they are in the document
+#[test]
+fn test_locations_in_cells() {
+    let asg = common::parsed_asg("|===\n|a a|b\n\nc\n|===\n");
+    let blocks = &asg["blocks"][0]["blocks"][1]["blocks"];
+    let locations: Vec<_> = blocks
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|block| &block["location"][0])
+        .map(|start| {
+            (
+                start["line"].as_u64().unwrap(),
+                start["col"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(locations, [(2, 6), (4, 1)]);
+}
+
+/// A cell's text is where it is in a table that keeps its cells' text until it is complete, too,
+/// even when it runs on to a second line
+#[rstest]
+#[case::plain("1,1")]
+#[case::asciidoc_column("1,1a")]
+#[case::literal_column("1,1l")]
+fn test_location_of_a_cell_on_two_lines(#[case] cols: &str) {
+    let asg = common::parsed_asg(&format!("[cols=\"{cols}\"]\n|===\n|one\ntwo |b\n|===\n"));
+    let text = &asg["blocks"][0]["blocks"][0]["inlines"][0];
+    assert_eq!(text["value"], "one\ntwo ", "{asg}");
+    assert_eq!(
+        text["location"],
+        serde_json::json!([{"line": 3, "col": 2}, {"line": 4, "col": 4}]),
+        "{asg}"
+    );
+}
+
+/// An AsciiDoc cell ends where its last block does
+#[rstest]
+#[case::paragraphs("|===\na|one\n\ntwo\n|===\n", 4, 3)]
+#[case::delimited_block("|===\na|one\n\n====\ntwo\n====\n|===\n", 6, 4)]
+#[case::list("|===\na|one\n\n* two\n* three\n|===\n", 5, 7)]
+fn test_location_of_the_end_of_an_asciidoc_cell(
+    #[case] adoc: &str,
+    #[case] line: u64,
+    #[case] col: u64,
+) {
+    let asg = common::parsed_asg(adoc);
+    let location = &asg["blocks"][0]["blocks"][0]["location"];
+    assert_eq!(
+        location[1],
+        serde_json::json!({"line": line, "col": col}),
+        "{asg}"
+    );
+}
+
+/// A tab can come after a block's marker, as a space can
+#[rstest]
+#[case::unordered("*\ta\n**\tb\n", r#"list(* "a"(list(** "b")))"#)]
+#[case::dash("-\ta\n", r#"list(- "a")"#)]
+#[case::ordered(".\ta\n.\tb\n", r#"list(. "a", . "b")"#)]
+#[case::numbered("1.\ta\n", r#"list(1. "a")"#)]
+#[case::nothing_after("*\t \na\n", "paragraph \"*\t \na\"")]
+fn test_tabs_after_list_markers(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+#[rstest]
+#[case::heading("==\tHead\n\na\n", "== Head\n\na\n")]
+#[case::title("=\tTitle\n\na\n", "= Title\n\na\n")]
+#[case::checkbox("*\t[x] a\n", "* [x] a\n")]
+#[case::description("a::\tb\n", "a:: b\n")]
+#[case::callout("----\na <1>\n----\n<1>\tb\n", "----\na <1>\n----\n<1> b\n")]
+#[case::note("NOTE:\ta\n", "NOTE: a\n")]
+#[case::tip("TIP:\ta\n", "TIP: a\n")]
+#[case::important("IMPORTANT:\ta\n", "IMPORTANT: a\n")]
+#[case::caution("CAUTION:\ta\n", "CAUTION: a\n")]
+#[case::warning("WARNING:\ta\n", "WARNING: a\n")]
+fn test_a_tab_is_like_a_space_after_a_marker(#[case] tab: &str, #[case] space: &str) {
+    let render = common::render_asciidoctor_embedded_from_str;
+    assert_eq!(render(tab), render(space));
+}
+
+/// `ifeval` shows what it holds if its comparison is true, given the attributes set so far
+#[rstest]
+#[case::text(r#""{x}" == "one""#, true)]
+#[case::other_text(r#""{x}" == "two""#, false)]
+#[case::unquoted("{x} != two", true)]
+#[case::number("{n} < 10", true)]
+#[case::attribute_names_have_no_case("{X} == one", true)]
+#[case::set_later("{later} == yes", false)]
+#[case::empty(r#"{nothing} == """#, true)]
+// a reference to an attribute that isn't set is text
+#[case::unset(r#""{unset}" == """#, false)]
+#[case::unset_is_itself("{unset} == {unset}", true)]
+#[case::unset_flag("{unset} != false", true)]
+#[case::special_characters(r#""{special}" == "a & <b>""#, true)]
+#[case::malformed("{x}", false)]
+#[case::empty_expression("", false)]
+fn test_ifeval(#[case] expression: &str, #[case] is_shown: bool) {
+    let adoc = format!(
+        ":x: one\n:n: 9\n:nothing:\n:special: a & <b>\n\na\n\nifeval::[{expression}]\nb\nendif::[]\n\n:later: yes\n"
+    );
+    let expected = if is_shown {
+        r#"paragraph "a" paragraph "b""#
+    } else {
+        r#"paragraph "a""#
+    };
+    assert_eq!(block_outline(&adoc), expected);
+}
+
+/// `ifeval` nests with the other conditionals, and works in listings
+#[rstest]
+#[case::hidden_in_shown(
+    ":x: 1\n\nifdef::x[]\na\n\nifeval::[{x} == 2]\nb\nendif::[]\nendif::[]\n",
+    r#"paragraph "a""#
+)]
+#[case::malformed_still_ends(
+    "ifeval::[]\nifdef::x[]\na\nendif::[]\nendif::[]\nb\n",
+    r#"paragraph "b""#
+)]
+#[case::target_is_ignored("ifeval::x[1 == 1]\na\nendif::[]\nb\n", "paragraph \"a\nb\"")]
+#[case::listing(
+    "----\na\nifeval::[1 == 2]\nb\nendif::[]\nc\n----\n",
+    "listing \"a\nc\""
+)]
+fn test_ifeval_with_other_blocks(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
 }

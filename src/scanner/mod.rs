@@ -15,6 +15,7 @@ pub(crate) use tokens::{TokenKind, TokenType};
 
 use conditionals::{Conditional, is_escaped_directive};
 use escapes::Escape;
+pub(crate) use escapes::is_escaped_line;
 
 use crate::errors::ScannerError;
 use crate::graph::passthrough::Passthrough;
@@ -46,8 +47,11 @@ pub struct Scanner<'a> {
     /// delimiters, every `|` starts a cell
     table_delimiter: Option<usize>,
     /// the delimited verbatim or comment block being scanned, if any, and the length of its
-    /// delimiter: its `|===` lines are only text
+    /// delimiter: its `|===` lines are only text. The length is 0 for a paragraph with a verbatim
+    /// style, which a blank line ends
     verbatim: Option<(TokenType, usize)>,
+    /// the kind of verbatim block that the style above the next block (`[source]`) makes it
+    verbatim_style: Option<TokenType>,
     /// where the closing marks are of the curly quotes (``"`text`"`` and ``'`text`'``) that are open
     double_quote_end: Option<usize>,
     single_quote_end: Option<usize>,
@@ -56,16 +60,24 @@ pub struct Scanner<'a> {
     escaped_marks: Vec<(usize, usize)>,
     /// whether conditional directives are only text
     ignores_conditionals: bool,
+    /// What was last found out about callouts: from where to where a line was looked at, and
+    /// whether the callouts there are callouts (see `starts_code_callout`)
+    callout_run: Option<(usize, usize, bool)>,
 }
 
 impl Iterator for Scanner<'_> {
     type Item = Result<Token, ScannerError>;
 
     fn next(&mut self) -> Option<Self::Item> {
+        self.skip_blank_line();
         if !self.is_at_end() {
             self.start = self.current;
-
-            return Some(self.scan_token());
+            let is_indented = self.starts_indented_text();
+            let token = self.scan_token();
+            return Some(token.map(|token| Token {
+                is_indented,
+                ..token
+            }));
         }
         if self.scanning {
             self.scanning = false;
@@ -137,10 +149,63 @@ static RE_CELL_SPECIFIER: Lazy<Regex> = Lazy::new(|| {
     .unwrap()
 });
 
+/// How many columns the text takes up: they count characters, not bytes
+pub(crate) fn width(text: &str) -> usize {
+    text.chars().count()
+}
+
 /// Whether a character is part of a word: a letter (or an accent that combines with one), a digit
 /// or `_`
 fn is_in_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || matches!(c, '\u{300}'..='\u{36f}')
+}
+
+/// The kind of verbatim block that a style makes a paragraph or an open block (as its delimiter,
+/// if it had one of its own)
+fn verbatim_style(style: &str) -> Option<TokenType> {
+    match style {
+        "source" | "listing" => Some(TokenType::SourceBlock),
+        "literal" => Some(TokenType::LiteralBlock),
+        "pass" => Some(TokenType::PassthroughBlock),
+        _ => None,
+    }
+}
+
+/// Whether this is an include directive for an AsciiDoc file, which is parsed: its text isn't a
+/// listing's, say, whatever the style above the directive
+pub(crate) fn includes_asciidoc(line: &str) -> bool {
+    line.strip_prefix("include::")
+        .and_then(|rest| rest.split('[').next())
+        .is_some_and(is_asciidoc_file)
+}
+
+/// Whether an included file with this name is parsed as AsciiDoc (as `.txt` files are, too)
+pub(crate) fn is_asciidoc_file(name: &str) -> bool {
+    matches!(name.rsplit('.').next(), Some("adoc" | "asciidoc" | "txt"))
+}
+
+/// What can come between a block's marker (`*`, `==`, `NOTE:`) and its text
+const GAP: [char; 2] = [' ', '\t'];
+
+/// Whether this line is a heading (`== Title`)
+fn is_heading_line(line: &str) -> bool {
+    let title = line.trim_start_matches('=');
+    title.len() < line.len() && title.starts_with(GAP)
+}
+
+/// Whether this line is a block's delimiter: four or more of one character, or a table's
+fn is_delimiter_line(line: &str) -> bool {
+    let Some(mark) = line
+        .chars()
+        .next()
+        .filter(|mark| "+*-_/=.|".contains(*mark))
+    else {
+        return false;
+    };
+    if mark == '|' {
+        return line.len() >= 4 && line[1..].chars().all(|c| c == '=');
+    }
+    line.len() >= 4 && line.chars().all(|c| c == mark)
 }
 
 impl<'a> Scanner<'a> {
@@ -157,10 +222,12 @@ impl<'a> Scanner<'a> {
             expecting_tag_end: false,
             table_delimiter: None,
             verbatim: None,
+            verbatim_style: None,
             double_quote_end: None,
             single_quote_end: None,
             escaped_marks: vec![],
             ignores_conditionals: false,
+            callout_run: None,
             file_stack: vec![],
         }
     }
@@ -176,10 +243,12 @@ impl<'a> Scanner<'a> {
             expecting_tag_end: false,
             table_delimiter: None,
             verbatim: None,
+            verbatim_style: None,
             double_quote_end: None,
             single_quote_end: None,
             escaped_marks: vec![],
             ignores_conditionals: false,
+            callout_run: None,
             file_stack,
         }
     }
@@ -221,8 +290,13 @@ impl<'a> Scanner<'a> {
         if self.in_table() {
             return;
         }
+        let has_verbatim_style = self.verbatim.is_none() && self.verbatim_style.take().is_some();
         if self.verbatim == Some((delimiter, length)) {
             self.verbatim = None;
+        } else if delimiter == TokenType::OpenBlock {
+            if has_verbatim_style {
+                self.verbatim = Some((delimiter, length));
+            }
         } else if self.verbatim.is_none()
             && matches!(
                 delimiter,
@@ -236,21 +310,86 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    /// Skips a cell specifier (`2+|`, `^|`, `h|`: spans, alignment and styles, none of which
-    /// are supported) in a table, so that the token starts at the cell's `|`
-    fn skip_cell_specifier(&mut self) {
-        let after_space = self.starts_new_line()
-            || matches!(self.source.as_bytes()[self.start - 1], b' ' | b'\t');
-        if self.in_table()
+    /// Whether an indented line of text starts here: not a list item, nor a description list's term
+    fn starts_indented_text(&self) -> bool {
+        static TERM: Lazy<Regex> = Lazy::new(|| Regex::new(r"[^\s](:{2,4}|;;)(\s|$)").unwrap());
+        self.starts_new_line()
+            && matches!(self.source.as_bytes()[self.start], b' ' | b'\t')
             && self.verbatim.is_none()
-            && after_space
-            && let Some(specifier) = RE_CELL_SPECIFIER.find(&self.source[self.start..])
-        {
-            let width = specifier.len() - 1;
-            self.start += width;
-            self.startcol += width;
-            self.current = self.start;
+            && !self.in_table()
+            && !self.ignores_conditionals
+            && self.list_item_marker_at_line_start().is_none()
+            && !TERM.is_match(self.peek_line_from(self.start))
+    }
+
+    /// Skips what is on a line of nothing but spaces and tabs, which is as good as empty (except in
+    /// a verbatim block, or in text from inside a line)
+    fn skip_blank_line(&mut self) {
+        let at_line_start = self.current == 0 || self.source.as_bytes()[self.current - 1] == b'\n';
+        let in_verbatim_block = self.verbatim.is_some_and(|(_, length)| length > 0);
+        if !at_line_start || in_verbatim_block || self.ignores_conditionals {
+            return;
         }
+        let line = self.peek_line_from(self.current);
+        if line.bytes().all(|b| matches!(b, b' ' | b'\t')) {
+            let width = line.len();
+            self.current += width;
+            self.startcol += width;
+        }
+    }
+
+    /// At the start of a line, sees whether a paragraph with a verbatim style starts or ends there.
+    /// As in Asciidoctor, only a blank line or a `+` ends one: its delimiters are text
+    fn track_verbatim_paragraph(&mut self) {
+        if !self.starts_new_line() || self.in_table() {
+            return;
+        }
+        if let Some((_, 0)) = self.verbatim {
+            let line = self.peek_line_from(self.start);
+            if line.trim().is_empty() || line.trim_end() == "+" {
+                self.verbatim = None;
+            }
+        } else if self.verbatim.is_none()
+            && let Some(style) = self.verbatim_style
+        {
+            let line = self.peek_line_from(self.start).trim_end();
+            // what can come between a block and its style
+            let is_above_block = line.is_empty()
+                || line.starts_with('[') && line.ends_with(']')
+                || line.starts_with("//") && !line.starts_with("///")
+                || line.starts_with(':')
+                || line.starts_with('.')
+                    && !line.starts_with("..")
+                    && !line.starts_with(". ")
+                    && !line.starts_with(".\t");
+            // (see `track_verbatim_block` for what the style does to these)
+            let is_delimiter = line == "--" || is_delimiter_line(line);
+            if is_above_block || is_delimiter {
+                return;
+            }
+            let is_text = line != "+" && !is_heading_line(line) && !includes_asciidoc(line);
+            self.verbatim_style = None;
+            if is_text {
+                self.verbatim = Some((style, 0));
+            }
+        }
+    }
+
+    /// The rest of the line from here, without its newline
+    fn peek_line_from(&self, from: usize) -> &str {
+        self.source[from..].split('\n').next().unwrap_or_default()
+    }
+
+    /// The length of the cell specifier here, with its `|` (`2+|`, `^|`, `h|`: a span, alignment or
+    /// a style), in a table
+    fn cell_specifier_length(&self, at: usize) -> Option<usize> {
+        let after_space = at > 0 && matches!(self.source.as_bytes()[at - 1], b' ' | b'\t' | b'\n');
+        if !self.in_table() || self.verbatim.is_some() || !after_space {
+            return None;
+        }
+        RE_CELL_SPECIFIER
+            .find(&self.source[at..])
+            .map(|specifier| specifier.len())
     }
 
     /// A conditional directive, with the lines it holds, or an escaped one, which is text. (In a
@@ -279,14 +418,27 @@ impl<'a> Scanner<'a> {
         self.start += 1;
         self.startcol += 1;
         self.current += length;
-        Some(self.add_token(TokenType::Text, true, 0))
+        let token = self.add_token(TokenType::Text, true, 0);
+        if !self.in_table() {
+            return Some(token);
+        }
+        // (a table's cell can be scanned again, from its lexemes, and then the backslash counts)
+        Some(token.map(|mut token| {
+            token.lexeme.insert(0, '\\');
+            token
+        }))
     }
 
     fn scan_token(&mut self) -> Result<Token, ScannerError> {
         if let Some(conditional) = self.conditional() {
             return conditional;
         }
-        self.skip_cell_specifier();
+        self.track_verbatim_paragraph();
+        if let Some(length) = self.cell_specifier_length(self.start) {
+            // (the token starts with the specifier)
+            self.current += length;
+            return self.add_table_cell();
+        }
         let c = self.source.as_bytes()[self.current] as char;
         self.current += 1; // this instead of the "advance" function in "Crafting Interpreters"
 
@@ -349,16 +501,13 @@ impl<'a> Scanner<'a> {
                     self.add_cross_reference()
                 } else if let Some(length) = self.bracketed_url_length() {
                     self.current = self.start + length;
-                    let mut token = self.add_token(TokenType::Hyperlink, true, 0)?;
-                    let url = token.lexeme[1..length - 1].to_string();
-                    token.lexeme = url.clone();
-                    token.literal = Some(url);
-                    Ok(token)
+                    // (the parser takes the brackets off, if it isn't in verbatim text)
+                    self.add_token(TokenType::Hyperlink, true, 0)
+                } else if self.starts_code_callout() {
+                    self.add_token(TokenType::CodeCallout, true, 0)
                 } else if self.starts_new_line() && self.starts_code_callout_list_item() {
                     self.current += 1; // consume the space char
                     self.add_token(TokenType::CodeCalloutListItem, true, 0)
-                } else if self.starts_code_callout() {
-                    self.add_token(TokenType::CodeCallout, true, 0)
                 // else if ...
                 } else {
                     self.add_text_until_next_markup()
@@ -394,6 +543,7 @@ impl<'a> Scanner<'a> {
                                 self.add_token(TokenType::CharRef, false, 0)
                             } else if self.starts_open_block_line() {
                                 self.current += 1;
+                                self.track_verbatim_block(TokenType::OpenBlock, 2);
                                 // since we consume the newline as a part of the block, add a line
                                 self.add_delimiter(TokenType::OpenBlock)
                             } else if self.starts_text_symbol_replace_emdash() {
@@ -480,6 +630,10 @@ impl<'a> Scanner<'a> {
                         "WARNING" => TokenType::WarningPara,
                         _ => TokenType::ElementAttributes,
                     };
+                    let style = label.unwrap_or_default().trim().to_string();
+                    if self.verbatim.is_none() && !style.is_empty() {
+                        self.verbatim_style = verbatim_style(&style);
+                    }
                     self.add_token(token_type, true, 0)
                 } else if self.starts_inline_style() {
                     self.add_inline_style()
@@ -615,7 +769,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'N' => {
-                if self.starts_new_line() && self.peeks_ahead(5) == "OTE: " {
+                if self.starts_new_line() && self.starts_label("OTE:") {
                     self.current += 5;
                     self.add_token(TokenType::NotePara, true, 0)
                 } else {
@@ -623,7 +777,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'T' => {
-                if self.starts_new_line() && self.peeks_ahead(4) == "IP: " {
+                if self.starts_new_line() && self.starts_label("IP:") {
                     self.current += 4;
                     self.add_token(TokenType::TipPara, true, 0)
                 } else {
@@ -631,7 +785,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'I' => {
-                if self.starts_new_line() && self.peeks_ahead(10) == "MPORTANT: " {
+                if self.starts_new_line() && self.starts_label("MPORTANT:") {
                     self.current += 10;
                     self.add_token(TokenType::ImportantPara, true, 0)
                 } else {
@@ -639,7 +793,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'C' => {
-                if self.starts_new_line() && self.peeks_ahead(8) == "AUTION: " {
+                if self.starts_new_line() && self.starts_label("AUTION:") {
                     self.current += 8;
                     self.add_token(TokenType::CautionPara, true, 0)
                 } else {
@@ -647,7 +801,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'W' => {
-                if self.starts_new_line() && self.peeks_ahead(8) == "ARNING: " {
+                if self.starts_new_line() && self.starts_label("ARNING:") {
                     self.current += 8;
                     self.add_token(TokenType::WarningPara, true, 0)
                 } else {
@@ -776,6 +930,7 @@ impl<'a> Scanner<'a> {
             literal = Some(text.to_string())
         }
         let token_start = self.startcol;
+        let text_width = width(text);
         let mut token: Token;
 
         // save an allocation for the line bumping
@@ -789,23 +944,25 @@ impl<'a> Scanner<'a> {
                 literal,
                 line: token_line,
                 startcol: token_start,
-                endcol: token_start + text.len() - 1, // to account for the start char
+                endcol: token_start + text_width - 1, // to account for the start char
                 file_stack: self.file_stack.clone(),
                 can_close: true,
                 close_only: false,
+                is_indented: false,
             }
         } else {
-            self.startcol = token_start + text.len();
+            self.startcol = token_start + text_width;
             token = Token {
                 token_type,
                 lexeme: text.to_string(),
                 literal,
                 line: self.line,
                 startcol: token_start,
-                endcol: token_start + text.len() - 1, // to account for the start char
+                endcol: token_start + text_width - 1, // to account for the start char
                 file_stack: self.file_stack.clone(),
                 can_close: true,
                 close_only: false,
+                is_indented: false,
             }
         }
         token.validate();
@@ -813,12 +970,20 @@ impl<'a> Scanner<'a> {
         Ok(token)
     }
 
+    /// Whether an admonition's label (without its first letter, which was read) is next, and a
+    /// space or a tab after it
+    fn starts_label(&self, rest: &str) -> bool {
+        self.source[self.current..]
+            .strip_prefix(rest)
+            .is_some_and(|text| text.starts_with(GAP))
+    }
+
     fn add_heading(&mut self) -> Result<Token, ScannerError> {
         while self.peek() == '=' {
             self.current += 1
         }
-        // a heading's equals signs are followed by a space; anything else is text
-        if self.peek() != ' ' {
+        // a heading's equals signs are followed by a space or a tab; anything else is text
+        if !GAP.contains(&self.peek()) {
             self.current = self.start + 1;
             return self.add_text_until_next_markup();
         }
@@ -839,18 +1004,40 @@ impl<'a> Scanner<'a> {
     }
 
     /// Adds the list item token, whose lexeme is the marker with any indentation before it and
-    /// the space after it (the parser trims these)
+    /// the space after it (the parser trims these), and an unordered item's checkbox (`[x] `), if
+    /// it has one
     fn add_list_item(
         &mut self,
         list_item_token: TokenType,
         marker_len: usize,
     ) -> Result<Token, ScannerError> {
         self.current = self.start + marker_len;
+        if list_item_token == TokenType::UnorderedListItem {
+            self.current += self.checkbox_length();
+        }
         self.add_token(list_item_token, false, 0)
     }
 
+    /// The length of the checkbox here, after a list marker, with the spaces around it. As in
+    /// Asciidoctor, it's `[x]`, `[*]` or `[ ]`, then a space and the item's text
+    fn checkbox_length(&self) -> usize {
+        let rest = &self.source[self.current..];
+        let line = rest.split('\n').next().unwrap_or_default();
+        let checkbox = line.trim_start_matches([' ', '\t']);
+        let is_checkbox = ["[x] ", "[*] ", "[ ] "].iter().any(|start| {
+            checkbox
+                .strip_prefix(start)
+                .is_some_and(|text| !text.trim().is_empty())
+        });
+        if is_checkbox {
+            line.len() - checkbox.len() + "[x] ".len()
+        } else {
+            0
+        }
+    }
+
     /// Checks for a list item marker at the start of a line: one to five `*`, a `-`, one to five
-    /// `.`, or a number followed by a `.`, then a space. The marker may be indented. Returns the
+    /// `.`, or a number followed by a `.`, then a space or a tab. The marker may be indented. Returns the
     /// token type and the length of the marker, including the indentation and the space.
     fn list_item_marker_at_line_start(&self) -> Option<(TokenType, usize)> {
         if !self.starts_new_line() {
@@ -902,7 +1089,7 @@ impl<'a> Scanner<'a> {
             }
             _ => return None,
         };
-        if rest.get(marker_len) != Some(&b' ') {
+        if !matches!(rest.get(marker_len), Some(b' ' | b'\t')) {
             return None;
         }
         // like Asciidoctor (which strips trailing whitespace first), a marker with no text after
@@ -1089,7 +1276,7 @@ impl<'a> Scanner<'a> {
     fn add_token_over_lines(&mut self, token_type: TokenType) -> Result<Token, ScannerError> {
         let lexeme = &self.source[self.start..self.current];
         let newlines = lexeme.matches('\n').count();
-        let last_line = lexeme.rsplit('\n').next().map_or(0, str::len);
+        let last_line = lexeme.rsplit('\n').next().map_or(0, width);
         let token = self.add_token(token_type, true, newlines)?;
         if newlines > 0 {
             self.startcol = last_line + 1;
@@ -1209,8 +1396,11 @@ impl<'a> Scanner<'a> {
         // (a heading or a block's title is only one line)
         let line = self.source[..self.start].rsplit('\n').next();
         let line = line.unwrap_or_default();
-        let is_one_line = line.trim_start_matches('=').starts_with(' ') && line.starts_with('=')
-            || line.starts_with('.') && !line.starts_with("..") && !line.starts_with(". ");
+        let is_one_line = is_heading_line(line)
+            || line.starts_with('.')
+                && !line.starts_with("..")
+                && !line.starts_with(". ")
+                && !line.starts_with(".\t");
         let mut lines = inside.split('\n').skip(1).peekable();
         !(is_one_line && lines.peek().is_some())
             && lines.all(is_text)
@@ -1370,7 +1560,7 @@ impl<'a> Scanner<'a> {
             .take_while(|b| **b == mark)
             .count();
         let after = bytes.get(self.start + run);
-        if run < 2 || !matches!(after, None | Some(b' ') | Some(b'\n')) {
+        if run < 2 || !matches!(after, None | Some(b' ' | b'\t' | b'\n')) {
             return None;
         }
         if run > max_len {
@@ -1384,7 +1574,7 @@ impl<'a> Scanner<'a> {
         }
         // the space after the marker is part of it, but a newline is its own token, so that the
         // line is counted
-        self.current = self.start + run + usize::from(after == Some(&b' '));
+        self.current = self.start + run + usize::from(matches!(after, Some(b' ' | b'\t')));
         Some(self.add_token(TokenType::DescriptionListMarker, false, 0))
     }
 
@@ -1407,6 +1597,7 @@ impl<'a> Scanner<'a> {
             && !self.source.as_bytes()[self.current..].starts_with(b"\\]")
             && !self.starts_anchor_or_escape(self.current)
             && (!self.in_table() || !self.at_cell_separator())
+            && self.cell_specifier_length(self.current).is_none()
         {
             self.current += 1;
         }
@@ -1773,8 +1964,8 @@ impl<'a> Scanner<'a> {
                 || is_other_punctuation(self.peek())
                 || beginning_of_inline_markers.contains(&self.peek_back())
                 || is_other_punctuation(self.peek_back());
-            // or a hyphen follows what may close a span (`_semi_-formal`)
-            if !at_edge && self.peek() != '-' {
+            // or other punctuation follows what may close a span (`_semi_-formal`, `*a*[b]`)
+            if !at_edge && !self.mark_can_close() {
                 return self.add_text_until_next_markup();
             }
             // (`^` and `~` mark text inside words, so they can always close)
@@ -1827,28 +2018,51 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    /// Whether a callout list's item starts here: `<1> ` or `<.> `
     fn starts_code_callout_list_item(&mut self) -> bool {
-        while self.peek() != '>' {
-            if self.peek().is_ascii_digit() {
-                self.current += 1;
-            } else {
-                return false;
-            }
+        let rest = &self.source[self.start..];
+        let Some(length) = callout_length(rest) else {
+            return false;
+        };
+        if rest.starts_with("<!") || !rest[length..].starts_with(GAP) {
+            return false;
         }
-        self.current += 1;
-        self.peek() == ' ' // next must be a space
+        self.current = self.start + length;
+        true
     }
 
+    /// Whether this is a callout: `<1>`, `<.>` or `<!--1-->` at the end of a line, or with only
+    /// other callouts after it
     fn starts_code_callout(&mut self) -> bool {
-        while self.peek() != '>' {
-            if self.peek().is_ascii_digit() {
-                self.current += 1;
-            } else {
-                return false;
+        let rest = &self.source[self.start..];
+        let Some(length) = callout_length(rest) else {
+            return false;
+        };
+        // the callouts after this one have the same answer, so it is only worked out once for them
+        // all: a line with many would otherwise be read over again for each
+        let are_callouts = match self.callout_run {
+            Some((from, to, answer)) if (from..to).contains(&self.start) => answer,
+            _ => {
+                let mut after = &rest[length..];
+                let (to, answer) = loop {
+                    if after.is_empty() || after.starts_with('\n') {
+                        break (self.source.len() - after.len(), true);
+                    }
+                    let next = after.strip_prefix(' ').unwrap_or(after);
+                    let next = next.strip_prefix('\\').unwrap_or(next);
+                    match callout_length(next) {
+                        Some(length) => after = &next[length..],
+                        None => break (self.source.len() - next.len(), false),
+                    }
+                };
+                self.callout_run = Some((self.start, to, answer));
+                answer
             }
+        };
+        if are_callouts {
+            self.current = self.start + length;
         }
-        self.current += 1;
-        self.peek() == '\n' // callouts MUST be last chars in line
+        are_callouts
     }
 
     fn starts_text_symbol_replace_parens(&mut self) -> bool {
@@ -1922,6 +2136,24 @@ impl<'a> Scanner<'a> {
         }
         self.peeks_ahead(count - 1)
     }
+}
+
+/// The length of the callout that this text starts with, if it does
+fn callout_length(text: &str) -> Option<usize> {
+    let (open, close) = if text.starts_with("<!--") {
+        ("<!--", "-->")
+    } else {
+        ("<", ">")
+    };
+    let inside = text.strip_prefix(open)?;
+    let digits = inside.bytes().take_while(u8::is_ascii_digit).count();
+    let number = if digits == 0 && inside.starts_with('.') {
+        1
+    } else {
+        digits
+    };
+    let is_callout = number > 0 && inside[number..].starts_with(close);
+    is_callout.then(|| open.len() + number + close.len())
 }
 
 #[cfg(test)]
@@ -2538,14 +2770,17 @@ mod tests {
     fn inline_formatting_by_self_is_text(#[case] markup_char: char) {
         let markup = format!(" {} ", markup_char);
         let expected_tokens = vec![
-            Token::new_default(
-                TokenType::Text,
-                " ".to_string(),
-                Some(" ".to_string()),
-                1,
-                1,
-                1,
-            ),
+            Token {
+                is_indented: true,
+                ..Token::new_default(
+                    TokenType::Text,
+                    " ".to_string(),
+                    Some(" ".to_string()),
+                    1,
+                    1,
+                    1,
+                )
+            },
             Token::new_default(
                 TokenType::Text,
                 format!("{} ", markup_char),
@@ -2562,7 +2797,7 @@ mod tests {
     #[case("footnote:[", TokenType::FootnoteMacro)]
     #[case("pass:[", TokenType::PassthroughInlineMacro)]
     fn inline_macros(#[case] markup_check: &str, #[case] expected_token: TokenType) {
-        let markup = format!("Somx {}bar]", &markup_check);
+        let markup = format!("Somx {}bar]", markup_check);
         let expected_tokens = vec![
             Token::new_default(
                 TokenType::Text,
@@ -3449,6 +3684,7 @@ mod tests {
                 file_stack: vec![],
                 can_close: true,
                 close_only: false,
+                is_indented: false,
             },
             Token {
                 token_type: TokenType::Text,
@@ -3460,6 +3696,7 @@ mod tests {
                 file_stack: vec![],
                 can_close: true,
                 close_only: false,
+                is_indented: false,
             },
             Token {
                 token_type: TokenType::Text,
@@ -3467,21 +3704,23 @@ mod tests {
                 literal: Some("is…".into()),
                 line: 1,
                 startcol: 11,
-                endcol: 15,
+                endcol: 13,
                 file_stack: vec![],
                 can_close: true,
                 close_only: false,
+                is_indented: false,
             },
             Token {
                 token_type: TokenType::NewLineChar,
                 lexeme: "\n".into(),
                 literal: None,
                 line: 1,
-                startcol: 16,
-                endcol: 16,
+                startcol: 14,
+                endcol: 14,
                 file_stack: vec![],
                 can_close: true,
                 close_only: false,
+                is_indented: false,
             },
         ];
         scan_and_assert_eq(markup, expected_tokens);

@@ -45,6 +45,9 @@ pub(super) struct ListScope {
     /// a blank line was seen. A blank line doesn't end a list by itself: the next line does,
     /// unless it is an item or a `+`
     pub after_blank: bool,
+    /// an attribute or anchor line was seen directly after an item. Like a blank line, it leaves
+    /// it to the next line whether the list ends (see [`attribute_line`](Self::attribute_line))
+    pub after_attributes: bool,
 }
 
 impl ListScope {
@@ -96,6 +99,7 @@ impl ListScope {
         self.principal_open = true;
         self.attach_next = false;
         self.after_blank = false;
+        self.after_attributes = false;
     }
 
     /// Adds a term to the current item, if it is a description list item with no description
@@ -121,6 +125,9 @@ impl ListScope {
     /// Like Asciidoctor, a description list item with no description yet reads on past blank
     /// lines: `Term::`, a blank line, then `def` is its description (or `B:: b` another term).
     pub fn blank_line(&mut self) {
+        if self.after_attributes {
+            return;
+        }
         if let Some(OpenList {
             item: Block::DListItem(item),
             ..
@@ -135,6 +142,23 @@ impl ListScope {
         self.after_blank = true;
     }
 
+    /// An attribute or anchor line with no blank line before it: like Asciidoctor, the list goes on
+    /// if the next line is an item (`[loweralpha]` above a nested list). Returns whether the list
+    /// can wait for that; one with a description list in it can't.
+    pub fn attribute_line(&mut self) -> bool {
+        if self.after_blank
+            || self
+                .lists
+                .iter()
+                .any(|open| matches!(open.list, Block::DList(_)))
+        {
+            return false;
+        }
+        self.principal_open = false;
+        self.after_attributes = true;
+        true
+    }
+
     /// A `+`: the next block belongs to the current item. After a blank line, it belongs to the
     /// top-level item instead (as in Asciidoctor), so the nested lists are complete.
     pub fn continuation(&mut self) -> Result<(), BlockError> {
@@ -144,6 +168,7 @@ impl ListScope {
         }
         self.principal_open = false;
         self.attach_next = true;
+        self.after_attributes = false;
         Ok(())
     }
 
@@ -216,6 +241,7 @@ impl ListContext {
             principal_open: true,
             attach_next: false,
             after_blank: false,
+            after_attributes: false,
         })
     }
 

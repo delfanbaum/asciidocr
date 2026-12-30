@@ -1,0 +1,54 @@
+[%hardbreaks]
+one
+two *three
+four* +
+five `six
+seven`
+
+not
+broken
+
+[quote%hardbreaks, Ada]
+one
+two
+
+[%hardbreaks]
+NOTE: one
+two
+
+[%hardbreaks]
+"one
+two"
+-- Ada
+
+:hardbreaks-option:
+
+one
+https://example.com[two
+three]
+
+* one
+two
+
+[verse]
+____
+one
+
+two
+three
+____
+
+|===
+|one
+two
+|===
+
+----
+one
+two
+----
+
+:!hardbreaks-option:
+
+not
+broken

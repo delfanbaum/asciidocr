@@ -55,16 +55,34 @@ impl Location {
         self.col
     }
 
-    pub(crate) fn reconcile(mut start: Vec<Location>, other: Vec<Location>) -> Vec<Location> {
-        if !other.is_empty() {
+    /// From the start of something to the end of what is `other`, which is its last part, or is in
+    /// it. Within a file, that is from the first of the locations to the last; lines in different
+    /// files can't be compared, but what is in `other` comes later
+    pub(crate) fn reconcile(mut start: Vec<Location>, mut other: Vec<Location>) -> Vec<Location> {
+        let mut all = start.iter().chain(&other);
+        let first = all.next();
+        let in_one_file =
+            all.all(|location| Some(&location.file) == first.map(|first| &first.file));
+        if other.is_empty() {
+            return start;
+        }
+        if start.is_empty() || in_one_file {
             start.extend(other);
             start.sort();
             if start.len() > 1 {
                 // remove the middle
                 start.drain(1..start.len() - 1);
             }
+            return start;
         }
+        start.truncate(1);
+        start.extend(other.pop());
         start
+    }
+
+    /// Whether these are the start and end of a delimited block that has its closing delimiter
+    pub(crate) fn are_of_closed_block(locations: &[Location]) -> bool {
+        matches!(locations, [start, .., end] if start.file == end.file && start.line < end.line)
     }
 }
 
@@ -97,6 +115,21 @@ mod tests {
                 Location::new(1, 1, vec![]),
                 Location::new(4, 5, vec![included])
             ],
+            Location::reconcile(start, other)
+        )
+    }
+
+    /// What an included file starts can end in the file that includes it, on a line with any number
+    #[test]
+    fn reconcile_locations_after_an_include() {
+        let file = vec!["foo.adoc".to_string()];
+        let start = vec![
+            Location::new(9, 1, file.clone()),
+            Location::new(11, 32, file.clone()),
+        ];
+        let other = vec![Location::new(6, 1, vec![]), Location::new(6, 54, vec![])];
+        assert_eq!(
+            vec![Location::new(9, 1, file), Location::new(6, 54, vec![])],
             Location::reconcile(start, other)
         )
     }

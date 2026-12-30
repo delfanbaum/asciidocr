@@ -6,7 +6,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use std::collections::HashMap;
 
-use crate::scanner::{Token, TokenType, email_address_length};
+use crate::scanner::{Token, TokenType, email_address_length, width};
 use crate::{errors::ParserError, scanner::Scanner};
 use crate::{
     graph::metadata::{LinkText, target_and_attrs_from_token},
@@ -79,7 +79,7 @@ impl Parser {
         token: Token,
     ) -> Result<(), ParserError> {
         // kept apart from the block's metadata, which is waiting for the block to be complete
-        self.inline_style = Some(ElementMetadata::new_inline_meta_from_token(token));
+        self.inline_style = Some(token);
         Ok(())
     }
 
@@ -90,9 +90,19 @@ impl Parser {
     pub(super) fn parse_inline_span(&mut self, token: Token) -> Result<(), ParserError> {
         let can_close = token.can_close;
         let mut inline = Inline::InlineSpan(InlineSpan::inline_span_from_token(token.clone()));
-        // the style written before a mark (`[.role]#text#`) is that span's
-        if let Some(style) = self.inline_style.take() {
-            inline.add_metadata(style);
+        // the style written before a mark (`[.role]#text#`) is that span's, if it opens one
+        let style = self.inline_style.take();
+        if let Inline::InlineSpan(mark) = &inline {
+            let open_span = self.inline_stack.back().and_then(Inline::open_span);
+            let is_open = open_span.is_some_and(|open| open.open_depth_of(mark).is_some());
+            if (is_open || token.close_only)
+                && let Some(style) = &style
+            {
+                self.parse_text(style.clone())?;
+            }
+        }
+        if let Some(style) = style {
+            inline.add_style(style);
         }
         // Only a span that is still open can be closed by, or contain, the incoming span. A newline
         // is held back as "dangling" rather than pushed as text, so after "*a*\n" the closed
@@ -191,7 +201,16 @@ impl Parser {
         Ok(())
     }
 
-    pub(super) fn parse_hyperlink(&mut self, token: Token) -> Result<(), ParserError> {
+    pub(super) fn parse_hyperlink(&mut self, mut token: Token) -> Result<(), ParserError> {
+        // `<https://example.com>`
+        if let Some(url) = token
+            .lexeme
+            .strip_prefix('<')
+            .and_then(|rest| rest.strip_suffix('>'))
+        {
+            token.lexeme = url.to_string();
+            token.literal = Some(token.lexeme.clone());
+        }
         let link = Inline::InlineRef(InlineRef::new_link_from_token(token));
         self.push_inline(link);
         Ok(())
@@ -238,7 +257,10 @@ impl Parser {
         }
         let text = InlineLiteral::new(name, inside, location);
         let inline = match self.inline_style.take() {
-            Some(style) => Inline::InlineSpan(InlineSpan::new_styled(text, style)),
+            Some(style) => Inline::InlineSpan(InlineSpan::new_styled(
+                text,
+                ElementMetadata::new_inline_meta_from_token(style),
+            )),
             None => Inline::InlineLiteral(text),
         };
         self.push_inline(inline);
@@ -377,7 +399,7 @@ impl Parser {
             let is_reference = value.starts_with("&#")
                 && built_in_attribute(&attribute_target.to_lowercase()) == Some(value.as_str());
             if is_reference {
-                token.endcol = token.startcol + value.len() - 1;
+                token.endcol = token.startcol + width(&value) - 1;
                 token.literal = Some(value);
                 return self.parse_charref(token);
             }
@@ -389,7 +411,7 @@ impl Parser {
             }
             // update the ending col, adding the new value and then subtracting one because of
             // indexing
-            token.endcol = token.startcol + value.len() - 1;
+            token.endcol = token.startcol + width(&value) - 1;
             token.literal = Some(value);
         } else {
             warn!(
@@ -439,8 +461,8 @@ impl Parser {
         // (the text can start on a later line than the reference)
         let before = &token.lexeme[..start];
         let columns = match before.rfind('\n') {
-            Some(newline) => start - newline - 1,
-            None => token.startcol - 1 + start,
+            Some(newline) => width(&before[newline + 1..]),
+            None => token.startcol - 1 + width(before),
         };
         self.parse_reference_text(
             &text,
@@ -482,7 +504,7 @@ impl Parser {
                 }
                 let columns = Columns {
                     before: offset,
-                    target: (target.len(), url.len()),
+                    target: (width(target), width(&url)),
                 };
                 return self.parse_reference_text(&link, line, columns, asg);
             }
@@ -492,7 +514,7 @@ impl Parser {
         value.token_type = TokenType::AttributeReference;
         value.lexeme = reference.to_string();
         value.literal = None;
-        value.endcol = token.startcol + reference.len() - 1;
+        value.endcol = token.startcol + width(reference) - 1;
         self.parse_attribute_reference(value, asg)?;
         let mut rest = token.clone();
         rest.make_text();
@@ -501,7 +523,7 @@ impl Parser {
             // the bracket by itself, so that it isn't read as the start of an attribute list
             rest.lexeme = "[".to_string();
             rest.literal = Some("[".to_string());
-            rest.startcol += start;
+            rest.startcol += width(&token.lexeme[..start]);
             rest.endcol = rest.startcol;
             start += 1;
             self.token_into(rest, asg)?;
@@ -509,7 +531,7 @@ impl Parser {
         self.parse_reference_text(
             &token.lexeme[start..],
             line,
-            Columns::after(offset + start),
+            Columns::after(offset + width(&token.lexeme[..start])),
             asg,
         )
     }
@@ -576,7 +598,7 @@ impl Parser {
         self.parse_reference_text(
             &text,
             token.line,
-            Columns::after(token.startcol - 1 + start),
+            Columns::after(token.startcol - 1 + width(&token.lexeme[..start])),
             asg,
         )?;
         self.parse_inline_macro_close(token.closing_bracket())
@@ -643,7 +665,21 @@ impl Parser {
         }
     }
 
-    pub(super) fn parse_code_callout(&mut self, token: Token) -> Result<(), ParserError> {
+    /// Adds a callout in a listing or a literal block. Anywhere else, or after a backslash, it's
+    /// text
+    pub(super) fn parse_code_callout(&mut self, mut token: Token) -> Result<(), ParserError> {
+        if !matches!(
+            self.open_parse_after_as_text_type,
+            Some(TokenType::SourceBlock | TokenType::LiteralBlock)
+        ) {
+            return self.parse_text(token);
+        }
+        if let Some(Inline::InlineLiteral(text)) = self.inline_stack.back_mut()
+            && text.value().ends_with('\\')
+        {
+            text.remove_from_end(1);
+            return self.pass_text_through(token);
+        }
         if let Some(value) = self.document_attributes.get("icons")
             && value == "true"
             && let Some(Inline::InlineLiteral(last_literal)) = self.inline_stack.back_mut()
@@ -651,11 +687,36 @@ impl Parser {
             // when we're using icons, the comment markup ahead of the callout goes away
             last_literal.strip_trailing_comment_markup();
         }
+        // `<!--1-->`, whose comment markup is text
+        let mut comment_end = None;
+        if token.lexeme.starts_with("<!--") {
+            let (open, rest) = token.split_text_at("<!--".len());
+            let (number, close) = rest.split_text_at(rest.lexeme.len() - "-->".len());
+            self.pass_text_through(open)?;
+            comment_end = Some(close);
+            token.lexeme = number.lexeme;
+            (token.startcol, token.endcol) = (number.startcol, number.endcol);
+        }
+        let number = token.lexeme.trim_matches(['<', '>']);
+        let number = if number == "." {
+            // the next one in this block, whose text is all waiting here
+            let callouts = self
+                .inline_stack
+                .iter()
+                .filter(|inline| inline.is_callout());
+            (callouts.count() + 1).to_string()
+        } else {
+            number.to_string()
+        };
+        token.literal = Some(format!("<{number}>"));
         self.inline_stack
             .push_back(Inline::InlineSpan(InlineSpan::inline_span_from_token(
                 token,
             )));
-        Ok(())
+        match comment_end {
+            Some(close) => self.pass_text_through(close),
+            None => Ok(()),
+        }
     }
 
     pub(super) fn parse_text(&mut self, mut token: Token) -> Result<(), ParserError> {
@@ -673,7 +734,7 @@ impl Parser {
             }
             if indent > 0 {
                 token.literal = Some(text[indent..].to_string());
-                token.startcol += indent;
+                token.startcol += width(&text[..indent]);
             }
         }
         self.push_inline(Inline::InlineLiteral(InlineLiteral::new_text_from_token(

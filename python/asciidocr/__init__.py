@@ -48,7 +48,12 @@ def to_html(
     attributes: Mapping[str, str | bool] | None = None,
 ) -> str:
     "Converts AsciiDoc text to HTML. See ``parse`` and ``Document.to_html``."
-    document = parse(source, base_dir=base_dir, attributes=attributes)
+    # an empty document's `to_html` turns down a name that isn't an HTML
+    # backend's, before `parse` can suggest the backends that only it takes
+    parse("").to_html(backend=backend, embedded=True)
+    document = parse(
+        source, base_dir=base_dir, backend=backend, attributes=attributes
+    )
     return document.to_html(backend=backend, embedded=embedded)
 
 
@@ -65,7 +70,9 @@ def to_docx(
     Converts AsciiDoc text to a DOCX file. See ``parse`` and
     ``Document.to_docx``.
     """
-    document = parse(source, base_dir=base_dir, attributes=attributes)
+    document = parse(
+        source, base_dir=base_dir, backend="docx", attributes=attributes
+    )
     document.to_docx(
         path, title_page=title_page, round_word_count=round_word_count
     )
