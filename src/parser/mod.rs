@@ -405,7 +405,14 @@ impl Parser {
                         return Ok(());
                     }
                 }
-                TokenType::PassthroughBlock | TokenType::LiteralBlock | TokenType::CommentBlock => {
+                TokenType::PassthroughBlock | TokenType::LiteralBlock => {
+                    // (includes are still included)
+                    if ![token_type, TokenType::Include].contains(&token.token_type()) {
+                        self.pass_text_through(token)?;
+                        return Ok(());
+                    }
+                }
+                TokenType::CommentBlock => {
                     if token.token_type() != token_type {
                         self.pass_text_through(token)?;
                         return Ok(());

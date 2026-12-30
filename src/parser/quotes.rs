@@ -10,7 +10,7 @@ use crate::graph::{
     metadata::ElementMetadata,
     substitutions::decode_references,
 };
-use crate::scanner::{Token, TokenKind, TokenType};
+use crate::scanner::{Token, TokenKind, TokenType, includes_asciidoc};
 
 use super::Parser;
 use super::blocks::text_mode;
@@ -65,7 +65,10 @@ impl Parser {
         let is_verbatim = matches!(name, LeafBlockName::Listing | LeafBlockName::Literal);
         let starts = self.open_parse_after_as_text_type.is_none()
             && !self.block_title_open
-            && token.token_type().starts_styled_paragraph()
+            && (token.token_type().starts_styled_paragraph()
+                || is_verbatim
+                    && token.token_type() == TokenType::Include
+                    && !includes_asciidoc(&token.lexeme))
             && !(is_verbatim
                 && (token.token_type().kind() == TokenKind::Heading
                     || token.is_admonition_label_line()
@@ -114,9 +117,11 @@ impl Parser {
                 if let Block::LeafBlock(leaf) = &mut paragraph
                     && leaf.name != LeafBlockName::Verse
                     && let Some(Inline::InlineLiteral(last)) = leaf.inlines_mut().last_mut()
-                    && last.value().ends_with('\n')
                 {
-                    last.remove_from_end(1);
+                    // (text from a file ends with a newline of its own)
+                    while last.value().ends_with('\n') {
+                        last.remove_from_end(1);
+                    }
                 }
                 self.complete_block(paragraph, asg)
             }

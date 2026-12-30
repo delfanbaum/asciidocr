@@ -11,7 +11,7 @@ use std::{
 use log::{info, warn};
 
 use crate::paths;
-use crate::scanner::{Token, TokenType};
+use crate::scanner::{Token, TokenType, is_asciidoc_file};
 use crate::{
     errors::{ParserError, ScannerError},
     scanner::Scanner,
@@ -200,10 +200,7 @@ impl Parser {
         let current_block_stack_len = self.block_stack.len();
 
         // Are we including another asciidoc file that should be scanned and parsed?
-        if matches!(
-            target.split('.').next_back().unwrap_or(""),
-            "adoc" | "asciidoc" | "txt" // note that per the spec we parse txt as asciidoc
-        ) {
+        if is_asciidoc_file(&target) {
             included_text.is_asciidoc = true;
         }
 

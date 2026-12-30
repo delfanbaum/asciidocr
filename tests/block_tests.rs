@@ -1566,6 +1566,50 @@ fn test_conditionals_and_includes(#[case] files: &[(&str, &str)], #[case] expect
     );
 }
 
+/// A verbatim block's text can be from a file, as can that of a paragraph with a verbatim style
+#[rstest]
+#[case::literal("....\ninclude::a.rs[]\n....\n", "literal(x *1* y)")]
+#[case::passthrough("++++\ninclude::a.rs[]\n++++\n", "pass(x *1* y)")]
+#[case::source_paragraph(
+    "[source,rust]\ninclude::a.rs[]\n\nb\n",
+    "listing(x *1* y)|paragraph(b)"
+)]
+#[case::literal_paragraph(
+    "[literal]\ninclude::a.rs[]\nb\n\nc\n",
+    "literal(x *1* y b)|paragraph(c)"
+)]
+#[case::source_open_block("[source]\n--\ninclude::a.rs[]\n--\n", "listing(x *1* y)")]
+// (an AsciiDoc file can have the delimiters in it)
+#[case::source_above_asciidoc(
+    "[source]\ninclude::a.adoc[]\n\n\\*b*\n",
+    "listing(z)|paragraph(*b*)"
+)]
+// (nor does a style go past a block that it means nothing to)
+#[case::style_above_heading("[source]\n== H\n\n\\*b*\n", "section(H*b*)")]
+#[case::comment("////\ninclude::missing.rs[]\n////\n\nb\n", "paragraph(b)")]
+fn test_includes_in_verbatim_text(#[case] adoc: &str, #[case] expected: &str) {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    fs::write(dir.path().join("a.rs"), "x *1*\n\ny\n").expect("Unable to write a file");
+    fs::write(dir.path().join("a.adoc"), "----\nz\n----\n").expect("Unable to write a file");
+    let graph = asciidocr::parser::Parser::new(dir.path().join("main.adoc"))
+        .parse(asciidocr::scanner::Scanner::new(adoc))
+        .expect("Failed to parse document");
+    let blocks: Vec<String> = graph
+        .blocks
+        .iter()
+        .map(|block| {
+            let name = match block {
+                asciidocr::graph::blocks::Block::LeafBlock(leaf) => format!("{:?}", leaf.name),
+                block => block.to_string(),
+            };
+            let text = block.block_text();
+            let words: Vec<&str> = text.split_whitespace().collect();
+            format!("{}({})", name.to_lowercase(), words.join(" "))
+        })
+        .collect();
+    assert_eq!(blocks.join("|"), expected);
+}
+
 /// Callouts and conditionals work in text that only its style makes a listing
 #[rstest]
 #[case::paragraph("[source]\na <1>\nifdef::x[]\nb\nendif::[]\nc\n\n<1> d\n")]

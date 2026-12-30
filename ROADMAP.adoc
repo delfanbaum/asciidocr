@@ -1019,6 +1019,9 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 * [x] A very large `lines=` range on an include (`lines=1..2147483647`) overflowed
   (a panic in a debug build, and nothing included in a release one), and large
   ranges were expanded into a list of every line
+* [x] `include::` in a literal block or a passthrough (`....`, `++++`) was output as
+  text. A paragraph's text can be from a file, too (`[source,ruby]`, then
+  `include::a.rb[]`)
 * [x] `lines=` with no value included nothing, a range to the end before another
   (`lines=4..;1`) was lost, and `lines=-1` included the whole file
 * [ ] Generating IDs for many sections with the same title is slow (quadratic)

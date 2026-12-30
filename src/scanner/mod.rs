@@ -157,6 +157,19 @@ fn verbatim_style(style: &str) -> Option<TokenType> {
     }
 }
 
+/// Whether this is an include directive for an AsciiDoc file, which is parsed: its text isn't a
+/// listing's, say, whatever the style above the directive
+pub(crate) fn includes_asciidoc(line: &str) -> bool {
+    line.strip_prefix("include::")
+        .and_then(|rest| rest.split('[').next())
+        .is_some_and(is_asciidoc_file)
+}
+
+/// Whether an included file with this name is parsed as AsciiDoc (as `.txt` files are, too)
+pub(crate) fn is_asciidoc_file(name: &str) -> bool {
+    matches!(name.rsplit('.').next(), Some("adoc" | "asciidoc" | "txt"))
+}
+
 /// Whether this line is a heading (`== Title`)
 fn is_heading_line(line: &str) -> bool {
     let title = line.trim_start_matches('=');
@@ -299,14 +312,15 @@ impl<'a> Scanner<'a> {
                 || line.starts_with("//") && !line.starts_with("///")
                 || line.starts_with(':')
                 || line.starts_with('.') && !line.starts_with("..") && !line.starts_with(". ");
-            let is_other_block = line == "--"
-                || line == "+"
-                || line.starts_with("include::")
-                || is_heading_line(line)
-                || is_delimiter_line(line);
-            if !is_above_block && !is_other_block {
+            // (see `track_verbatim_block` for what the style does to these)
+            let is_delimiter = line == "--" || is_delimiter_line(line);
+            if is_above_block || is_delimiter {
+                return;
+            }
+            let is_text = line != "+" && !is_heading_line(line) && !includes_asciidoc(line);
+            self.verbatim_style = None;
+            if is_text {
                 self.verbatim = Some((style, 0));
-                self.verbatim_style = None;
             }
         }
     }
