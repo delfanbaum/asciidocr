@@ -99,12 +99,6 @@ fn add_helpers(env: &mut minijinja::Environment<'static>, graph: &Asg) {
         .map(|header| split_subtitle(&header.title))
         .unwrap_or_default();
     env.add_function("title_parts", move || Serde(title.clone()));
-    let language = graph
-        .language
-        .clone()
-        .filter(|language| !language.is_empty())
-        .unwrap_or_else(|| "en".to_string());
-    env.add_function("language", move || language.clone());
     env.add_function("image_alt", |target: String| default_image_alt(&target));
     env.add_function("is_cover", |block: Value| is_cover(&block));
 }

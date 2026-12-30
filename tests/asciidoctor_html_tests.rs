@@ -19,6 +19,7 @@ use rstest::rstest;
 #[case::book("asciidoctor-html/book")]
 #[case::toc_left("asciidoctor-html/toc-left")]
 #[case::toc_book("asciidoctor-html/toc-book")]
+#[case::notitle("asciidoctor-html/notitle")]
 fn test_full_documents(#[case] fn_pattern: &str) {
     let adoc_fn = format!("{}.adoc", fn_pattern);
     let html_fn = format!("{}.html", fn_pattern);
@@ -382,5 +383,15 @@ fn test_revision_attributes(#[case] header: &str, #[case] expected: &str) {
 #[case::contents("toc::[title={x}]\n\n== A\n", "class=\"title\">y</div>")]
 fn test_attributes_in_attribute_lists(#[case] body: &str, #[case] expected: &str) {
     let html = render_asciidoctor_embedded_from_str(&format!("= T\n:toc: macro\n:x: y\n\n{body}"));
+    assert!(html.contains(expected), "{html}");
+}
+
+#[rstest]
+#[case::default("= T\n\nx\n", "<html lang=\"en\">")]
+#[case::set("= T\n:lang: de\n\nx\n", "<html lang=\"de\">")]
+#[case::escaped(":lang: d\"e\n\nx\n", "<html lang=\"d&quot;e\">")]
+#[case::none("= T\n:nolang:\n\nx\n", "<html>")]
+fn test_language(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_from_str(adoc);
     assert!(html.contains(expected), "{html}");
 }

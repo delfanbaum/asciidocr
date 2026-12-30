@@ -978,13 +978,13 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 
 === Blocks (S–M each)
 
-* [ ] `:lang:` in the Asciidoctor-style output, which always says `lang="en"`
+* [x] `:lang:` in the Asciidoctor-style output, which always said `lang="en"`
 * [x] Ordered lists: `[start=4]`, `[%reversed]` and the numbering styles
   (`[loweralpha]`)
 * [x] `[literal]` and `[listing]` on a paragraph, an open block or each other's
   delimiters, and `[pass]` and `[verse]` on an open block
 * [x] `[abstract]`, `[sidebar]` and `[example]` on a paragraph
-* [ ] `:notitle:` hides the title in the Asciidoctor-style backend, as it does in
+* [x] `:notitle:` hides the title in the Asciidoctor-style backend, as it does in
   Asciidoctor and the HTMLBook backend
 * [x] `[source]` on a paragraph, literal or open block makes it a listing, and
   `:source-language:` makes every listing a source block

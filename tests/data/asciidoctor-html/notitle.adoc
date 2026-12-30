@@ -1,0 +1,6 @@
+= A Title
+Ada Lovelace
+:notitle:
+:lang: fr
+
+Text.

@@ -288,6 +288,12 @@ pub(super) fn render(
         warn!("{message}");
         String::new()
     });
+    let language = graph
+        .language
+        .clone()
+        .filter(|language| !language.is_empty())
+        .unwrap_or_else(|| "en".to_string());
+    env.add_function("language", move || language.clone());
     // a section's ID: the one it was given, or the one the parser generated (see
     // `crate::graph::ids`); none if `sectids` is unset
     let section_ids = section_ids_by_location(graph);
