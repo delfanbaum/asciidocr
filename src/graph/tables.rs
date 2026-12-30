@@ -14,6 +14,8 @@ static RE_COLUMN_SPEC: Lazy<Regex> = Lazy::new(|| {
 });
 /// More columns than this are taken for a mistake
 const MAX_COLUMNS: usize = 1000;
+/// The most rows that HTML lets a cell span
+const MAX_ROWSPAN: usize = 65534;
 
 /// What `cols` says about a column
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -118,13 +120,131 @@ impl<T> Sections<T> {
     }
 }
 
-/// The cells in each row, for a table of `cells` cells. The last row may be short
-pub(crate) fn rows(cells: usize, columns: usize) -> Vec<Range<usize>> {
+/// What a cell's specifier (`2.3+^|`) says
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CellSpecifier {
+    /// How many cells there are of this one (`3*|`)
+    pub repeats: usize,
+    pub colspan: usize,
+    pub rowspan: usize,
+}
+
+impl CellSpecifier {
+    /// Reads a specifier, which the scanner has checked. The numbers that make no sense (0) or are
+    /// more than a table can have are the nearest that do
+    pub fn new(specifier: &str) -> Self {
+        static SPANS: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(\d+)?(?:\.(\d+))?([+*])").unwrap());
+        let captures = SPANS.captures(specifier);
+        let number = |group: usize, most: usize| {
+            captures
+                .as_ref()
+                .and_then(|captures| captures.get(group))
+                .map_or(1, |digits| digits.as_str().parse().unwrap_or(most))
+                .clamp(1, most)
+        };
+        if specifier.contains('*') {
+            CellSpecifier {
+                repeats: number(1, MAX_COLUMNS),
+                colspan: 1,
+                rowspan: 1,
+            }
+        } else {
+            CellSpecifier {
+                repeats: 1,
+                colspan: number(1, MAX_COLUMNS),
+                rowspan: number(2, MAX_ROWSPAN),
+            }
+        }
+    }
+}
+
+/// Where a cell is in its table
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Place {
+    pub row: usize,
+    pub column: usize,
+    /// The columns it takes, which are no more than there are
+    pub colspan: usize,
+    /// The rows it takes, without any that no cell starts in
+    pub rowspan: usize,
+}
+
+/// Places cells, given how many columns and rows each one spans, in rows of this many columns: each
+/// goes in the next column that no cell in an earlier row reaches down into. The last row may be
+/// short. (Asciidoctor drops a short row, and one with a cell that's too wide; here, that cell takes
+/// the columns that are left)
+pub(crate) fn place(spans: impl IntoIterator<Item = (usize, usize)>, columns: usize) -> Vec<Place> {
     let columns = columns.max(1);
-    (0..cells)
-        .step_by(columns)
-        .map(|start| start..(start + columns).min(cells))
-        .collect()
+    let mut places: Vec<Place> = vec![];
+    // for each column, the rows its last cell still takes, this one included, and that cell
+    let mut taken: Vec<(usize, usize)> = vec![(0, 0); columns];
+    let (mut row, mut column) = (0, 0);
+    for (colspan, rowspan) in spans {
+        while column < columns && taken[column].0 > 0 {
+            column += 1;
+        }
+        if column == columns {
+            // every column has a cell, so the rows until the first one ends are only this one
+            let shortest = taken.iter().map(|(rows, _)| *rows).min().unwrap_or(1);
+            if shortest > 1 {
+                let mut reduced = None;
+                for (_, cell) in &taken {
+                    if reduced != Some(*cell) {
+                        places[*cell].rowspan -= shortest - 1;
+                        reduced = Some(*cell);
+                    }
+                }
+            }
+            for (rows, _) in &mut taken {
+                *rows -= shortest;
+            }
+            row += 1;
+            column = taken.iter().position(|(rows, _)| *rows == 0).unwrap_or(0);
+        }
+        let free = taken[column..]
+            .iter()
+            .take_while(|(rows, _)| *rows == 0)
+            .count();
+        let place = Place {
+            row,
+            column,
+            colspan: colspan.clamp(1, free),
+            rowspan: rowspan.max(1),
+        };
+        taken[column..column + place.colspan].fill((place.rowspan, places.len()));
+        column += place.colspan;
+        places.push(place);
+    }
+    places
+}
+
+/// The cells in each row
+pub(crate) fn rows(places: &[Place]) -> Vec<Range<usize>> {
+    let mut rows: Vec<Range<usize>> = vec![];
+    for (cell, place) in places.iter().enumerate() {
+        match rows.get_mut(place.row) {
+            Some(row) => row.end = cell + 1,
+            None => rows.push(cell..cell + 1),
+        }
+    }
+    rows
+}
+
+/// For each row, the cell that is in each column, if there is one
+pub(crate) fn grid(places: &[Place], columns: usize) -> Vec<Vec<Option<usize>>> {
+    let rows = places.last().map_or(0, |place| place.row + 1);
+    let mut grid = vec![vec![None; columns]; rows];
+    for (cell, place) in places.iter().enumerate() {
+        for row in grid.iter_mut().skip(place.row).take(place.rowspan) {
+            row[place.column..place.column + place.colspan].fill(Some(cell));
+        }
+    }
+    grid
+}
+
+/// For serializing only the spans that are
+pub(super) fn is_one(span: &usize) -> bool {
+    *span == 1
 }
 
 impl ParentBlock {
@@ -139,7 +259,7 @@ impl ParentBlock {
             if !value.is_empty() {
                 warn!("Line {line}: Invalid cols \"{value}\"; using the first row's cells");
             }
-            vec![Column::DEFAULT; first_row.max(1)]
+            vec![Column::DEFAULT; first_row.clamp(1, MAX_COLUMNS)]
         });
         metadata
             .attributes
@@ -169,17 +289,60 @@ impl ParentBlock {
             .max(1)
     }
 
-    /// A table's cells, row by row
-    pub fn rows(&self) -> Vec<Vec<&TableCell>> {
-        let cells: Vec<&TableCell> = self
-            .blocks
+    /// Repeats the cells that ask for it (`3*|`)
+    pub(super) fn repeat_cells(&mut self) {
+        let cells = std::mem::take(&mut self.blocks);
+        for cell in cells {
+            let repeats = match &cell {
+                Block::TableCell(cell) => cell.repeats,
+                _ => 1,
+            };
+            self.blocks.extend(std::iter::repeat_n(cell, repeats));
+        }
+    }
+
+    /// Makes the cells' spans what there is room for
+    pub(super) fn fit_spans(&mut self) {
+        let places = self.places();
+        for (block, place) in self.blocks.iter_mut().zip(places) {
+            let Block::TableCell(cell) = block else {
+                continue;
+            };
+            if cell.colspan > place.colspan {
+                warn!(
+                    "Line {}: A table cell spans more columns than are left in its row",
+                    cell.location.first().map_or(0, |start| start.line)
+                );
+            }
+            cell.colspan = place.colspan;
+            cell.rowspan = place.rowspan;
+        }
+    }
+
+    /// A table's cells, in order
+    pub(crate) fn cells(&self) -> Vec<&TableCell> {
+        self.blocks
             .iter()
             .filter_map(|block| match block {
                 Block::TableCell(cell) => Some(cell),
                 _ => None,
             })
-            .collect();
-        rows(cells.len(), self.columns())
+            .collect()
+    }
+
+    /// Where each of a table's cells is
+    pub(crate) fn places(&self) -> Vec<Place> {
+        let spans = self
+            .cells()
+            .into_iter()
+            .map(|cell| (cell.colspan, cell.rowspan));
+        place(spans, self.columns())
+    }
+
+    /// A table's cells, by the row they start in
+    pub fn rows(&self) -> Vec<Vec<&TableCell>> {
+        let cells = self.cells();
+        rows(&self.places())
             .into_iter()
             .map(|row| cells[row].to_vec())
             .collect()
@@ -219,6 +382,37 @@ mod tests {
     #[case::zeros("0,0", &[Some(50.0), Some(50.0)])]
     fn test_widths(#[case] cols: &str, #[case] expected: &[Option<f64>]) {
         assert_eq!(widths(&parse_columns(cols).unwrap()), expected);
+    }
+
+    /// Cells as (colspan, rowspan), and where they go as (row, column, colspan, rowspan)
+    #[rstest]
+    #[case::none(&[], &[])]
+    #[case::plain(&[(1, 1), (1, 1), (1, 1)], &[(0, 0, 1, 1), (0, 1, 1, 1), (1, 0, 1, 1)])]
+    #[case::colspan(&[(2, 1), (1, 1)], &[(0, 0, 2, 1), (1, 0, 1, 1)])]
+    #[case::rowspan(&[(1, 2), (1, 1), (1, 1)], &[(0, 0, 1, 2), (0, 1, 1, 1), (1, 1, 1, 1)])]
+    #[case::rowspan_at_the_end(
+        &[(1, 1), (1, 2), (1, 1), (1, 1)],
+        &[(0, 0, 1, 1), (0, 1, 1, 2), (1, 0, 1, 1), (2, 0, 1, 1)]
+    )]
+    #[case::too_wide(&[(1, 1), (5, 1), (1, 1)], &[(0, 0, 1, 1), (0, 1, 1, 1), (1, 0, 1, 1)])]
+    #[case::rows_without_cells(&[(1, 3), (1, 2), (1, 1)], &[(0, 0, 1, 2), (0, 1, 1, 1), (1, 1, 1, 1)])]
+    #[case::one_cell_of_rows_without_cells(&[(2, 9), (1, 1)], &[(0, 0, 2, 1), (1, 0, 1, 1)])]
+    fn test_place(
+        #[case] spans: &[(usize, usize)],
+        #[case] expected: &[(usize, usize, usize, usize)],
+    ) {
+        let places: Vec<_> = place(spans.iter().copied(), 2)
+            .into_iter()
+            .map(|place| (place.row, place.column, place.colspan, place.rowspan))
+            .collect();
+        assert_eq!(places, expected);
+    }
+
+    #[test]
+    fn test_grid() {
+        let places = place([(1, 2), (1, 1), (1, 1), (1, 5)], 2);
+        let expected = [[Some(0), Some(1)], [Some(0), Some(2)], [Some(3), None]];
+        assert_eq!(grid(&places, 2), expected);
     }
 
     #[rstest]

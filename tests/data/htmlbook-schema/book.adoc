@@ -146,7 +146,7 @@ of two paragraphs |B
 
 with two |b
 
-|c |d
+2+|c and d
 
 |e |f
 |===

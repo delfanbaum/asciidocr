@@ -116,7 +116,8 @@ stylesheet. Known gaps:
   if another attribute's value has it
 * `ifdef::` and `ifndef::` only know the attributes that the document (or `-a`) sets, and not
   the ones Asciidoctor defines itself (`backend-html5`, `doctype-book`, ...)
-* Table cell specifiers (`2+|`, `^|`, `h|`) are ignored
+* A row that is short of cells, or has one that spans too many columns, is kept,
+  where Asciidoctor drops it
 * Formatting can't run from one paragraph of a table cell to the next: its marks
   are text
 * Attributes (an ID, say) above a document title that isn't on the first line

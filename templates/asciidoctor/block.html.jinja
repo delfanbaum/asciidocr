@@ -399,9 +399,9 @@ HTMLBook's.
 <tr>
 {%- for cell in row %}
 {%- if section == "thead" %}
-<th class="tableblock halign-left valign-top">{{ render_cell(cell, "\n\n") }}</th>
+<th class="tableblock halign-left valign-top"{% if cell.colspan %} colspan="{{ cell.colspan }}"{% endif %}{% if cell.rowspan %} rowspan="{{ cell.rowspan }}"{% endif %}>{{ render_cell(cell, "\n\n") }}</th>
 {%- else %}
-<td class="tableblock halign-left valign-top"><p class="tableblock">{{ render_cell(cell, '</p>\n<p class="tableblock">') }}</p></td>
+<td class="tableblock halign-left valign-top"{% if cell.colspan %} colspan="{{ cell.colspan }}"{% endif %}{% if cell.rowspan %} rowspan="{{ cell.rowspan }}"{% endif %}><p class="tableblock">{{ render_cell(cell, '</p>\n<p class="tableblock">') }}</p></td>
 {%- endif %}
 {%- endfor %}
 </tr>

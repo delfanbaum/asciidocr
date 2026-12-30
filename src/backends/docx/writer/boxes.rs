@@ -4,12 +4,12 @@ use super::{Context, append};
 use docx_rs::{
     DocumentChild, Docx, LineSpacing, LineSpacingType, Paragraph, Run, Table, TableBorder,
     TableBorderPosition, TableBorders, TableCell, TableCellContent, TableCellMargins, TableRow,
-    WidthType,
+    VMergeType, WidthType,
 };
 
 use crate::errors::DocxRenderError;
 use crate::graph::blocks::{Block, LeafBlockName, ParentBlock, ParentBlockName};
-use crate::graph::tables::even_widths;
+use crate::graph::tables::{even_widths, grid};
 
 use crate::backends::docx::page::TEXT_WIDTH;
 use crate::backends::docx::styles::DocumentStyles;
@@ -208,11 +208,12 @@ impl DocxWriter {
         self.add_style(docx, DocumentStyles::Table.generate());
         self.add_style(docx, DocumentStyles::TableHeader.generate());
         let columns = self.column_widths(table);
-        let cells = table.rows();
-        let last = cells.len().saturating_sub(1);
+        let cells = table.cells();
+        let places = table.places();
+        let grid = grid(&places, table.columns());
+        let last = grid.len().saturating_sub(1);
         let mut rows: Vec<TableRow> = vec![];
-        // the last row may be short
-        for (row_number, row) in cells.into_iter().enumerate() {
+        for (row_number, row) in grid.iter().enumerate() {
             let is_header = table.has_header() && row_number == 0;
             let is_footer = table.has_footer() && row_number == last;
             let style = if is_header || is_footer {
@@ -220,26 +221,49 @@ impl DocxWriter {
             } else {
                 DocumentStyles::Table
             };
-            let mut cells: Vec<TableCell> = vec![];
-            for (column, cell) in row.into_iter().enumerate() {
-                // an empty cell still needs a paragraph
-                let mut paragraphs = cell.paragraphs();
-                if paragraphs.is_empty() {
-                    paragraphs.push(&[]);
+            let mut written: Vec<TableCell> = vec![];
+            let mut column = 0;
+            // (the last row may be short)
+            for slots in row.chunk_by(|a, b| a.is_some() && a == b) {
+                let is_after_the_last = row[column..].iter().all(Option::is_none);
+                if is_after_the_last {
+                    break;
                 }
                 let mut cell = TableCell::new();
-                if let Some(columns) = &columns
-                    && let Some(width) = columns.get(column)
-                {
-                    cell = cell.width(*width, WidthType::Dxa);
+                if slots.len() > 1 {
+                    cell = cell.grid_span(slots.len());
+                }
+                if let Some(columns) = &columns {
+                    let width = columns[column..column + slots.len()].iter().sum();
+                    cell = cell.width(width, WidthType::Dxa);
+                }
+                column += slots.len();
+                let mut paragraphs = vec![];
+                if let Some(index) = slots[0] {
+                    let starts_here = places[index].row == row_number;
+                    if places[index].rowspan > 1 {
+                        // Word has the lower part of a cell that spans rows as cells of their own
+                        cell = cell.vertical_merge(if starts_here {
+                            VMergeType::Restart
+                        } else {
+                            VMergeType::Continue
+                        });
+                    }
+                    if starts_here {
+                        paragraphs = cells[index].paragraphs();
+                    }
+                }
+                // an empty cell still needs a paragraph
+                if paragraphs.is_empty() {
+                    paragraphs.push(&[]);
                 }
                 for inlines in paragraphs {
                     let para = Paragraph::new().style(&style.style_id());
                     cell = cell.add_paragraph(self.add_inlines_to_para(para, inlines));
                 }
-                cells.push(cell);
+                written.push(cell);
             }
-            rows.push(TableRow::new(cells));
+            rows.push(TableRow::new(written));
         }
         // (an empty table has nothing to write)
         if rows.is_empty() {

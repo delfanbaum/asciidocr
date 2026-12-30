@@ -858,10 +858,18 @@ fn test_table_rows_in_include() {
     );
 }
 
-/// Cell specifiers (spans, alignment and styles) aren't supported, but they aren't text either
+/// Cell specifiers (spans, alignment and styles) aren't text
 #[rstest]
 #[case::span("|===\n|a\n2+|b\n|===\n", "table(tableCell \"a\", tableCell \"b\")")]
 #[case::row_span("|===\n|a .2+|b\n|===\n", "table(tableCell \"a \", tableCell \"b\")")]
+#[case::after_text(
+    "|===\n|a\nb 2+|c\n|===\n",
+    "table(tableCell \"a\nb \", tableCell \"c\")"
+)]
+#[case::repeated(
+    "|===\n3*|a\n|===\n",
+    "table(tableCell \"a\", tableCell \"a\", tableCell \"a\")"
+)]
 #[case::alignment(
     "|===\n|a ^|b >.^|c\n|===\n",
     "table(tableCell \"a \", tableCell \"b \", tableCell \"c\")"

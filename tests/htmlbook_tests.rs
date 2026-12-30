@@ -1033,3 +1033,12 @@ fn test_table_column_widths(#[case] adoc: &str, #[case] expected: &str) {
     let html = render_htmlbook_embedded_from_str(adoc);
     assert_html_eq(&select(&html, "colgroup"), expected);
 }
+
+#[test]
+fn test_table_spans() {
+    assert_html_eq(
+        &render_htmlbook_embedded_from_str("|===\n2+|a .2+|b\n2*|c\n|===\n"),
+        "<table><tr><td colspan=\"2\">a </td><td rowspan=\"2\">b</td></tr>\
+         <tr><td>c</td><td>c</td></tr></table>",
+    );
+}

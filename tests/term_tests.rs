@@ -405,3 +405,18 @@ fn test_table_footer() {
 ";
     assert_eq!(plain("[%footer]\n|===\n|a\n|b\n|c\n|===\n"), expected);
 }
+
+#[test]
+fn test_table_spans() {
+    let adoc = "[%header]\n|===\n2+|a |b\n.2+|c |d |e\n2+|a wide cell over two\n|===\n";
+    let expected = "\
+┌───────┬──────────────────┐
+│ a     │ b                │
+╞═══╤═══╪══════════════════╡
+│ c │ d │ e                │
+│   ├───┴──────────────────┤
+│   │ a wide cell over two │
+└───┴──────────────────────┘
+";
+    assert_eq!(plain(adoc), expected);
+}

@@ -363,21 +363,16 @@ impl<'a> Scanner<'a> {
         self.source[from..].split('\n').next().unwrap_or_default()
     }
 
-    /// Skips a cell specifier (`2+|`, `^|`, `h|`: spans, alignment and styles, none of which
-    /// are supported) in a table, so that the token starts at the cell's `|`
-    fn skip_cell_specifier(&mut self) {
-        let after_space = self.starts_new_line()
-            || matches!(self.source.as_bytes()[self.start - 1], b' ' | b'\t');
-        if self.in_table()
-            && self.verbatim.is_none()
-            && after_space
-            && let Some(specifier) = RE_CELL_SPECIFIER.find(&self.source[self.start..])
-        {
-            let width = specifier.len() - 1;
-            self.start += width;
-            self.startcol += width;
-            self.current = self.start;
+    /// The length of the cell specifier here, with its `|` (`2+|`, `^|`, `h|`: a span, alignment or
+    /// a style), in a table
+    fn cell_specifier_length(&self, at: usize) -> Option<usize> {
+        let after_space = at > 0 && matches!(self.source.as_bytes()[at - 1], b' ' | b'\t' | b'\n');
+        if !self.in_table() || self.verbatim.is_some() || !after_space {
+            return None;
         }
+        RE_CELL_SPECIFIER
+            .find(&self.source[at..])
+            .map(|specifier| specifier.len())
     }
 
     /// A conditional directive, with the lines it holds, or an escaped one, which is text. (In a
@@ -414,7 +409,11 @@ impl<'a> Scanner<'a> {
             return conditional;
         }
         self.track_verbatim_paragraph();
-        self.skip_cell_specifier();
+        if let Some(length) = self.cell_specifier_length(self.start) {
+            // (the token starts with the specifier)
+            self.current += length;
+            return self.add_table_cell();
+        }
         let c = self.source.as_bytes()[self.current] as char;
         self.current += 1; // this instead of the "advance" function in "Crafting Interpreters"
 
@@ -1561,6 +1560,7 @@ impl<'a> Scanner<'a> {
             && !self.source.as_bytes()[self.current..].starts_with(b"\\]")
             && !self.starts_anchor_or_escape(self.current)
             && (!self.in_table() || !self.at_cell_separator())
+            && self.cell_specifier_length(self.current).is_none()
         {
             self.current += 1;
         }

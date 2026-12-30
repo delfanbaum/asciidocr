@@ -123,7 +123,14 @@ fn table_sections(table: &Value) -> Value {
     let columns = attribute(table, "cols")
         .and_then(|columns| columns.parse().ok())
         .unwrap_or(1);
-    let rows: Vec<Value> = tables::rows(cells.len(), columns)
+    let span = |cell: &Value, name: &str| {
+        let span = cell.get_attr(name).ok();
+        span.and_then(|span| span.as_usize()).unwrap_or(1)
+    };
+    let spans = cells
+        .iter()
+        .map(|cell| (span(cell, "colspan"), span(cell, "rowspan")));
+    let rows: Vec<Value> = tables::rows(&tables::place(spans, columns))
         .into_iter()
         .map(|row| Value::from(cells[row].to_vec()))
         .collect();

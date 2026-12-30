@@ -685,10 +685,12 @@ impl Parser {
         token: Token,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
-        // take the token text, which begins with a `|`, and then use everything after
-        let cell_contents = token.text()[1..].replace("\\|", "|");
+        // the text after the cell's `|`, which can have a specifier (`2+`) before it
+        let text = token.text();
+        let (specifier, contents) = text.split_once('|').unwrap_or(("", &text));
+        let cell_contents = contents.replace("\\|", "|");
         let cell_line = token.first_location().line;
-        let cell_col = token.first_location().col;
+        let cell_col = token.first_location().col + specifier.len();
 
         // text on the lines since the last cell is the rest of that cell's
         if matches!(self.block_stack.last(), Some(Block::TableCell(_))) {

@@ -595,3 +595,19 @@ fn test_list_start_that_is_not_a_number_warns() {
         ["Line 3: A list's start must be a number, not \"x\""]
     );
 }
+
+#[test]
+fn test_table_cell_that_is_too_wide_warns() {
+    let mut logger = logger();
+    Parser::new_no_target_resolution(Default::default())
+        .parse(Scanner::new("|===\n|a |b\n3+|c\n|===\n"))
+        .unwrap();
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .filter(|record| record.level() == log::Level::Warn)
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert_eq!(
+        warnings,
+        ["Line 3: A table cell spans more columns than are left in its row"]
+    );
+}

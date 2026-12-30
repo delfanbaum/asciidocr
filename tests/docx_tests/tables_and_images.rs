@@ -397,3 +397,30 @@ fn columns_have_their_widths(#[case] cols: &str, #[case] expected: &[&str]) {
     assert_eq!(widths("gridCol"), expected);
     assert_eq!(widths("tcW"), expected);
 }
+
+/// A cell that spans columns takes them, and one that spans rows goes on in the rows below
+#[test]
+fn cells_span_columns_and_rows() {
+    let adoc = "|===\n2+|a .2+|b\n|c |d\n|===\n";
+    let document = rendered_docx_part(adoc, "word/document.xml");
+    let doc = roxmltree::Document::parse(&document).unwrap();
+    let cells: Vec<_> = doc
+        .descendants()
+        .filter(|node| node.tag_name().name() == "tc")
+        .map(|cell| {
+            (
+                inner_attr(cell, "gridSpan", "val"),
+                inner_attr(cell, "vMerge", "val"),
+            )
+        })
+        .collect();
+    let value = |value: &str| Some(value.to_string());
+    let expected = [
+        (value("2"), None),
+        (None, value("restart")),
+        (None, None),
+        (None, None),
+        (None, value("continue")),
+    ];
+    assert_eq!(cells, expected);
+}

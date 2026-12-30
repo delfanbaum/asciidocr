@@ -17,6 +17,7 @@ use crate::graph::{
     location::Location,
     metadata::ElementMetadata,
     sections::{Numbering, SectionKind},
+    tables::{CellSpecifier, is_one},
 };
 use crate::scanner::{Token, TokenType};
 
@@ -226,6 +227,7 @@ impl Block {
         // the first row is the cells on the first line, and on the lines a cell there runs onto
         let mut first_row_end = first_cell_line;
         let mut cells_in_first_row = 0;
+        let mut columns_in_first_row = 0;
         for cell in &table.blocks {
             let start = cell.locations().first().cloned().unwrap_or_default();
             // (an included file counts its own lines)
@@ -235,6 +237,9 @@ impl Block {
                 break;
             }
             cells_in_first_row += 1;
+            if let Block::TableCell(cell) = cell {
+                columns_in_first_row += cell.repeats * cell.colspan;
+            }
             first_row_end = cell
                 .inlines()
                 .iter()
@@ -269,7 +274,9 @@ impl Block {
                 .options
                 .push("header".to_string());
         }
-        table.set_columns(cells_in_first_row);
+        table.set_columns(columns_in_first_row);
+        table.repeat_cells();
+        table.fit_spans();
         Ok(())
     }
 
@@ -1549,6 +1556,15 @@ pub struct TableCell {
     /// There is a blank line in or after the cell
     #[serde(skip)]
     before_blank_line: bool,
+    /// How many of this cell there are; the parser makes them cells of their own
+    #[serde(skip)]
+    pub(super) repeats: usize,
+    /// How many columns the cell takes (`2+|`)
+    #[serde(skip_serializing_if = "is_one")]
+    pub colspan: usize,
+    /// How many rows the cell takes (`.2+|`)
+    #[serde(skip_serializing_if = "is_one")]
+    pub rowspan: usize,
     /// The cell's attributes
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<ElementMetadata>,
@@ -1600,7 +1616,10 @@ impl TableCell {
         self.before_blank_line = true;
     }
 
+    /// A cell without its text, from its token, which starts with its specifier, if it has one
     pub(crate) fn new_from_token(token: Token) -> Self {
+        let text = token.text();
+        let specifier = CellSpecifier::new(text.split('|').next().unwrap_or_default());
         TableCell {
             name: "tableCell".to_string(),
             node_type: NodeTypes::Block,
@@ -1608,6 +1627,9 @@ impl TableCell {
             paragraph_starts: vec![],
             paragraph_ended: false,
             before_blank_line: false,
+            repeats: specifier.repeats,
+            colspan: specifier.colspan,
+            rowspan: specifier.rowspan,
             metadata: None,
             location: token.locations(),
         }

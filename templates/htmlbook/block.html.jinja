@@ -501,7 +501,7 @@ loading code simple.
 {%- endmacro -%}
 
 {%- macro process_table_cell(cell, tag) -%}
-    <{{tag}}>
+    <{{tag}}{% if cell.colspan %} colspan="{{ cell.colspan }}"{% endif %}{% if cell.rowspan %} rowspan="{{ cell.rowspan }}"{% endif %}>
     {%- if cell.inlines -%}
     {#- a header cell can't hold paragraphs -#}
     {%- set split = cell.paragraph_starts and tag == "td" -%}
