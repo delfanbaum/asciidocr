@@ -60,6 +60,9 @@ pub struct Scanner<'a> {
     escaped_marks: Vec<(usize, usize)>,
     /// whether conditional directives are only text
     ignores_conditionals: bool,
+    /// What was last found out about callouts: from where to where a line was looked at, and
+    /// whether the callouts there are callouts (see `starts_code_callout`)
+    callout_run: Option<(usize, usize, bool)>,
 }
 
 impl Iterator for Scanner<'_> {
@@ -224,6 +227,7 @@ impl<'a> Scanner<'a> {
             single_quote_end: None,
             escaped_marks: vec![],
             ignores_conditionals: false,
+            callout_run: None,
             file_stack: vec![],
         }
     }
@@ -244,6 +248,7 @@ impl<'a> Scanner<'a> {
             single_quote_end: None,
             escaped_marks: vec![],
             ignores_conditionals: false,
+            callout_run: None,
             file_stack,
         }
     }
@@ -2033,17 +2038,31 @@ impl<'a> Scanner<'a> {
         let Some(length) = callout_length(rest) else {
             return false;
         };
-        let mut after = rest[length..].split('\n').next().unwrap_or_default();
-        while !after.is_empty() {
-            let next = after.strip_prefix(' ').unwrap_or(after);
-            let next = next.strip_prefix('\\').unwrap_or(next);
-            match callout_length(next) {
-                Some(length) => after = &next[length..],
-                None => return false,
+        // the callouts after this one have the same answer, so it is only worked out once for them
+        // all: a line with many would otherwise be read over again for each
+        let are_callouts = match self.callout_run {
+            Some((from, to, answer)) if (from..to).contains(&self.start) => answer,
+            _ => {
+                let mut after = &rest[length..];
+                let (to, answer) = loop {
+                    if after.is_empty() || after.starts_with('\n') {
+                        break (self.source.len() - after.len(), true);
+                    }
+                    let next = after.strip_prefix(' ').unwrap_or(after);
+                    let next = next.strip_prefix('\\').unwrap_or(next);
+                    match callout_length(next) {
+                        Some(length) => after = &next[length..],
+                        None => break (self.source.len() - next.len(), false),
+                    }
+                };
+                self.callout_run = Some((self.start, to, answer));
+                answer
             }
+        };
+        if are_callouts {
+            self.current = self.start + length;
         }
-        self.current = self.start + length;
-        true
+        are_callouts
     }
 
     fn starts_text_symbol_replace_parens(&mut self) -> bool {

@@ -1762,6 +1762,7 @@ fn test_conditional_in_a_listing() {
 #[case::passthrough("++++\na <1>\n++++\n", &[])]
 #[case::paragraph("a <1>\nb\n", &[])]
 #[case::verse("[verse]\na <1>\n", &[])]
+#[case::text_between("----\na <1> <2> x <3> \\<4>\nb <5> x\n----\n", &["(3)"])]
 fn test_callouts(#[case] adoc: &str, #[case] expected: &[&str]) {
     let asg = common::parsed_asg(adoc);
     let callouts: Vec<&str> = asg["blocks"]
@@ -1773,6 +1774,16 @@ fn test_callouts(#[case] adoc: &str, #[case] expected: &[&str]) {
         .map(|inline| inline["inlines"][0]["value"].as_str().unwrap())
         .collect();
     assert_eq!(callouts, expected);
+}
+
+/// A line with very many callouts takes time in proportion to their number, whether they are
+/// callouts or have text after them
+#[rstest]
+#[case::callouts("")]
+#[case::text_after_them("x")]
+fn test_many_callouts_on_one_line(#[case] end: &str) {
+    let adoc = format!("----\n{}{end}\n----\n", "<1> ".repeat(30_000));
+    common::parsed_asg_with_timeout(&adoc);
 }
 
 /// The line after an include doesn't start with a newline when the included file ends with a block
