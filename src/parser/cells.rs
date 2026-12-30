@@ -213,8 +213,13 @@ impl Parser {
             scanner.start_at_line(start.line);
             // (the delimiter's length only matters for the end of the table, which isn't here)
             scanner.set_table_delimiter(Some(usize::MAX));
+            // the rest starts where the first line's text ends, not in the first column
+            let column = source.column + width(first);
             for token in scanner {
-                let token = token.map_err(ParserError::Scanner)?;
+                let mut token = token.map_err(ParserError::Scanner)?;
+                if token.line == start.line {
+                    token.update_token_loc_offsets_by(1, column);
+                }
                 if token.token_type() != TokenType::Eof {
                     self.token_into(token, asg)?;
                 }

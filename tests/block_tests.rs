@@ -1985,6 +1985,23 @@ fn test_locations_in_cells() {
     assert_eq!(locations, [(2, 6), (4, 1)]);
 }
 
+/// A cell's text is where it is in a table that keeps its cells' text until it is complete, too,
+/// even when it runs on to a second line
+#[rstest]
+#[case::plain("1,1")]
+#[case::asciidoc_column("1,1a")]
+#[case::literal_column("1,1l")]
+fn test_location_of_a_cell_on_two_lines(#[case] cols: &str) {
+    let asg = common::parsed_asg(&format!("[cols=\"{cols}\"]\n|===\n|one\ntwo |b\n|===\n"));
+    let text = &asg["blocks"][0]["blocks"][0]["inlines"][0];
+    assert_eq!(text["value"], "one\ntwo ", "{asg}");
+    assert_eq!(
+        text["location"],
+        serde_json::json!([{"line": 3, "col": 2}, {"line": 4, "col": 4}]),
+        "{asg}"
+    );
+}
+
 /// A tab can come after a block's marker, as a space can
 #[rstest]
 #[case::unordered("*\ta\n**\tb\n", r#"list(* "a"(list(** "b")))"#)]
