@@ -1008,6 +1008,8 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 * [x] `[sidebar]`, `[abstract]`, `[example]` or `[quote]` above an open block
   (`--`) left it an open block; it's that kind of block, as in Asciidoctor
 * [x] A line with only spaces or tabs on it didn't end a paragraph
+* [x] An attribute line in a list (`[loweralpha]` above a nested list) ended the
+  list. It only does with a blank line before it, or if no item follows
 
 === Inlines (S each)
 

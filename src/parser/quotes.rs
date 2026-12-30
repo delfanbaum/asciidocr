@@ -101,7 +101,7 @@ impl Parser {
                 .is_some_and(|style| STYLES.contains(&style))
     }
 
-    fn starts_text_paragraph(&self, token: &Token) -> Option<LeafBlockName> {
+    pub(super) fn starts_text_paragraph(&self, token: &Token) -> Option<LeafBlockName> {
         let name = match self.metadata.as_ref()?.style()? {
             "verse" => LeafBlockName::Verse,
             "pass" => LeafBlockName::Pass,

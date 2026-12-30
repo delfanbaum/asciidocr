@@ -18,6 +18,51 @@ use super::Parser;
 use super::list_context::marker_key;
 
 impl Parser {
+    /// After an attribute or anchor line in a list, the next line that isn't one too decides whether
+    /// the list goes on, as after a blank line: an item or a `+` continues it, and anything else
+    /// ends it, and has the attributes.
+    pub(super) fn end_list_after_attributes(
+        &mut self,
+        token: &Token,
+        asg: &mut Asg,
+    ) -> Result<(), ParserError> {
+        if self.open_parse_after_as_text_type.is_some()
+            || self
+                .lists
+                .active(self.block_stack.len())
+                .is_none_or(|scope| !scope.after_attributes)
+        {
+            return Ok(());
+        }
+        let goes_on = match token.token_type() {
+            // the end of a line of text: the text wasn't a term
+            TokenType::NewLineChar => self.inline_stack.is_empty(),
+            TokenType::BlockContinuation
+            | TokenType::UnorderedListItem
+            | TokenType::OrderedListItem
+            | TokenType::CodeCalloutListItem
+            | TokenType::DescriptionListMarker
+            | TokenType::BlockAnchor
+            | TokenType::ElementAttributes
+            | TokenType::Comment
+            | TokenType::Include
+            | TokenType::StartTag
+            | TokenType::EndTag => true,
+            TokenType::Eof | TokenType::Attribute | TokenType::TableCell => false,
+            token_type if token_type.ends_list_item() => false,
+            // text, which may be the terms of a description list item, unless it starts a
+            // paragraph that isn't one of ordinary text
+            _ => !token.is_indented && self.starts_text_paragraph(token).is_none(),
+        };
+        if !goes_on {
+            let line = std::mem::take(&mut self.inline_stack);
+            self.close_lists(asg)?;
+            self.inline_stack = line;
+            self.force_new_block = true;
+        }
+        Ok(())
+    }
+
     /// After a blank line in a list, the next line that isn't blank decides whether the list
     /// goes on: an item or a `+` continues it, and anything else ends it. Ending it then does
     /// what the blank line would have done without a list.
@@ -124,6 +169,8 @@ impl Parser {
                 if let Some(scope) = self.lists.active(depth) {
                     scope.nest(key, dlist, item);
                 }
+            } else {
+                self.metadata = None;
             }
             return Ok(());
         }
@@ -230,6 +277,10 @@ impl Parser {
                 if let Some(scope) = self.lists.active(depth) {
                     scope.nest(key, list, item);
                 }
+            } else {
+                // like Asciidoctor, attributes above an item of a list that's already open are
+                // nothing's
+                self.metadata = None;
             }
             return Ok(());
         }
@@ -277,6 +328,30 @@ impl Parser {
             list.metadata = Some(metadata);
         }
         Ok(list)
+    }
+
+    /// At an attribute or anchor line, completes the current item's text (or the paragraph attached
+    /// to it), and returns whether the list stays open to see what the line is above
+    pub(super) fn keep_list_at_attributes(&mut self, token: &Token) -> Result<bool, ParserError> {
+        if !matches!(
+            token.token_type(),
+            TokenType::BlockAnchor | TokenType::ElementAttributes
+        ) {
+            return Ok(false);
+        }
+        let inlines_pending = !self.inline_stack.is_empty();
+        let depth = self.block_stack.len();
+        match self.lists.active(depth) {
+            // (attributes after a `+` are the attached block's)
+            Some(scope) if !scope.attach_next || inlines_pending => {}
+            _ => return Ok(false),
+        }
+        self.dangling_newline = None;
+        self.add_inlines_to_block_stack()?;
+        Ok(self
+            .lists
+            .active(depth)
+            .is_some_and(|scope| scope.attribute_line()))
     }
 
     /// Called at a token that starts a block. If a `+` came just before, the block belongs to the

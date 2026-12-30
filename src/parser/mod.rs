@@ -335,6 +335,7 @@ impl Parser {
         {
             self.check_and_move_header(asg)?;
         }
+        self.end_list_after_attributes(&token, asg)?;
         self.open_or_close_text_paragraph(&token, asg)?;
         if self.closes_styled_leaf(&token) {
             self.last_token_type = token.token_type();
@@ -461,7 +462,7 @@ impl Parser {
         self.end_list_after_blank_line(token.token_type(), asg)?;
         // the start of a block ends the current list item's text, and the list too, unless a `+`
         // attached the block to the item
-        if token.token_type().ends_list_item() {
+        if token.token_type().ends_list_item() && !self.keep_list_at_attributes(&token)? {
             self.end_list_item_at_block(asg)?;
         }
 

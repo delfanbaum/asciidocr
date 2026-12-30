@@ -472,3 +472,44 @@ fn test_list_interrupting_paragraph(#[case] adoc: &str, #[case] expected: &str) 
 fn test_literal_paragraphs_in_lists(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
 }
+
+/// An attribute or anchor line directly after an item doesn't end the list if an item follows it:
+/// that item's list is nested as it would be without the line
+#[rstest]
+#[case::nested(
+    ". a\n[loweralpha]\n.. b\n. c\n",
+    "list(. \"a\"(list(.. \"b\")), . \"c\")"
+)]
+#[case::other_marker("* a\n[start=3]\n. b\n", "list(* \"a\"(list(. \"b\")))")]
+#[case::anchor("* a\n[[i]]\n** b\n", "list(* \"a\"(list(** \"b\")))")]
+#[case::two_lines("* a\n[[i]]\n[.r]\n** b\n", "list(* \"a\"(list(** \"b\")))")]
+#[case::blank_line_after("* a\n[.r]\n\n** b\n", "list(* \"a\"(list(** \"b\")))")]
+#[case::comment_after("* a\n[.r]\n// c\n** b\n", "list(* \"a\"(list(** \"b\")))")]
+#[case::after_attached(
+    "* a\n+\nx\n[.r]\n** b\n",
+    "list(* \"a\"(paragraph \"x\", list(** \"b\")))"
+)]
+#[case::same_list("* a\n[.r]\n* b\n", "list(* \"a\", * \"b\")")]
+#[case::outer_list("* a\n** b\n[.r]\n* c\n", "list(* \"a\"(list(** \"b\")), * \"c\")")]
+#[case::continuation(
+    "* a\n** b\n[.r]\n+\nc\n",
+    "list(* \"a\"(list(** \"b\"(paragraph \"c\"))))"
+)]
+#[case::blank_line_before("* a\n\n[.r]\n* b\n", "list(* \"a\") list(* \"b\")")]
+#[case::text("* a\n[.r]\ntext\n", "list(* \"a\") paragraph \"text\"")]
+#[case::literal("* a\n[.r]\n  text\n", "list(* \"a\") literal \"text\"")]
+#[case::verse("* a\n[verse]\ntext\n", "list(* \"a\") verse \"text\"")]
+#[case::delimited("* a\n[.r]\n----\nb\n----\n", "list(* \"a\") listing \"\nb\n\"")]
+#[case::end("* a\n[.r]\n", "list(* \"a\")")]
+fn test_attribute_lines_in_lists(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline_with_timeout(adoc), expected);
+}
+
+/// The attributes above an item that joins a list that's already open aren't kept for the next
+/// block
+#[test]
+fn test_attributes_above_an_item_of_an_open_list_are_dropped() {
+    let asg = parsed_asg("* a\n[.r]\n* b\n\npara\n");
+    assert!(asg["blocks"][0].get("metadata").is_none(), "{asg}");
+    assert!(asg["blocks"][1].get("metadata").is_none(), "{asg}");
+}
