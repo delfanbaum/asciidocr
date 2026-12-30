@@ -1058,13 +1058,21 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 
 === Conformance (M)
 
-* [ ] Research where the
+* [x] Research where the
   https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck[AsciiDoc TCK]
-  and the language specification stand now: what has been standardized, which
-  parts of the ASG schema are stable, and what the TCK actually tests. The
-  answer decides how much the next item is worth
-* [ ] Run the TCK through the `json` backend in CI, publish the pass count in
-  the README, and treat a drop as a regression
+  and the language specification stand (2026-12-30). Both are active, but early:
+  a few chapters are drafted, and thirteen decisions (SDRs) made. The ASG schema
+  is a draft from 2023, with no tables, footnotes, superscript, subscript, inline
+  images or hard line breaks, so our own output for those may have to change. Of
+  the TCK's 129 tests, 79 are for `ifeval` and 27 for strong text
+* [x] `ifeval::`, whose rules the specification has now decided (SDR-9)
+* [x] Columns in the ASG counted bytes, so they were off after an `é`
+* [x] A tab after a block's marker (`*`, `==`, `NOTE:`), which made it text
+* [x] The `json` backend answers the TCK's requests, as it said it did, and CI
+  shows how many tests pass (*decided* 2026-12-30: a score, which doesn't block)
+* [ ] The specification's preprocessor (SDR-10) only knows attributes from new
+  `def::` directives, not the document's own. Wait until they decide how existing
+  documents are to change
 * [ ] Spec checks against the official AsciiDoc language specification and ASG
   schema, not just the Asciidoctor docs: which blocks may carry a `title`
   (lists, description lists, paragraphs?); whether a blank line may come

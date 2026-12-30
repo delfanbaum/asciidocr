@@ -46,6 +46,15 @@ CI also validates HTMLBook output against the schema in
 HTMLBOOK_SCHEMA=path/to/HTMLBook/schema cargo test --test htmlbook_schema_tests -- --ignored
 ```
 
+It also counts how many of the AsciiDoc language's
+[compatibility tests](https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck)
+pass. That is a score, on the run's summary page, and doesn't fail anything. To
+see it here, with Node.js and a clone of the toolkit:
+
+```console
+scripts/tck-score.sh path/to/asciidoc-tck
+```
+
 For the Python bindings, in a virtual environment with `maturin` and `pytest`:
 
 ```console

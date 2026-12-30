@@ -192,7 +192,9 @@ A non-exhaustive list:
 * Python bindings (✓)
 * Passing the language
   [compatibility toolkit](https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-tck)'s
-  tests
+  tests. As of December 2026, `asciidocr` passes all 43 of its block and inline
+  tests, though these don't cover much of the language yet. Its 86 preprocessor
+  tests need output that we don't have
 
 ## Contributing
 
