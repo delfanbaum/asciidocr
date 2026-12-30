@@ -1033,7 +1033,7 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
   `include::a.rb[]`)
 * [x] `lines=` with no value included nothing, a range to the end before another
   (`lines=4..;1`) was lost, and `lines=-1` included the whole file
-* [ ] Generating IDs for many sections with the same title is slow (quadratic)
+* [x] Generating IDs for many sections with the same title was slow (quadratic)
 * [x] `-o` naming a hard link to the input, or to an included file, overwrote it.
   (Not checked on Windows, where the standard library can't tell)
 

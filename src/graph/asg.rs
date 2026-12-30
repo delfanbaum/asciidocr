@@ -12,7 +12,7 @@ use crate::parser::Parser;
 use crate::scanner::Scanner;
 
 use super::blocks::Block;
-use super::ids::{IdSettings, title_for_id};
+use super::ids::{IdSettings, TakenIds, title_for_id};
 use super::inlines::Inline;
 use super::sections;
 use super::toc::TocAttributes;
@@ -173,7 +173,7 @@ impl Asg {
     /// references to them find the section's title. They aren't part of the JSON (TCK) output.
     pub(crate) fn generate_section_ids(&mut self, attributes: &Attributes) {
         let settings = IdSettings::from_attributes(attributes);
-        let mut taken = HashSet::new();
+        let mut taken = TakenIds::default();
         let mut titles = HashMap::new();
         for block in self.blocks.iter_mut() {
             block.generate_section_ids(&settings, &mut taken, &mut titles);

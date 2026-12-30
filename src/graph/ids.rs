@@ -10,7 +10,7 @@
 //! for such a section; they are for the backends, and for cross references, which resolve to the
 //! section's title.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -100,17 +100,36 @@ pub fn generate_id(title_html: &str, settings: &IdSettings) -> String {
     id
 }
 
-/// Makes an ID unique among those already taken, as Asciidoctor does: `_title`, then `_title_2`,
-/// `_title_3`, ...
-pub fn unique_id(id: String, settings: &IdSettings, taken: &HashSet<String>) -> String {
-    if !taken.contains(&id) {
-        return id;
+/// The IDs a document has so far
+#[derive(Debug, Default)]
+pub struct TakenIds {
+    ids: HashSet<String>,
+    /// For each ID that was wanted again, the last number that was put on it. The lower ones are
+    /// all taken, and trying them again for every section with the same title takes long
+    last_numbers: HashMap<String, usize>,
+}
+
+impl TakenIds {
+    pub fn insert(&mut self, id: String) {
+        self.ids.insert(id);
     }
-    let separator = settings.separator.map(String::from).unwrap_or_default();
-    (2..)
-        .map(|count| format!("{id}{separator}{count}"))
-        .find(|candidate| !taken.contains(candidate))
-        .unwrap_or(id)
+
+    /// Makes an ID unique among these, as Asciidoctor does (`_title`, then `_title_2`, `_title_3`,
+    /// ...), and takes it
+    pub fn take_unique(&mut self, id: String, settings: &IdSettings) -> String {
+        if self.ids.insert(id.clone()) {
+            return id;
+        }
+        let separator = settings.separator.map(String::from).unwrap_or_default();
+        let number = self.last_numbers.entry(id.clone()).or_insert(1);
+        loop {
+            *number += 1;
+            let candidate = format!("{id}{separator}{number}");
+            if self.ids.insert(candidate.clone()) {
+                return candidate;
+            }
+        }
+    }
 }
 
 /// A title's text as its HTML would have it (text escaped, character references as they are),
@@ -191,9 +210,15 @@ mod tests {
     #[test]
     fn unique_ids() {
         let settings = IdSettings::default();
-        let taken = HashSet::from(["_intro".to_string(), "_intro_2".to_string()]);
-        assert_eq!(unique_id("_intro".into(), &settings, &taken), "_intro_3");
-        assert_eq!(unique_id("_other".into(), &settings, &taken), "_other");
+        let mut taken = TakenIds::default();
+        taken.insert("_intro_3".to_string());
+        let mut take = |id: &str| taken.take_unique(id.to_string(), &settings);
+        assert_eq!(take("_intro"), "_intro");
+        assert_eq!(take("_intro"), "_intro_2");
+        assert_eq!(take("_intro"), "_intro_4");
+        assert_eq!(take("_intro_2"), "_intro_2_2");
+        assert_eq!(take("_intro"), "_intro_5");
+        assert_eq!(take("_other"), "_other");
     }
 
     #[test]

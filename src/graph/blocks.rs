@@ -1,17 +1,14 @@
 //! Blocks: sections, paragraphs, delimited blocks, tables and so on
 
 use log::warn;
-use std::{
-    collections::{HashMap, HashSet},
-    fmt::Display,
-};
+use std::{collections::HashMap, fmt::Display};
 
 use serde::Serialize;
 
 use crate::errors::BlockError;
 use crate::graph::{
     NodeTypes,
-    ids::{IdSettings, generate_id, title_for_id, unique_id},
+    ids::{IdSettings, TakenIds, generate_id, title_for_id},
     inlines::{
         Inline, InlineRefVariant, InlineSpan, InlineSpanForm, InlineSpanVariant, take_title_anchor,
     },
@@ -499,7 +496,7 @@ impl Block {
     pub(crate) fn generate_section_ids(
         &mut self,
         settings: &IdSettings,
-        taken: &mut HashSet<String>,
+        taken: &mut TakenIds,
         titles: &mut HashMap<String, Vec<Inline>>,
     ) {
         if let Some(id) = self.id() {
@@ -511,12 +508,8 @@ impl Block {
                 _ => None,
             };
             if let Some((inlines, generated_id)) = heading {
-                let id = unique_id(
-                    generate_id(&title_for_id(inlines), settings),
-                    settings,
-                    taken,
-                );
-                taken.insert(id.clone());
+                let id = generate_id(&title_for_id(inlines), settings);
+                let id = taken.take_unique(id, settings);
                 titles.insert(id.clone(), inlines.clone());
                 *generated_id = Some(id);
             }
