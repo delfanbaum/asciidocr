@@ -10,10 +10,28 @@
           "name": "text",
           "type": "string",
           "value": "Here is a paragraph, followed by an include.",
-          "location": [ { "line": 1, "col": 1 }, { "line": 1, "col": 44 } ]
+          "location": [
+            {
+              "line": 1,
+              "col": 1
+            },
+            {
+              "line": 1,
+              "col": 44
+            }
+          ]
         }
       ],
-      "location": [ { "line": 1, "col": 1 }, { "line": 1, "col": 44 } ]
+      "location": [
+        {
+          "line": 1,
+          "col": 1
+        },
+        {
+          "line": 1,
+          "col": 44
+        }
+      ]
     },
     {
       "name": "section",
@@ -23,11 +41,19 @@
           "name": "text",
           "type": "string",
           "value": "Section Title",
-          "location": [ { "line": 1, "col": 4, "file": [
+          "location": [
+            {
+              "line": 1,
+              "col": 4,
+              "file": [
                 "nested-headings-multiple.adoc"
               ]
             },
-            { "line": 1, "col": 16, "file": [ "nested-headings-multiple.adoc"
+            {
+              "line": 1,
+              "col": 16,
+              "file": [
+                "nested-headings-multiple.adoc"
               ]
             }
           ]
@@ -43,12 +69,18 @@
               "name": "text",
               "type": "string",
               "value": "Contents",
-              "location": [ { "line": 3, "col": 1,
+              "location": [
+                {
+                  "line": 3,
+                  "col": 1,
                   "file": [
                     "nested-headings-multiple.adoc"
                   ]
                 },
-                { "line": 3, "col": 8, "file": [
+                {
+                  "line": 3,
+                  "col": 8,
+                  "file": [
                     "nested-headings-multiple.adoc"
                   ]
                 }
@@ -57,13 +89,15 @@
           ],
           "location": [
             {
-              "line": 3, "col": 1,
+              "line": 3,
+              "col": 1,
               "file": [
                 "nested-headings-multiple.adoc"
               ]
             },
             {
-              "line": 3, "col": 8,
+              "line": 3,
+              "col": 8,
               "file": [
                 "nested-headings-multiple.adoc"
               ]
@@ -80,13 +114,15 @@
               "value": "Nested Section Title",
               "location": [
                 {
-                  "line": 5, "col": 5,
+                  "line": 5,
+                  "col": 5,
                   "file": [
                     "nested-headings-multiple.adoc"
                   ]
                 },
                 {
-                  "line": 5, "col": 24,
+                  "line": 5,
+                  "col": 24,
                   "file": [
                     "nested-headings-multiple.adoc"
                   ]
@@ -106,13 +142,15 @@
                   "value": "Contents of nested",
                   "location": [
                     {
-                      "line": 7, "col": 1,
+                      "line": 7,
+                      "col": 1,
                       "file": [
                         "nested-headings-multiple.adoc"
                       ]
                     },
                     {
-                      "line": 7, "col": 18,
+                      "line": 7,
+                      "col": 18,
                       "file": [
                         "nested-headings-multiple.adoc"
                       ]
@@ -122,13 +160,15 @@
               ],
               "location": [
                 {
-                  "line": 7, "col": 1,
+                  "line": 7,
+                  "col": 1,
                   "file": [
                     "nested-headings-multiple.adoc"
                   ]
                 },
                 {
-                  "line": 7, "col": 18,
+                  "line": 7,
+                  "col": 18,
                   "file": [
                     "nested-headings-multiple.adoc"
                   ]
@@ -223,6 +263,37 @@
                   ]
                 }
               ]
+            },
+            {
+              "name": "paragraph",
+              "type": "block",
+              "inlines": [
+                {
+                  "name": "text",
+                  "type": "string",
+                  "value": "And then some final content back in the original file.",
+                  "location": [
+                    {
+                      "line": 6,
+                      "col": 1
+                    },
+                    {
+                      "line": 6,
+                      "col": 54
+                    }
+                  ]
+                }
+              ],
+              "location": [
+                {
+                  "line": 6,
+                  "col": 1
+                },
+                {
+                  "line": 6,
+                  "col": 54
+                }
+              ]
             }
           ],
           "location": [
@@ -234,11 +305,8 @@
               ]
             },
             {
-              "line": 11,
-              "col": 32,
-              "file": [
-                "nested-headings-multiple.adoc"
-              ]
+              "line": 6,
+              "col": 54
             }
           ]
         }
@@ -250,40 +318,6 @@
           "file": [
             "nested-headings-multiple.adoc"
           ]
-        },
-        {
-          "line": 11,
-          "col": 32,
-          "file": [
-            "nested-headings-multiple.adoc"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "paragraph",
-      "type": "block",
-      "inlines": [
-        {
-          "name": "text",
-          "type": "string",
-          "value": "And then some final content back in the original file.",
-          "location": [
-            {
-              "line": 6,
-              "col": 1
-            },
-            {
-              "line": 6,
-              "col": 54
-            }
-          ]
-        }
-      ],
-      "location": [
-        {
-          "line": 6,
-          "col": 1
         },
         {
           "line": 6,

@@ -326,6 +326,80 @@
                   ]
                 }
               ]
+            },
+            {
+              "name": "paragraph",
+              "type": "block",
+              "inlines": [
+                {
+                  "name": "text",
+                  "type": "string",
+                  "value": "And then some final content back in the original file.",
+                  "location": [
+                    {
+                      "line": 6,
+                      "col": 1,
+                      "file": [
+                        "../blocks/include.adoc"
+                      ]
+                    },
+                    {
+                      "line": 6,
+                      "col": 54,
+                      "file": [
+                        "../blocks/include.adoc"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "location": [
+                {
+                  "line": 6,
+                  "col": 1,
+                  "file": [
+                    "../blocks/include.adoc"
+                  ]
+                },
+                {
+                  "line": 6,
+                  "col": 54,
+                  "file": [
+                    "../blocks/include.adoc"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "paragraph",
+              "type": "block",
+              "inlines": [
+                {
+                  "name": "text",
+                  "type": "string",
+                  "value": "And after.",
+                  "location": [
+                    {
+                      "line": 5,
+                      "col": 1
+                    },
+                    {
+                      "line": 5,
+                      "col": 10
+                    }
+                  ]
+                }
+              ],
+              "location": [
+                {
+                  "line": 5,
+                  "col": 1
+                },
+                {
+                  "line": 5,
+                  "col": 10
+                }
+              ]
             }
           ],
           "location": [
@@ -338,12 +412,8 @@
               ]
             },
             {
-              "line": 11,
-              "col": 32,
-              "file": [
-                "../blocks/include.adoc",
-                "nested-headings-multiple.adoc"
-              ]
+              "line": 5,
+              "col": 10
             }
           ]
         }
@@ -356,84 +426,6 @@
             "../blocks/include.adoc",
             "nested-headings-multiple.adoc"
           ]
-        },
-        {
-          "line": 11,
-          "col": 32,
-          "file": [
-            "../blocks/include.adoc",
-            "nested-headings-multiple.adoc"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "paragraph",
-      "type": "block",
-      "inlines": [
-        {
-          "name": "text",
-          "type": "string",
-          "value": "And then some final content back in the original file.",
-          "location": [
-            {
-              "line": 6,
-              "col": 1,
-              "file": [
-                "../blocks/include.adoc"
-              ]
-            },
-            {
-              "line": 6,
-              "col": 54,
-              "file": [
-                "../blocks/include.adoc"
-              ]
-            }
-          ]
-        }
-      ],
-      "location": [
-        {
-          "line": 6,
-          "col": 1,
-          "file": [
-            "../blocks/include.adoc"
-          ]
-        },
-        {
-          "line": 6,
-          "col": 54,
-          "file": [
-            "../blocks/include.adoc"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "paragraph",
-      "type": "block",
-      "inlines": [
-        {
-          "name": "text",
-          "type": "string",
-          "value": "And after.",
-          "location": [
-            {
-              "line": 5,
-              "col": 1
-            },
-            {
-              "line": 5,
-              "col": 10
-            }
-          ]
-        }
-      ],
-      "location": [
-        {
-          "line": 5,
-          "col": 1
         },
         {
           "line": 5,

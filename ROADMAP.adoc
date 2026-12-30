@@ -1009,8 +1009,8 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 * [x] A one-column table's implicit header isn't recognized
 * [x] After an included file that ends with a block (a table, say), a paragraph
   directly under the include starts with a stray newline
-* [ ] Text after an include isn't in the section that the included file ends with,
-  as it is in Asciidoctor, and doesn't go on with the file's last paragraph
+* [x] Text after an include wasn't in the section that the included file ends with,
+  as it is in Asciidoctor, and didn't go on with the file's last paragraph
 * [x] `[sidebar]`, `[abstract]`, `[example]` or `[quote]` above an open block
   (`--`) left it an open block; it's that kind of block, as in Asciidoctor
 * [x] A line with only spaces or tabs on it didn't end a paragraph

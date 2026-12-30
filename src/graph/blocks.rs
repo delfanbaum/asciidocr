@@ -749,7 +749,11 @@ impl Block {
                 }
             }
             Block::LeafBlock(block) => {
-                if let Some(last_inline) = block.inlines.last() {
+                let is_closed =
+                    block.delimiter.is_some() && Location::are_of_closed_block(&block.location);
+                if let Some(last_inline) = block.inlines.last()
+                    && !is_closed
+                {
                     block.location =
                         Location::reconcile(block.location.clone(), last_inline.locations())
                 }
@@ -791,7 +795,11 @@ impl Block {
                 }
             }
             Block::ParentBlock(block) => {
-                if let Some(last_inline) = block.blocks.last() {
+                let is_closed =
+                    !block.delimiter.is_empty() && Location::are_of_closed_block(&block.location);
+                if let Some(last_inline) = block.blocks.last()
+                    && !is_closed
+                {
                     block.location =
                         Location::reconcile(block.location.clone(), last_inline.locations())
                 }

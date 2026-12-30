@@ -1781,6 +1781,44 @@ fn test_line_after_an_include(#[case] included: &str, #[case] expected: &str) {
     );
 }
 
+/// What follows an include goes on from what the file ends with, as if its lines were the
+/// document's
+#[rstest]
+#[case::section("== I\n\na\n", "\nb\n", r#"section "I"(paragraph "a", paragraph "b")"#)]
+#[case::section_and_block(
+    "== I\n\na\n",
+    "\n'''\n\nb\n",
+    r#"section "I"(paragraph "a", break, paragraph "b")"#
+)]
+#[case::section_and_subsection(
+    "== I\n\na\n",
+    "\n=== J\n\nb\n",
+    r#"section "I"(paragraph "a", section "J"(paragraph "b"))"#
+)]
+#[case::section_and_section(
+    "== I\n\na\n",
+    "\n== J\n\nb\n",
+    r#"section "I"(paragraph "a") section "J"(paragraph "b")"#
+)]
+#[case::section_title("== I", "\nb\n", r#"section "I"(paragraph "b")"#)]
+#[case::paragraph("a\n", "b\n", "paragraph \"a\nb\"")]
+#[case::paragraph_with_no_newline("a", "b\n", "paragraph \"a\nb\"")]
+#[case::paragraph_and_blank_line("a\n", "\nb\n", r#"paragraph "a" paragraph "b""#)]
+#[case::file_ends_with_blank_line("a\n\n", "b\n", r#"paragraph "a" paragraph "b""#)]
+#[case::list("* a\n", "* b\n", r#"list(* "a", * "b")"#)]
+#[case::attributes("[quote]\n", "b\n", r#"quote(paragraph "b")"#)]
+fn test_text_goes_on_after_an_include(
+    #[case] included: &str,
+    #[case] after: &str,
+    #[case] expected: &str,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("included.adoc"), included).unwrap();
+    let main = directory.path().join("main.adoc");
+    std::fs::write(&main, format!("include::included.adoc[]\n{after}")).unwrap();
+    assert_eq!(block_outline_from_file(main.to_str().unwrap()), expected);
+}
+
 /// AsciiDoc cells (`a|`) hold blocks. Whether a cell is one can depend on its column, and cells in
 /// a header are never
 #[rstest]

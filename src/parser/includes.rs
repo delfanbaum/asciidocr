@@ -197,8 +197,6 @@ impl Parser {
         asg.documents.add(&self.file_directory().join(&target));
         self.file_stack.push(target.clone());
 
-        let current_block_stack_len = self.block_stack.len();
-
         // Are we including another asciidoc file that should be scanned and parsed?
         if is_asciidoc_file(&target) {
             included_text.is_asciidoc = true;
@@ -216,17 +214,12 @@ impl Parser {
         scanner.set_table_delimiter(self.open_table_delimiter());
         self.parse_included_text(scanner, &mut included_text, asg)?;
 
-        // clean up inlines
-        self.add_inlines_to_block_stack()?;
-
-        // get the blocks stack back to where it was; inside a delimited block, though, the blocks
-        // from the include wait on the stack, in order, for its closing delimiter to collect them
-        while self.block_stack.len() > current_block_stack_len
-            && self.open_delimited_block_lines.is_empty()
-        {
-            self.add_last_block_to_graph(asg)?
+        // (a listing's text has a part for each file)
+        if self.open_parse_after_as_text_type.is_some() {
+            self.add_inlines_to_block_stack()?;
         }
-        // ...then pop the file off the stack
+        // (what the file ends with stays open: as in Asciidoctor, its lines are the document's, so
+        // what follows the include can be in its last section, or more of its last paragraph)
         self.file_stack.pop();
         self.active_includes.pop();
         if offsets_levels {
