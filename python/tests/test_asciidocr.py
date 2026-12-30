@@ -323,7 +323,9 @@ def test_images_directory(tmp_path):
 
 def test_backend_attributes(tmp_path):
     """A document can ask which format it is for, once it's known."""
-    source = "{backend}\nifdef::backend-html5[web]\nifdef::backend-htmlbook[book]\n"
+    source = (
+        "{backend}\nifdef::backend-html5[web]\nifdef::backend-htmlbook[book]\n"
+    )
     options = {"embedded": True}
     assert "html5\nweb\nbook" in asciidocr.to_html(source, **options)
     html = asciidocr.to_html(source, backend="asciidoctor", **options)
