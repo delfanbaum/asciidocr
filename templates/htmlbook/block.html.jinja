@@ -245,7 +245,14 @@ loading code simple.
     {%- set tag = "ul" if block.variant == "unordered" else "ol" -%}
     <{{tag}}
     {%- if block.metadata and block.metadata.roles %} class="{{ block.metadata.roles | join(" ") | escape_attr }}"{%- endif -%}
-    {{- id_attr(block) -}}>
+    {{- id_attr(block) -}}
+    {%- if block.variant == "ordered" -%}
+        {#- without a style, how lists nested by marker (`..`) are numbered is up to the stylesheet -#}
+        {%- set numbering = list_numbering(block) -%}
+        {%- if numbering.type and not numbering.from_marker %} type="{{ numbering.type }}"{%- endif -%}
+        {%- if numbering.start is not none %} start="{{ numbering.start }}"{%- endif -%}
+        {%- if numbering.reversed %} reversed="reversed"{%- endif -%}
+    {%- endif -%}>
     {%- for item in block.items -%}
         {{ render_block(item) }}
     {%- endfor -%}

@@ -376,3 +376,12 @@ fn test_images_directory() {
     let rendered = plain(":imagesdir: pics\n\nimage::a.png[]\n");
     assert_eq!(rendered, "[image: a] (pics/a.png)\n");
 }
+
+#[rstest]
+#[case::start("[start=9]\n. a\n. b\n", "9.  a\n10. b\n")]
+#[case::style("[upperroman,start=3]\n. a\n", "III. a\n")]
+#[case::reversed("[%reversed]\n. a\n. b\n", "2. a\n1. b\n")]
+#[case::reversed_start("[%reversed,start=1]\n. a\n. b\n", "1. a\n0. b\n")]
+fn test_list_numbering(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(plain(adoc), expected);
+}

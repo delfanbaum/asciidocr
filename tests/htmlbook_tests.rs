@@ -969,3 +969,18 @@ fn test_email() {
 fn test_styled_blocks(#[case] adoc: &str, #[case] expected: &str) {
     assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
 }
+
+/// An ordered list has its attributes' numbering; how `..` is numbered is up to the stylesheet
+#[rstest]
+#[case::plain(". a\n", "<ol><li><p>a</p></li></ol>")]
+#[case::marker(".. a\n", "<ol><li><p>a</p></li></ol>")]
+#[case::style("[loweralpha]\n. a\n", "<ol type=\"a\"><li><p>a</p></li></ol>")]
+#[case::start("[start=4]\n. a\n", "<ol start=\"4\"><li><p>a</p></li></ol>")]
+#[case::bad_start("[start=x]\n. a\n", "<ol><li><p>a</p></li></ol>")]
+#[case::reversed(
+    "[%reversed]\n. a\n",
+    "<ol reversed=\"reversed\"><li><p>a</p></li></ol>"
+)]
+fn test_list_numbering(#[case] adoc: &str, #[case] expected: &str) {
+    assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
+}

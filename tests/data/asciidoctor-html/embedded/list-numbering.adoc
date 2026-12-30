@@ -1,0 +1,55 @@
+[start=4]
+. four
+. five
+
+[%reversed]
+. two
+. one
+
+[loweralpha]
+. a
+
+[upperalpha,start=3]
+. C
+
+[lowerroman]
+. i
+
+[upperroman%reversed,start=9]
+. IX
+
+[decimal]
+. one
+
+[lowergreek]
+. alpha
+
+[start=-2]
+.. minus two
+
+[#list.role%reversed,start=5]
+.Title
+. five
+
+[options="reversed"]
+. one
+
+. arabic
+[lowerroman,start=2]
+.. two
+.. three
+[upperalpha]
+... A
+. arabic
+
+[square]
+* square
+
+[none]
+* nothing
+[circle]
+** circle
+
+[.role]
+[custom]
+* custom

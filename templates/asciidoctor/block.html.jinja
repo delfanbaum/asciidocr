@@ -153,15 +153,19 @@ HTMLBook's.
     bibliography section -#}
 {%- set style = block.metadata.attributes.positional_1 if block.metadata and block.metadata.attributes else none %}
 {%- set bibliography = not ordered and (style == "bibliography" or (in_bibliography and not style)) %}
-{%- set numeral_style = numeral_style(block.marker) -%}
+{%- set numbering = list_numbering(block) -%}
+{%- set class = numbering.style if ordered else ("bibliography" if bibliography else style) -%}
 {#- Asciidoctor adds a `type` only for the dot markers (`..`), not the lettered ones (`a.`) -#}
-{%- set numeral_type = {"loweralpha": "a", "lowerroman": "i", "upperalpha": "A", "upperroman": "I"}[numeral_style] if block.marker[:1] == "." -%}
-<div{{ wrapper_attrs(block, 'olist ' ~ numeral_style if ordered else ('ulist bibliography' if bibliography else 'ulist')) }}>
+{%- set numeral_type = numbering.type if block.marker[:1] == "." or not numbering.from_marker -%}
+<div{{ wrapper_attrs(block, ("olist" if ordered else "ulist") ~ (" " ~ (class | escape_attr) if class else "")) }}>
 {{- render_title(block) }}
 {%- if ordered %}
-<ol class="{{ numeral_style }}"{% if numeral_type %} type="{{ numeral_type }}"{% endif %}>
+<ol class="{{ class | escape_attr }}"
+{%- if numeral_type %} type="{{ numeral_type }}"{% endif %}
+{%- if numbering.start is not none %} start="{{ numbering.start }}"{% endif %}
+{%- if numbering.reversed %} reversed{% endif %}>
 {%- else %}
-<ul{% if bibliography %} class="bibliography"{% endif %}>
+<ul{% if class %} class="{{ class | escape_attr }}"{% endif %}>
 {%- endif -%}
 {%- for item in block.items %}
 <li>

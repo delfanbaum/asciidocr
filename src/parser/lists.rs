@@ -3,12 +3,14 @@
 
 use std::collections::VecDeque;
 
+use log::warn;
+
 use crate::errors::ParserError;
 use crate::graph::{
     asg::Asg,
     blocks::Block,
     inlines::{Inline, InlineLiteralName},
-    lists::{DList, DListItem, List, ListItem, ListVariant},
+    lists::{DList, DListItem, List, ListItem, ListVariant, parse_start},
     location::Location,
     metadata::ElementMetadata,
 };
@@ -325,6 +327,15 @@ impl Parser {
         if let Some(metadata) = self.metadata.take()
             && !metadata.is_empty()
         {
+            if let Some(start) = metadata.attributes.get("start")
+                && list.variant == ListVariant::Ordered
+                && parse_start(start).is_none()
+            {
+                warn!(
+                    "Line {}: A list's start must be a number, not \"{start}\"",
+                    metadata.line
+                );
+            }
             list.metadata = Some(metadata);
         }
         Ok(list)

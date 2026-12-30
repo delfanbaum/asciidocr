@@ -20,10 +20,10 @@ pub fn level_indent(level: usize) -> i32 {
     LEVEL_STEP * (level as i32 + 1)
 }
 
-fn level(level: usize, format: &str, text: String) -> Level {
+fn level(level: usize, format: &str, text: String, start: usize) -> Level {
     Level::new(
         level,
-        Start::new(1),
+        Start::new(start),
         NumberFormat::new(format),
         LevelText::new(text),
         LevelJc::new("start"),
@@ -40,21 +40,27 @@ fn level(level: usize, format: &str, text: String) -> Level {
 pub fn bullet_abstract_numbering(id: usize) -> AbstractNumbering {
     let bullets = ["•", "◦", "▪"];
     (0..LEVELS).fold(AbstractNumbering::new(id), |numbering, depth| {
-        numbering.add_level(level(depth, "bullet", bullets[depth % 3].to_string()))
+        numbering.add_level(level(depth, "bullet", bullets[depth % 3].to_string(), 1))
     })
 }
 
-/// Numbers in the style the list's marker asks for. Like Asciidoctor, the style follows the
-/// marker, not the depth (see [`NumeralStyle`]), so every level has the same style.
-pub fn ordered_abstract_numbering(id: usize, style: NumeralStyle) -> AbstractNumbering {
+/// Numbers from `start` in the style the list asks for. Like Asciidoctor, the style follows the
+/// attributes or the marker, not the depth (see [`NumeralStyle`]), so every level has the same
+/// style.
+pub fn ordered_abstract_numbering(
+    id: usize,
+    style: NumeralStyle,
+    start: usize,
+) -> AbstractNumbering {
     let format = match style {
-        NumeralStyle::Arabic => "decimal",
+        // (Word has no numbering with Greek letters)
+        NumeralStyle::Arabic | NumeralStyle::LowerGreek => "decimal",
         NumeralStyle::LowerAlpha => "lowerLetter",
         NumeralStyle::LowerRoman => "lowerRoman",
         NumeralStyle::UpperAlpha => "upperLetter",
         NumeralStyle::UpperRoman => "upperRoman",
     };
     (0..LEVELS).fold(AbstractNumbering::new(id), |numbering, depth| {
-        numbering.add_level(level(depth, format, format!("%{}.", depth + 1)))
+        numbering.add_level(level(depth, format, format!("%{}.", depth + 1), start))
     })
 }

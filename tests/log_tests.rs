@@ -579,3 +579,19 @@ fn test_braces_without_a_name_do_not_warn(#[case] adoc: &str) {
     );
     assert!(!std::iter::from_fn(|| logger.pop()).any(|record| record.args().contains("attribute")));
 }
+
+#[test]
+fn test_list_start_that_is_not_a_number_warns() {
+    let mut logger = logger();
+    Parser::new_no_target_resolution(Default::default())
+        .parse(Scanner::new("text\n\n[start=x]\n. a\n"))
+        .unwrap();
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .filter(|record| record.level() == log::Level::Warn)
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert_eq!(
+        warnings,
+        ["Line 3: A list's start must be a number, not \"x\""]
+    );
+}

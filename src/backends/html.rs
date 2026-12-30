@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use crate::errors::ConversionError;
 use crate::graph::asg::{Asg, Doctype};
 use crate::graph::blocks::Block;
+use crate::graph::lists::{NumeralStyle, parse_start};
 use crate::graph::toc::{Toc, parse_levels};
 
 /// Escapes the characters that would otherwise be read as markup when placed in HTML text.
@@ -63,6 +64,52 @@ fn open_block_style(block: &Value) -> Option<String> {
     let style = style.as_str()?.trim();
     let usable = !style.is_empty() && !OPEN_BLOCK_STYLES.contains(&style);
     usable.then(|| style.to_string())
+}
+
+/// A block's attribute, as the templates see the block
+fn attribute(block: &Value, name: &str) -> Option<String> {
+    let attributes = block
+        .get_attr("metadata")
+        .ok()?
+        .get_attr("attributes")
+        .ok()?;
+    attributes.get_attr(name).ok()?.as_str().map(str::to_string)
+}
+
+/// Whether a block has this option (`%name`, or in `options=`)
+fn has_option(block: &Value, name: &str) -> bool {
+    let options = block
+        .get_attr("metadata")
+        .and_then(|metadata| metadata.get_attr("options"))
+        .and_then(|options| options.try_iter())
+        .is_ok_and(|mut options| options.any(|option| option.as_str() == Some(name)));
+    options
+        || ["options", "opts"]
+            .into_iter()
+            .filter_map(|key| attribute(block, key))
+            .any(|value| value.split([',', ' ']).any(|option| option.trim() == name))
+}
+
+/// What an `<ol>` says about its numbers: its `style` (the one the list was given, whether or not
+/// we know it, or else its marker's), the `type` for the style, `start` and `reversed`. The `type`
+/// is left out if only the marker says so (`from_marker`)
+fn list_numbering(block: &Value) -> Value {
+    let marker = block.get_attr("marker").ok();
+    let from_marker =
+        NumeralStyle::from_marker(marker.as_ref().and_then(Value::as_str).unwrap_or_default());
+    let given = attribute(block, "positional_1").filter(|style| !style.is_empty());
+    let html_type = match &given {
+        Some(style) => NumeralStyle::from_name(style),
+        None => Some(from_marker),
+    }
+    .and_then(|style| style.html_type());
+    context! {
+        from_marker => given.is_none(),
+        style => given.unwrap_or_else(|| from_marker.name().to_string()),
+        type => html_type,
+        start => attribute(block, "start").and_then(|start| parse_start(&start)),
+        reversed => has_option(block, "reversed"),
+    }
 }
 
 /// Where a block starts, as a key to find it by
@@ -209,6 +256,7 @@ pub(super) fn render(
     // The parser leaves special characters in text as they were written (and makes character
     // references of replacements, which must not be escaped again), so templates escape text and
     // attribute values themselves
+    env.add_function("list_numbering", |block: Value| list_numbering(&block));
     env.add_filter("escape_text", |text: String| escape_text(&text));
     env.add_filter("escape_attr", |text: String| escape_attr(&text));
     // (minijinja's own `trim` does both ends)

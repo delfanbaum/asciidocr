@@ -45,18 +45,12 @@ impl Renderer<'_> {
             .metadata()
             .is_some_and(|metadata| metadata.roles.iter().any(|role| role == "colist"));
         let bulleted = !callouts && list.variant == ListVariant::Unordered;
-        let numbering = NumeralStyle::from_marker(list.marker());
-        let start = block
-            .metadata()
-            .and_then(|metadata| metadata.attributes.get("start"))
-            .and_then(|start| start.parse().ok())
-            .unwrap_or(1u32);
+        let numbering = list.numeral_style().unwrap_or(NumeralStyle::Arabic);
         let markers: Vec<String> = (0..list.items.len())
             .map(|index| {
-                let index = u32::try_from(index).unwrap_or(u32::MAX);
-                let number = start.saturating_add(index);
+                let number = list.item_number(index);
                 if callouts {
-                    circled(number)
+                    circled(u32::try_from(number).unwrap_or(u32::MAX))
                 } else if bulleted {
                     BULLETS[self.bullet_depth % BULLETS.len()].to_string()
                 } else {
@@ -131,24 +125,34 @@ impl Renderer<'_> {
     }
 }
 
-/// An ordered list's number, in the list's numbering
-fn numeral(number: u32, numbering: NumeralStyle) -> String {
+/// An ordered list's number, in the list's numbering. As in a browser, one that the numbering
+/// doesn't have (0, or less) is in digits
+fn numeral(number: i64, numbering: NumeralStyle) -> String {
+    let Some(number) = u32::try_from(number).ok().filter(|number| *number > 0) else {
+        return number.to_string();
+    };
     match numbering {
         NumeralStyle::Arabic => number.to_string(),
-        NumeralStyle::LowerAlpha => letters(number),
-        NumeralStyle::UpperAlpha => letters(number).to_uppercase(),
+        NumeralStyle::LowerAlpha => letters(number, LATIN),
+        NumeralStyle::LowerGreek => letters(number, GREEK),
+        NumeralStyle::UpperAlpha => letters(number, LATIN).to_uppercase(),
         NumeralStyle::LowerRoman => roman(number),
         NumeralStyle::UpperRoman => roman(number).to_uppercase(),
     }
 }
 
+const LATIN: &str = "abcdefghijklmnopqrstuvwxyz";
+const GREEK: &str = "αβγδεζηθικλμνξοπρστυφχψω";
+
 /// `a` to `z`, then `aa`, `ab`, etc.
-fn letters(mut number: u32) -> String {
+fn letters(number: u32, alphabet: &str) -> String {
+    let alphabet: Vec<char> = alphabet.chars().collect();
+    let mut number = number as usize;
     let mut letters = vec![];
     while number > 0 {
         number -= 1;
-        letters.push(char::from(b'a' + (number % 26) as u8));
-        number /= 26;
+        letters.push(alphabet[number % alphabet.len()]);
+        number /= alphabet.len();
     }
     letters.iter().rev().collect()
 }
@@ -162,9 +166,12 @@ mod tests {
     #[case::arabic(12, NumeralStyle::Arabic, "12")]
     #[case::alpha_carries(27, NumeralStyle::LowerAlpha, "aa")]
     #[case::upper_alpha(2, NumeralStyle::UpperAlpha, "B")]
+    #[case::greek(18, NumeralStyle::LowerGreek, "σ")]
+    #[case::zero(0, NumeralStyle::LowerAlpha, "0")]
+    #[case::negative(-2, NumeralStyle::UpperRoman, "-2")]
     #[case::roman(14, NumeralStyle::LowerRoman, "xiv")]
     #[case::upper_roman(1999, NumeralStyle::UpperRoman, "MCMXCIX")]
-    fn test_numeral(#[case] number: u32, #[case] style: NumeralStyle, #[case] expected: &str) {
+    fn test_numeral(#[case] number: i64, #[case] style: NumeralStyle, #[case] expected: &str) {
         assert_eq!(numeral(number, style), expected);
     }
 }

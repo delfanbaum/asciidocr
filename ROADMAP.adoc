@@ -979,7 +979,7 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 === Blocks (S–M each)
 
 * [ ] `:lang:` in the Asciidoctor-style output, which always says `lang="en"`
-* [ ] Ordered lists: `[start=4]`, `[%reversed]` and the numbering styles
+* [x] Ordered lists: `[start=4]`, `[%reversed]` and the numbering styles
   (`[loweralpha]`)
 * [x] `[literal]` and `[listing]` on a paragraph, an open block or each other's
   delimiters, and `[pass]` and `[verse]` on an open block
