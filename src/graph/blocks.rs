@@ -1685,14 +1685,17 @@ impl TableCell {
 
     /// Puts formatting around each of the cell's paragraphs, less the space around its text
     pub(super) fn format(&mut self, variant: InlineSpanVariant) {
+        // only these, as in the AsciiDoc specification (SDR-13): a non-breaking or wide space
+        // is part of the text. Each is one byte, so a count of bytes is one of characters too
+        const TRIMMED: [char; 3] = [' ', '\t', '\n'];
         let mut formatted = vec![];
         for paragraph in self.paragraphs() {
             let mut inlines = paragraph.to_vec();
             if let Some(Inline::InlineLiteral(first)) = inlines.first_mut() {
-                first.trim_start();
+                first.trim_start_of(|c| TRIMMED.contains(&c));
             }
             if let Some(Inline::InlineLiteral(last)) = inlines.last_mut() {
-                let spaces = last.value().len() - last.value().trim_end().len();
+                let spaces = last.value().len() - last.value().trim_end_matches(TRIMMED).len();
                 last.remove_from_end(spaces);
             }
             let locations = inlines.iter().fold(vec![], |locations, inline| {

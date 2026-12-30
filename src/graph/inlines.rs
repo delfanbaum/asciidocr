@@ -1115,7 +1115,12 @@ impl InlineLiteral {
     /// Drops the whitespace the text starts with (the indentation of its line), and moves its
     /// start location past it
     pub(crate) fn trim_start(&mut self) {
-        let indent = self.value.len() - self.value.trim_start().len();
+        self.trim_start_of(char::is_whitespace);
+    }
+
+    /// Like `trim_start`, for only the characters that `trim` picks
+    pub(crate) fn trim_start_of(&mut self, trim: impl Fn(char) -> bool) {
+        let indent = self.value.len() - self.value.trim_start_matches(trim).len();
         if indent > 0 {
             self.value.drain(..indent);
             if let Some(start) = self.location.first_mut() {

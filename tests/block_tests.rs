@@ -1301,6 +1301,22 @@ fn test_non_ascii_table_cells(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_tree(adoc).split('(').next(), Some("table"));
 }
 
+/// Only spaces, tabs and line endings are trimmed from a styled cell, so a non-breaking or wide
+/// space at its edge stays, and none of its text goes with it
+#[rstest]
+#[case::emphasis_no_break("|===\ne|abc\u{a0}\n|===\n", "<em>abc\u{a0}</em>")]
+#[case::emphasis_ideographic("|===\ne|abc\u{3000}\n|===\n", "<em>abc\u{3000}</em>")]
+#[case::monospace_no_break("|===\nm|abc\u{a0}\n|===\n", "<code>abc\u{a0}</code>")]
+#[case::monospace_ideographic("|===\nm|abc\u{3000}\n|===\n", "<code>abc\u{3000}</code>")]
+#[case::strong_no_break("|===\ns|abc\u{a0} \n|===\n", "<strong>abc\u{a0}</strong>")]
+#[case::strong_ideographic("|===\ns|abc\u{3000}\t\n|===\n", "<strong>abc\u{3000}</strong>")]
+#[case::short_text("[cols=\"1m\"]\n|===\n|x \u{2003}\n|===\n", "<code>x \u{2003}</code>")]
+#[case::at_the_start("|===\ne| \u{a0}abc\n|===\n", "<em>\u{a0}abc</em>")]
+fn test_styled_cells_keep_wide_spaces(#[case] adoc: &str, #[case] expected: &str) {
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}
+
 /// An attribute's value is everything after its name, colons included
 #[rstest]
 #[case::path(":a: x:y//z:/a\n\n{a}\n", "x:y//z:/a")]
