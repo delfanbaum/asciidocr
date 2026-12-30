@@ -83,6 +83,7 @@ fn table_borders_are_one_point() {
 #[case::implicit("|===\n|a |b\n\n|c |d\n|===\n", &["Table Header", "Table Header", "Table", "Table"])]
 #[case::asked_for("[%header]\n|===\n|a\n|b\n|===\n", &["Table Header", "Table"])]
 #[case::options("[options=\"header\",cols=\"1\"]\n|===\n|a\n|b\n|===\n", &["Table Header", "Table"])]
+#[case::footer("[%footer]\n|===\n|a\n|b\n|===\n", &["Table", "Table Header"])]
 #[case::none("|===\n|a |b\n|c |d\n|===\n", &["Table", "Table", "Table", "Table"])]
 #[case::refused("[%noheader]\n|===\n|a |b\n\n|c |d\n|===\n", &["Table", "Table", "Table", "Table"])]
 fn header_rows_have_their_own_style(#[case] adoc: &str, #[case] expected: &[&str]) {

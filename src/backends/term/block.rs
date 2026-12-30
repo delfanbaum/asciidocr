@@ -281,7 +281,7 @@ impl<'a> Renderer<'a> {
             ParentBlockName::Example => self.example(parent, width, base),
             ParentBlockName::Sidebar => self.sidebar(parent, width, base),
             ParentBlockName::Quote => self.quote(parent, block, width, base),
-            ParentBlockName::Table => self.table(parent, block, width, base),
+            ParentBlockName::Table => self.table(parent, width, base),
             ParentBlockName::Open => {
                 let mut lines = self.title(&parent.title, width);
                 lines.extend(self.blocks(&parent.blocks, width, base));

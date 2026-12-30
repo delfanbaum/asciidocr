@@ -202,38 +202,27 @@ impl DocxWriter {
     pub(super) fn add_table(
         &mut self,
         docx: &mut Docx,
-        table: &ParentBlock,
+        table_block: &ParentBlock,
     ) -> Result<(), DocxRenderError> {
+        let table = table_block;
         self.add_style(docx, DocumentStyles::Table.generate());
         self.add_style(docx, DocumentStyles::TableHeader.generate());
-        let has_header = table
-            .metadata
-            .as_ref()
-            .is_some_and(|metadata| metadata.options.iter().any(|option| option == "header"));
-        let mut cols: usize = 0;
-        if let Some(ref metadata) = table.metadata
-            && let Some(col_num) = metadata.attributes.get("cols")
-        {
-            cols = match col_num.parse() {
-                Ok(c) => c,
-                Err(_) => return Err(DocxRenderError::ColumnError),
-            }
-        }
+        let cells = table.rows();
+        let last = cells.len().saturating_sub(1);
         let mut rows: Vec<TableRow> = vec![];
-        // the cells are in one list; the last row may be short
-        for (row_number, row) in table.blocks.chunks(cols.max(1)).enumerate() {
-            let style = if has_header && row_number == 0 {
+        // the last row may be short
+        for (row_number, row) in cells.into_iter().enumerate() {
+            let is_header = table.has_header() && row_number == 0;
+            let is_footer = table.has_footer() && row_number == last;
+            let style = if is_header || is_footer {
                 DocumentStyles::TableHeader
             } else {
                 DocumentStyles::Table
             };
             let mut cells: Vec<TableCell> = vec![];
-            for block in row {
+            for cell in row {
                 // an empty cell still needs a paragraph
-                let mut paragraphs = match block {
-                    Block::TableCell(cell) => cell.paragraphs(),
-                    _ => vec![],
-                };
+                let mut paragraphs = cell.paragraphs();
                 if paragraphs.is_empty() {
                     paragraphs.push(&[]);
                 }
@@ -267,7 +256,7 @@ impl DocxWriter {
         if indent > 0 || self.context.line_width < TEXT_WIDTH {
             // (the columns share what's left of the line)
             let width = self.room(indent);
-            let columns = cols.max(1);
+            let columns = table_block.columns();
             table = table
                 .indent(indent)
                 .width(width, WidthType::Dxa)

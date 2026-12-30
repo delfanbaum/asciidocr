@@ -14,6 +14,7 @@ use crate::errors::ConversionError;
 use crate::graph::asg::{Asg, Doctype};
 use crate::graph::blocks::Block;
 use crate::graph::lists::{NumeralStyle, parse_start};
+use crate::graph::tables::{self, Sections};
 use crate::graph::toc::{Toc, parse_levels};
 
 /// Escapes the characters that would otherwise be read as markup when placed in HTML text.
@@ -109,6 +110,34 @@ fn list_numbering(block: &Value) -> Value {
         type => html_type,
         start => attribute(block, "start").and_then(|start| parse_start(&start)),
         reversed => has_option(block, "reversed"),
+    }
+}
+
+/// A table's rows, each a list of cells, as its `head`, `body` and `foot`
+fn table_sections(table: &Value) -> Value {
+    let cells: Vec<Value> = table
+        .get_attr("blocks")
+        .and_then(|cells| cells.try_iter())
+        .map(|cells| cells.collect())
+        .unwrap_or_default();
+    let columns = attribute(table, "cols")
+        .and_then(|columns| columns.parse().ok())
+        .unwrap_or(1);
+    let rows: Vec<Value> = tables::rows(cells.len(), columns)
+        .into_iter()
+        .map(|row| Value::from(cells[row].to_vec()))
+        .collect();
+    let sections = Sections::new(
+        rows,
+        has_option(table, "header"),
+        has_option(table, "footer"),
+    );
+    let one_row = |row: Option<Value>| row.into_iter().collect::<Vec<_>>();
+    context! {
+        columns => columns.max(1),
+        head => one_row(sections.head),
+        body => sections.body,
+        foot => one_row(sections.foot),
     }
 }
 
@@ -271,6 +300,7 @@ pub(super) fn render(
     env.add_function("has_option", |block: Value, name: String| {
         has_option(&block, &name)
     });
+    env.add_function("table_sections", |table: Value| table_sections(&table));
     env.add_function("checked", |item: Value| checked(&item));
     env.add_function("is_checklist", |list: Value| is_checklist(&list));
     env.add_function("list_numbering", |block: Value| list_numbering(&block));

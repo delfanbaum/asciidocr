@@ -21,6 +21,7 @@ pub(crate) mod passthrough;
 pub(crate) mod references;
 pub mod sections;
 pub(crate) mod substitutions;
+pub(crate) mod tables;
 pub(crate) mod toc;
 mod word_count;
 

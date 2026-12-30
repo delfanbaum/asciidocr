@@ -2,8 +2,7 @@
 
 use anstyle::Style;
 
-use crate::graph::blocks::{Block, ParentBlock};
-use crate::graph::inlines::Inline;
+use crate::graph::blocks::{ParentBlock, TableCell};
 
 use super::block::Renderer;
 use super::inline::Context;
@@ -19,54 +18,22 @@ const NARROWEST: usize = 8;
 type Cell = Vec<Run>;
 
 impl Renderer<'_> {
-    pub(super) fn table(
-        &mut self,
-        table: &ParentBlock,
-        block: &Block,
-        width: usize,
-        base: Style,
-    ) -> Vec<Line> {
+    pub(super) fn table(&mut self, table: &ParentBlock, width: usize, base: Style) -> Vec<Line> {
         let mut lines = self.title(&table.title, width);
-        let columns = block
-            .metadata()
-            .and_then(|metadata| metadata.attributes.get("cols"))
-            .and_then(|columns| columns.parse().ok())
-            .unwrap_or(1usize)
-            .max(1);
-        let header = block
-            .metadata()
-            .is_some_and(|metadata| metadata.options.iter().any(|option| option == "header"));
-        let cells: Vec<Vec<&[Inline]>> = table
-            .blocks
-            .iter()
-            .filter_map(|cell| match cell {
-                Block::TableCell(cell) => Some(cell.paragraphs()),
-                _ => None,
-            })
-            .collect();
+        let cells = table.rows();
+        let (header, footer) = (table.has_header(), table.has_footer());
+        let last = cells.len().saturating_sub(1);
         let rows: Vec<Vec<Cell>> = cells
-            .chunks(columns)
+            .iter()
             .enumerate()
             .map(|(row, cells)| {
-                let style = if header && row == 0 {
+                let is_bold = (header && row == 0) || (footer && row == last);
+                let style = if is_bold {
                     style::over(base, style::BOLD)
                 } else {
                     base
                 };
-                cells
-                    .iter()
-                    .map(|paragraphs| {
-                        let mut cell = Cell::new();
-                        for paragraph in paragraphs {
-                            if !cell.is_empty() {
-                                // a blank line between paragraphs
-                                cell.extend([Run::hard_break(), Run::hard_break()]);
-                            }
-                            cell.extend(trimmed(self.runs(paragraph, Context::new(style))));
-                        }
-                        cell
-                    })
-                    .collect()
+                cells.iter().map(|cell| self.cell(cell, style)).collect()
             })
             .collect();
         let Some(columns) = rows.iter().map(Vec::len).max() else {
@@ -90,9 +57,21 @@ impl Renderer<'_> {
         if narrowest > room {
             lines.extend(records(&rows, header, width));
         } else {
-            lines.extend(grid(&rows, header, &fit(&natural, room)));
+            lines.extend(grid(&rows, header, footer, &fit(&natural, room)));
         }
         lines
+    }
+
+    fn cell(&mut self, cell: &TableCell, style: Style) -> Cell {
+        let mut runs = Cell::new();
+        for paragraph in cell.paragraphs() {
+            if !runs.is_empty() {
+                // a blank line between paragraphs
+                runs.extend([Run::hard_break(), Run::hard_break()]);
+            }
+            runs.extend(trimmed(self.runs(paragraph, Context::new(style))));
+        }
+        runs
     }
 }
 
@@ -132,7 +111,7 @@ fn fit(natural: &[usize], room: usize) -> Vec<usize> {
         .collect()
 }
 
-fn grid(rows: &[Vec<Cell>], header: bool, widths: &[usize]) -> Vec<Line> {
+fn grid(rows: &[Vec<Cell>], header: bool, footer: bool, widths: &[usize]) -> Vec<Line> {
     let rule = |left: &str, fill: &str, joint: &str, right: &str| {
         let parts: Vec<String> = widths.iter().map(|width| fill.repeat(width + 2)).collect();
         Line::new(vec![Run::new(
@@ -144,7 +123,7 @@ fn grid(rows: &[Vec<Cell>], header: bool, widths: &[usize]) -> Vec<Line> {
     let mut lines = vec![rule("┌", "─", "┬", "┐")];
     for (index, row) in rows.iter().enumerate() {
         if index > 0 {
-            if header && index == 1 {
+            if (header && index == 1) || (footer && index + 1 == rows.len()) {
                 lines.push(rule("╞", "═", "╪", "╡"));
             } else {
                 lines.push(rule("├", "─", "┼", "┤"));

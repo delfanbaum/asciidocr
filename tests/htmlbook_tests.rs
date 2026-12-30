@@ -1003,3 +1003,16 @@ fn test_callout_list_with_a_role() {
         "<ol class=\"colist r\"><li><p>x</p></li></ol>",
     );
 }
+
+#[rstest]
+#[case::footer(
+    "[%footer]\n|===\n|a\n|b\n|===\n",
+    "<table><tbody><tr><td>a</td></tr></tbody><tfoot><tr><td>b</td></tr></tfoot></table>"
+)]
+#[case::header_and_footer(
+    "[%header%footer]\n|===\n|a\n|b\n|===\n",
+    "<table><thead><tr><th>a</th></tr></thead><tfoot><tr><td>b</td></tr></tfoot></table>"
+)]
+fn test_table_footer(#[case] adoc: &str, #[case] expected: &str) {
+    assert_html_eq(&render_htmlbook_embedded_from_str(adoc), expected);
+}

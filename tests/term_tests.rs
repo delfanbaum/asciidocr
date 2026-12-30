@@ -391,3 +391,17 @@ fn test_checklist() {
     let rendered = plain("* [x] a\n* [ ] b\n* c\n");
     assert_eq!(rendered, "☑ a\n☐ b\n• c\n");
 }
+
+#[test]
+fn test_table_footer() {
+    let expected = "\
+┌───┐
+│ a │
+├───┤
+│ b │
+╞═══╡
+│ c │
+└───┘
+";
+    assert_eq!(plain("[%footer]\n|===\n|a\n|b\n|c\n|===\n"), expected);
+}

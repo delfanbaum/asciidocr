@@ -372,11 +372,9 @@ HTMLBook's.
 {%- endfor %}
 {%- endmacro -%}
 
-{#- The ASG keeps table cells in one flat list; the "cols" attribute says how many fit in a row.
-    Column widths are not tracked, so columns are always shared out evenly. -#}
 {%- macro render_table(block) %}
-{%- set columns = block.metadata.attributes.cols | int if block.metadata and block.metadata.attributes.cols else 1 %}
-{%- set has_header = block.metadata and "header" in block.metadata.options %}
+{%- set sections = table_sections(block) %}
+{%- set columns = sections.columns %}
 <table{{ wrapper_attrs(block, "tableblock frame-all grid-all stretch") }}>
 {%- if block.title %}
 <caption class="title">Table {{ next_number("table") }}. {{ render_inlines(block.title) }}</caption>
@@ -386,30 +384,28 @@ HTMLBook's.
 <col style="width: {{ (100 / columns) | round(4) | string | replace(".0", "") }}%;">
 {%- endfor %}
 </colgroup>
-{%- if has_header %}
-<thead>
-<tr>
-{%- for cell in block.blocks[:columns] %}
-<th class="tableblock halign-left valign-top">{{ render_cell(cell, "\n\n") }}</th>
-{%- endfor %}
-</tr>
-</thead>
-{%- endif %}
-{%- set body = block.blocks[columns:] if has_header else block.blocks %}
-{%- if body %}
-<tbody>
-{%- for cell in body %}
-{%- if loop.index0 % columns == 0 %}
-<tr>
-{%- endif %}
-<td class="tableblock halign-left valign-top"><p class="tableblock">{{ render_cell(cell, '</p>\n<p class="tableblock">') }}</p></td>
-{%- if loop.index0 % columns == columns - 1 or loop.last %}
-</tr>
-{%- endif %}
-{%- endfor %}
-</tbody>
-{%- endif %}
+{{- render_rows("thead", sections.head) }}
+{{- render_rows("tbody", sections.body) }}
+{{- render_rows("tfoot", sections.foot) }}
 </table>
+{%- endmacro -%}
+
+{%- macro render_rows(section, rows) %}
+{%- if rows %}
+<{{ section }}>
+{%- for row in rows %}
+<tr>
+{%- for cell in row %}
+{%- if section == "thead" %}
+<th class="tableblock halign-left valign-top">{{ render_cell(cell, "\n\n") }}</th>
+{%- else %}
+<td class="tableblock halign-left valign-top"><p class="tableblock">{{ render_cell(cell, '</p>\n<p class="tableblock">') }}</p></td>
+{%- endif %}
+{%- endfor %}
+</tr>
+{%- endfor %}
+</{{ section }}>
+{%- endif %}
 {%- endmacro -%}
 
 {%- macro render_image(block) %}

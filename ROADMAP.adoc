@@ -684,7 +684,7 @@ Block title
 ───────────────────────────────────────────
 ....
 
-Tables:: Dim box lines, a bold header row and the title above. Columns fit their
+Tables:: Dim box lines, bold header and footer rows and the title above. Columns fit their
 content up to the page width; then the widest shrink and wrap. If a table still
 can't fit, each row becomes a list of `Header: value` lines, so nothing is cut
 off. Column widths, spans and cell alignment wait for the parser (see 0.7.1).
@@ -995,7 +995,7 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
   and as `<!--1-->`; `\<1>` and one at the end of a paragraph's line are text
 * [ ] Table column widths (`cols="3,1,1"`), then column and row spanning (`2+|`,
   `.2+|`), then cell alignment and styles (`a|`, `^`, `>`)
-* [ ] `[%footer]` on a table, which makes its last row a footer
+* [x] `[%footer]` on a table, which makes its last row a footer
 * [x] Checklists (`+* [x]+`, `+* [ ]+`)
 * [x] The hardbreaks option (`[%hardbreaks]`, `:hardbreaks-option:`), for our
   poet friends who don't want to wrap everything in `[verse]`

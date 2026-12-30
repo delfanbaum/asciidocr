@@ -461,47 +461,36 @@ loading code simple.
 
 
 {%- macro render_table(block) -%}
-{#- Collect Cells into rows; should be save to assume that all tables have a cols attr -#}
-{% set cols = block.metadata.attributes.cols | int if block.blocks else 1 %}
-{%- set body_start = 0 -%}
-{%- if block.blocks and "header" in block.metadata.options -%}
-{%- set header = true -%}
-{%- set body_start = cols -%}
-{%- endif -%}
+    {%- set sections = table_sections(block) -%}
     <table{{ class_attr(block) }}{{ id_attr(block) }}>
     {%- if block.title -%}
     <caption>{%- for inline in block.title -%}
         {{- render_inline(inline) -}}
     {%- endfor -%}</caption>
     {%- endif -%}
-    {%- if block.blocks %}
-    {% if header %}
-    <thead>
-        <tr>
-        {% for idx in range(0, body_start) -%}
-            {%- set cell = block.blocks[idx] -%}
-                {{ process_table_cell(cell, tag="th") }}
-    {% endfor %}</tr>
-    </thead>
-    {%- if body_start < block.blocks | length %}
-    <tbody>
-        <tr>{%- endif %}
-        {%- else -%}
-        <tr>
-        {%- endif %}
-        {% set num_cells = block.blocks | length -%}
-        {% for idx in range(body_start, num_cells) -%}
-            {%- set cell = block.blocks[idx] -%}
-                {{ process_table_cell(cell=cell, tag="td") -}}
-        {% if idx > 0 and (idx + 1) % cols == 0 and idx+1 != num_cells %}
-        </tr>
-        <tr>{%- endif %}
-        {% endfor %}
-    {%- if not header %}</tr>
-    {%- elif body_start < num_cells %}</tr>
-    </tbody>{%- endif %}
-    {%- endif %}
+    {{- render_rows("thead", sections.head) -}}
+    {#- a table with neither a header nor a footer is only rows -#}
+    {{- render_rows("tbody" if sections.head or sections.foot else none, sections.body) -}}
+    {{- render_rows("tfoot", sections.foot) }}
     </table>
+{%- endmacro -%}
+
+{%- macro render_rows(section, rows) -%}
+    {%- if rows -%}
+    {%- if section %}
+    <{{ section }}>
+    {%- endif -%}
+    {%- for row in rows %}
+        <tr>
+        {%- for cell in row %}
+        {{ process_table_cell(cell, tag="th" if section == "thead" else "td") }}
+        {%- endfor %}
+        </tr>
+    {%- endfor -%}
+    {%- if section %}
+    </{{ section }}>
+    {%- endif -%}
+    {%- endif -%}
 {%- endmacro -%}
 
 {%- macro process_table_cell(cell, tag) -%}
