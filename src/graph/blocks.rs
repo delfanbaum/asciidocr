@@ -1289,8 +1289,8 @@ impl LeafBlock {
         }
     }
 
-    /// The block's text, for the parser to change
-    pub(crate) fn inlines_mut(&mut self) -> &mut Vec<Inline> {
+    /// The block's text, to change it (an inline image's path, say) before rendering the graph
+    pub fn inlines_mut(&mut self) -> &mut Vec<Inline> {
         &mut self.inlines
     }
 

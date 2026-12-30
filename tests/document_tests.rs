@@ -1,9 +1,11 @@
 use std::{fs, path::PathBuf};
 
 use asciidocr::{
+    backends::htmlbook::render_htmlbook_embedded,
     graph::{
         asg::{Asg, Doctype},
         blocks::Block,
+        inlines::Inline,
     },
     parser::Parser,
     scanner::Scanner,
@@ -508,4 +510,22 @@ fn test_attributes_in_includes() {
 fn test_unset_attributes(#[case] entries: &str, #[case] expected: serde_json::Value) {
     let asg = common::parsed_asg(&format!("= T\n:foo: 1\n{entries}\nb\n"));
     assert_eq!(asg["attributes"], expected);
+}
+
+/// A program can change a paragraph's text between parsing and rendering (#53)
+#[test]
+fn test_change_a_paragraphs_inlines() {
+    let mut graph = Parser::new_no_target_resolution(PathBuf::from("-"))
+        .parse(Scanner::new("Some image:pic.png[] here.\n"))
+        .expect("Failed to parse document");
+    let Some(Block::LeafBlock(paragraph)) = graph.blocks.first_mut() else {
+        panic!("Expected a paragraph");
+    };
+    for inline in paragraph.inlines_mut() {
+        if let Inline::InlineRef(image) = inline {
+            image.target = format!("images/{}", image.target);
+        }
+    }
+    let html = render_htmlbook_embedded(&graph).expect("Failed to render");
+    assert!(html.contains("src=\"images/pic.png\""), "{html}");
 }
