@@ -113,13 +113,18 @@ impl Parser {
     }
 }
 
+/// Reports an `endif::[]` with no conditional to end
+pub(super) fn warn_stray_endif(line: usize, directive: &str) {
+    warn!("Line {line}: {directive} doesn't end a conditional; ignoring it");
+}
+
 /// Reports what is wrong with a conditional
 fn warn_about(conditional: &Conditional, line: usize) {
     let directive = conditional.line;
     if !conditional.directive.is_valid() {
         warn!("Line {line}: {directive} isn't a valid directive; ignoring it");
     } else if conditional.directive.kind == DirectiveKind::Endif {
-        warn!("Line {line}: {directive} doesn't end a conditional; ignoring it");
+        warn_stray_endif(line, directive);
     } else if conditional.directive.kind == DirectiveKind::Ifeval
         && !conditional.directive.target.is_empty()
     {

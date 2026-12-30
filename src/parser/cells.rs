@@ -10,9 +10,11 @@ use crate::graph::{
     location::Location,
     tables::CellStyle,
 };
+use crate::scanner::conditionals::Conditional;
 use crate::scanner::{Scanner, Token, TokenType, is_escaped_line, width};
 
 use super::Parser;
+use super::conditionals::warn_stray_endif;
 
 impl Parser {
     /// Adds this to the open cell's source, if the cell keeps it. What a conditional or an include
@@ -25,12 +27,21 @@ impl Parser {
             return false;
         };
         let text = &mut source.text;
+        let mut kept = true;
         match token.token_type() {
             TokenType::TableCell | TokenType::Table | TokenType::Include | TokenType::Eof => {
                 return false;
             }
-            // (the end of a conditional that starts on the cell's first line, so in its source)
             TokenType::Conditional if !token.lexeme.starts_with("endif::") => return false,
+            // the end of a conditional that starts on the cell's first line, so in its source; any
+            // other is a stray one, for the parser to report
+            TokenType::Conditional => {
+                kept = source.kept_ends.is_empty() && ends_first_line(text, &token.lexeme);
+                if kept {
+                    source.kept_ends.push((text.len(), token.line));
+                    text.push_str(&token.lexeme);
+                }
+            }
             TokenType::NewLineChar => {
                 text.push('\n');
                 // (an empty first line isn't a blank line)
@@ -49,7 +60,7 @@ impl Parser {
             };
             source.last_line = source.last_line.max(line);
         }
-        true
+        kept
     }
 
     /// Parses the text of a complete table's cells that kept it, as the kind of cell each one is
@@ -73,7 +84,14 @@ impl Parser {
             };
             match cell.style {
                 Some(CellStyle::Literal) => {
-                    cell.inlines = literal_text(&source.text, &cell.location)
+                    // a literal cell has no conditionals, so what ends one is stray after all
+                    let mut text = source.text;
+                    for &(at, line) in source.kept_ends.iter().rev() {
+                        let length = text[at..].find('\n').map_or(text.len() - at, |end| end + 1);
+                        warn_stray_endif(line, text[at..at + length].trim_end());
+                        text.replace_range(at..at + length, "");
+                    }
+                    cell.inlines = literal_text(&text, &cell.location)
                 }
                 Some(CellStyle::AsciiDoc) => {
                     cell.blocks = self.parse_cell_blocks(&source, cell, asg)?;
@@ -208,6 +226,14 @@ impl Parser {
             _ => Err(ParserError::BlockStack(self.line)),
         }
     }
+}
+
+/// Whether this `endif::[]` ends a conditional on the first line of this cell's text
+fn ends_first_line(text: &str, endif: &str) -> bool {
+    let first = text.split('\n').next().unwrap_or_default();
+    let lines = format!("{}\n{endif}", first.trim_start_matches([' ', '\t']));
+    Conditional::at_start(&lines)
+        .is_some_and(|conditional| conditional.body_offset == 1 && conditional.is_closed)
 }
 
 /// A literal cell's text, without the blank lines around it

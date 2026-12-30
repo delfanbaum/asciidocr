@@ -1593,6 +1593,9 @@ pub(crate) struct CellSource {
     pub column: usize,
     /// The last line of the cell's file that has any of it
     pub last_line: usize,
+    /// Where in the text the `endif::[]`s it kept start, and the lines they are on: they end a
+    /// conditional on the cell's first line, which only an AsciiDoc cell reads as one
+    pub kept_ends: Vec<(usize, usize)>,
 }
 
 /// A table cell

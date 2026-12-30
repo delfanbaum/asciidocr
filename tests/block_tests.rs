@@ -1941,6 +1941,30 @@ fn test_preset_attributes_in_cells(
     assert_eq!(asg["blocks"][1]["inlines"][0]["value"], after, "{asg}");
 }
 
+/// A stray `endif::[]` is left out of a literal cell, and one that ends a conditional on an
+/// AsciiDoc cell's first line does that
+#[rstest]
+#[case::literal("|===\nl|x\nendif::[]\ny\n|===\n", "<pre>x\ny</pre>")]
+#[case::literal_last_line("|===\nl|x\nendif::[]\n|===\n", "<pre>x</pre>")]
+#[case::literal_column("[cols=\"1l\"]\n|===\n|x\nendif::[]\ny\n|===\n", "<pre>x\ny</pre>")]
+#[case::literal_first_line(
+    "|===\nl|ifdef::x[]\ny\nendif::[]\nz\n|===\n",
+    "<pre>ifdef::x[]\ny\nz</pre>"
+)]
+#[case::asciidoc_first_line_unset("|===\na|ifdef::x[]\ny\nendif::[]\nz\n|===\n", "<p>z</p>")]
+#[case::asciidoc_first_line_set(
+    ":x:\n\n|===\na| ifdef::x[]\ny\nendif::x[]\nz\n|===\n",
+    "<p>y\nz</p>"
+)]
+#[case::asciidoc_column_nested(
+    "[cols=\"1a\"]\n|===\n|ifdef::x[]\nifdef::y[]\nv\nendif::[]\nendif::[]\nz\n|===\n",
+    "<p>z</p>"
+)]
+fn test_endif_in_cells(#[case] adoc: &str, #[case] expected: &str) {
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}
+
 /// The blocks in a cell are where they are in the document
 #[test]
 fn test_locations_in_cells() {

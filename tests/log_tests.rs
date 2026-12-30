@@ -415,6 +415,22 @@ fn test_empty_part_warns() {
     "a\n\nifeval::[1 = 2]\nx\nendif::[]\n",
     "Line 3: ifeval::[1 = 2] isn't a comparison; leaving out the text it holds"
 )]
+#[case::in_a_literal_cell(
+    "|===\nl|x\nendif::[]\ny\n|===\n",
+    "Line 3: endif::[] doesn't end a conditional; ignoring it"
+)]
+#[case::in_a_literal_column(
+    "[cols=\"1l\"]\n|===\n|x\nendif::[]\ny\n|===\n",
+    "Line 4: endif::[] doesn't end a conditional; ignoring it"
+)]
+#[case::after_a_conditional_on_a_literal_cell_first_line(
+    "|===\nl|ifdef::x[]\ny\nendif::[]\n|===\n",
+    "Line 4: endif::[] doesn't end a conditional; ignoring it"
+)]
+#[case::second_in_an_asciidoc_cell(
+    "|===\na|ifdef::x[]\ny\nendif::[]\nz\nendif::[]\n|===\n",
+    "Line 6: endif::[] doesn't end a conditional; ignoring it"
+)]
 fn test_conditionals_warn(#[case] adoc: &str, #[case] expected: &str) {
     let mut logger = logger();
     common::parsed_asg(adoc);

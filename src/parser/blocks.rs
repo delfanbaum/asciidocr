@@ -715,6 +715,7 @@ impl Parser {
                 text: contents.to_string(),
                 column: cell_col,
                 last_line: cell_line,
+                kept_ends: vec![],
             });
             self.dangling_newline = None;
             return self.push_block_to_stack(Block::TableCell(cell));
