@@ -11,11 +11,11 @@
         {
           "name": "text",
           "type": "string",
-          "value": "\ndef hello(name: str):  # ",
+          "value": "def hello(name: str):  # ",
           "location": [
             {
-              "line": 2,
-              "col": 5
+              "line": 3,
+              "col": 1
             },
             {
               "line": 3,
@@ -117,21 +117,6 @@
             {
               "line": 5,
               "col": 34
-            }
-          ]
-        },
-        {
-          "name": "text",
-          "type": "string",
-          "value": "\n",
-          "location": [
-            {
-              "line": 5,
-              "col": 35
-            },
-            {
-              "line": 5,
-              "col": 35
             }
           ]
         }

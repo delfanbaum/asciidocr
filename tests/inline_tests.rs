@@ -430,7 +430,7 @@ fn test_nested_spans(#[case] adoc: &str, #[case] expected: &str) {
 #[case::before_a_quote("a...\"", "a&#8230;&#8203;\"")]
 #[case::two_dots("a.. b", "a.. b")]
 #[case::escaped("a\\... b", "a... b")]
-#[case::in_a_listing("----\na...b\n----\n", "\na...b\n")]
+#[case::in_a_listing("----\na...b\n----\n", "a...b")]
 fn test_ellipsis(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(parsed_text(adoc), expected);
 }
@@ -441,7 +441,7 @@ fn test_ellipsis(#[case] adoc: &str, #[case] expected: &str) {
 #[case::text_on_the_next_line("a <<x,\nb>> d", "a b d")]
 #[case::another_paragraph("a <<x,b\n\nc>> d", "a <<x,bc>> d")]
 #[case::list_item("* a <<x,b\n* c>> d", "a <<x,bc>> d")]
-#[case::listing("----\na <<x,b\nc>> d\n----", "\na <<x,b\nc>> d\n")]
+#[case::listing("----\na <<x,b\nc>> d\n----", "a <<x,b\nc>> d")]
 fn test_references_over_lines(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(parsed_text(adoc), expected);
 }
@@ -524,7 +524,7 @@ fn test_backslash_escapes(#[case] adoc: &str, #[case] expected: &str) {
 // (a section's blocks come before its title in the JSON)
 #[case::ending_a_heading("== a --\n\nb", "ba &#8212;")]
 #[case::three_dashes("a ---\nb", "a ---\nb")]
-#[case::in_a_listing("----\na --\n----\n", "\na --\n")]
+#[case::in_a_listing("----\na --\n----\n", "a --")]
 fn test_em_dash_at_line_edges(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(parsed_text(adoc), expected);
 }
@@ -607,8 +607,8 @@ fn test_mark_before_hyphen_only_closes(#[case] adoc: &str, #[case] expected: &st
 #[rstest]
 #[case::escaped("a \\[[x]] b", "a [[x]] b")]
 #[case::escaped_macro("a \\anchor:x[] b", "a anchor:x[] b")]
-#[case::escaped_in_a_listing("----\n\\[[x]]\n----", "\n\\[[x]]\n")]
-#[case::in_a_listing("----\na [[x]]\n----", "\na [[x]]\n")]
+#[case::escaped_in_a_listing("----\n\\[[x]]\n----", "\\[[x]]")]
+#[case::in_a_listing("----\na [[x]]\n----", "a [[x]]")]
 #[case::index("a[[0]]", "a[[0]]")]
 #[case::test_command("if [[ -f x ]]", "if [[ -f x ]]")]
 #[case::unclosed("a [[x] b", "a [[x] b")]
@@ -635,7 +635,7 @@ fn test_inline_anchor_in_the_graph() {
 
 /// Links whose text looks like it has attributes or ends in `^`, where they aren't a link's
 #[rstest]
-#[case::in_a_listing("----\nlink:a[b^]\n----", "\nlink:a[b^]\n")]
+#[case::in_a_listing("----\nlink:a[b^]\n----", "link:a[b^]")]
 #[case::in_a_passthrough("pass:[link:a[b^]]", "link:a[b^]")]
 #[case::over_a_block("link:a[b\n----\nc^]\n----", "link:a[b")]
 #[case::arrow("link:a[b => c]", "b &#8658; c")]
@@ -675,7 +675,7 @@ fn test_link_with_attributes_locations() {
 /// their separators
 #[rstest]
 #[case::over_paragraphs("a +++b\n\nc+++ d", "paragraph \"a +++b\" paragraph \"c+++ d\"")]
-#[case::over_a_block("+++a\n----\nb+++\n----", "paragraph \"+++a\" listing \"\nb+++\n\"")]
+#[case::over_a_block("+++a\n----\nb+++\n----", "paragraph \"+++a\" listing \"b+++\"")]
 #[case::over_cells(
     "|===\n|+++a|b+++\n|===",
     "table(tableCell \"+++a\", tableCell \"b+++\")"
@@ -847,7 +847,7 @@ fn test_quoted_positional_attributes(#[case] line: &str) {
 fn test_no_continued_attributes_in_a_listing() {
     assert_eq!(
         common::block_outline("----\n:a: b \\\n----\n\nc\n"),
-        "listing \"\n:a: b \\\n\" paragraph \"c\""
+        "listing \":a: b \\\" paragraph \"c\""
     );
 }
 

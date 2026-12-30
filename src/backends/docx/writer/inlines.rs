@@ -157,19 +157,7 @@ impl DocxWriter {
 
     /// The text of a verbatim block, with its line breaks
     pub(super) fn verbatim_pieces(&mut self, block: &LeafBlock) -> Vec<Piece> {
-        let mut inlines = block.inlines();
-        // the newlines next to the delimiters aren't part of the text
-        if let Some(Inline::InlineLiteral(first)) = inlines.first_mut()
-            && first.value().starts_with('\n')
-        {
-            first.remove_first_character();
-        }
-        if let Some(Inline::InlineLiteral(last)) = inlines.last_mut()
-            && last.value().ends_with('\n')
-        {
-            last.remove_from_end(1);
-        }
-        self.pieces_as_written(&inlines)
+        self.pieces_as_written(&block.inlines())
     }
 
     /// Text whose line breaks and spaces are kept

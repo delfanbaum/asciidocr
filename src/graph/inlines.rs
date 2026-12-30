@@ -1115,6 +1115,17 @@ impl InlineLiteral {
         removed
     }
 
+    /// Drops the newline the text starts with, if it does, so that it starts on the next line
+    pub(crate) fn remove_leading_newline(&mut self) {
+        if self.value.starts_with('\n') {
+            self.value.remove(0);
+            if let Some(start) = self.location.first_mut() {
+                start.line += 1;
+                start.col = 1;
+            }
+        }
+    }
+
     /// Drops the first character of the text, and moves its start location past it
     pub(crate) fn remove_first_character(&mut self) {
         if !self.value.is_empty() {

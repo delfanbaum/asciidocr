@@ -417,17 +417,17 @@ fn test_heading_lines(#[case] adoc: &str, #[case] expected: &str) {
 /// is a new paragraph (`Text` then `----` is a setext title in Asciidoctor, which we don't support,
 /// so these use other delimiters)
 #[rstest]
-#[case::literal_after_text("Text\n....\nx\n....\n", "paragraph \"Text\" literal \"\nx\n\"")]
+#[case::literal_after_text("Text\n....\nx\n....\n", "paragraph \"Text\" literal \"x\"")]
 #[case::sidebar_after_text("Text\n****\nx\n****\n", "paragraph \"Text\" sidebar(paragraph \"x\")")]
 #[case::text_after_listing(
     "Para\n\n----\nx\n----\nmore\n",
-    "paragraph \"Para\" listing \"\nx\n\" paragraph \"more\""
+    "paragraph \"Para\" listing \"x\" paragraph \"more\""
 )]
-#[case::text_after_literal("....\nx\n....\nmore\n", "literal \"\nx\n\" paragraph \"more\"")]
+#[case::text_after_literal("....\nx\n....\nmore\n", "literal \"x\" paragraph \"more\"")]
 #[case::text_after_sidebar("****\nx\n****\nmore\n", "sidebar(paragraph \"x\") paragraph \"more\"")]
 #[case::in_section(
     "== S\n\n....\nx\n....\nmore\n",
-    "section \"S\"(literal \"\nx\n\", paragraph \"more\")"
+    "section \"S\"(literal \"x\", paragraph \"more\")"
 )]
 fn test_delimiters_end_paragraphs(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
@@ -562,10 +562,7 @@ fn test_inputs_found_by_fuzzing(#[case] adoc: &str, #[case] expected: &str) {
 #[case::first_line("+\nafter\n", "paragraph \"+\nafter\"")]
 #[case::twice("+\n+\nx\n", "paragraph \"+\" paragraph \"+\nx\"")]
 #[case::after_heading("== Head\n+\nafter\n", "section \"Head\"(paragraph \"+\nafter\")")]
-#[case::after_listing(
-    "----\nx\n----\n+\nafter\n",
-    "listing \"\nx\n\" paragraph \"+\nafter\""
-)]
+#[case::after_listing("----\nx\n----\n+\nafter\n", "listing \"x\" paragraph \"+\nafter\"")]
 #[case::in_example(
     "====\na\n+\nb\n====\n",
     "example(paragraph \"a\", paragraph \"+\nb\")"
@@ -576,7 +573,7 @@ fn test_inputs_found_by_fuzzing(#[case] adoc: &str, #[case] expected: &str) {
 )]
 #[case::after_header("= T\n\n+\nafter\n", "paragraph \"+\nafter\"")]
 #[case::second_in_list("* a\n+\n+\nb\n", "list(* \"a\"(paragraph \"+\nb\"))")]
-#[case::in_listing("----\na\n+\nb\n----\n", "listing \"\na\n+\nb\n\"")]
+#[case::in_listing("----\na\n+\nb\n----\n", "listing \"a\n+\nb\"")]
 #[case::author_line("= T\n+\n\ny\n", "paragraph \"y\"")]
 #[case::revision_line("= T\nJane Doe\n+\n\ny\n", "paragraph \"y\"")]
 #[case::in_verse("[verse]\n____\na\n+\nb\n____\n", "verse \"a\n+\nb\"")]
@@ -946,7 +943,7 @@ fn test_delimiters_that_start_table_cells_are_text() {
 #[case::nested("== A\n\n====== B\n", "section \"A\"(section \"B\")")]
 #[case::after_text("x\n====== A\n", "paragraph \"x\n====== A\"")]
 #[case::seven("======= A\n", "paragraph \"======= A\"")]
-#[case::in_listing("----\n====== A\n----\n", "listing \"\n====== A\n\"")]
+#[case::in_listing("----\n====== A\n----\n", "listing \"====== A\"")]
 fn test_deepest_headings(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
 }
@@ -1097,7 +1094,7 @@ fn test_not_a_quoted_paragraph(#[case] adoc: &str) {
 )]
 #[case::listing_inside(
     "====\none\n\n----\ntwo\n",
-    "example(paragraph \"one\", listing \"\ntwo\n\")"
+    "example(paragraph \"one\", listing \"two\")"
 )]
 #[case::admonition(
     "[NOTE]\n====\none\n\ntwo\n",
@@ -1198,7 +1195,7 @@ fn test_reference_text_of_a_section_without_an_id() {
     "example(paragraph \"a\") paragraph \"after\""
 )]
 #[case::open("-- \na\n-- \n\nafter\n", "open(paragraph \"a\") paragraph \"after\"")]
-#[case::listing("---- \na\n---- \n\nafter\n", "listing \"\na\n\" paragraph \"after\"")]
+#[case::listing("---- \na\n---- \n\nafter\n", "listing \"a\" paragraph \"after\"")]
 fn test_whitespace_after_delimiters(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
 }
@@ -1342,7 +1339,7 @@ fn test_comments_in_header(#[case] adoc: &str) {
     "====\n[comment]\n--\nsecret\n--\nb\n====\n",
     "example(paragraph \"b\")"
 )]
-#[case::listing("[comment]\n----\nb\n----\n", "listing \"\nb\n\"")]
+#[case::listing("[comment]\n----\nb\n----\n", "listing \"b\"")]
 #[case::role("[comment.draft]\nsecret\n\nafter\n", "paragraph \"after\"")]
 #[case::id("[comment#x]\n--\nsecret\n--\nafter\n", "paragraph \"after\"")]
 #[case::option("[comment%draft]\nsecret\n\nafter\n", "paragraph \"after\"")]
@@ -1702,7 +1699,7 @@ fn test_deeply_nested_conditionals_stop() {
 #[case::several_words("[Citation needed]\ntext\n", "paragraph \"text\"")]
 #[case::one_letter("[T]\ntext\n", "paragraph \"text\"")]
 #[case::longer_word("[NOTES]\ntext\n", "paragraph \"text\"")]
-#[case::listing("[Class]\n----\na\n----\n", "listing \"\na\n\"")]
+#[case::listing("[Class]\n----\na\n----\n", "listing \"a\"")]
 fn test_not_an_admonition_label(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
 }
@@ -1730,10 +1727,7 @@ fn test_admonition_label_above_a_break() {
 #[test]
 fn test_conditional_in_a_listing() {
     let adoc = ":x:\n\n----\nifdef::x[]\n<https://example.com> b\nendif::[]\n----\n";
-    assert_eq!(
-        block_outline(adoc),
-        "listing \"\n<https://example.com> b\n\""
-    );
+    assert_eq!(block_outline(adoc), "listing \"<https://example.com> b\"");
 }
 
 /// Where callouts are callouts, and how `<.>` is numbered in each block
@@ -1768,7 +1762,7 @@ fn test_callouts(#[case] adoc: &str, #[case] expected: &[&str]) {
 /// The line after an include doesn't start with a newline when the included file ends with a block
 #[rstest]
 #[case::table("|===\n|a\n|===\n", "table(tableCell \"a\")")]
-#[case::listing("----\na\n----\n", "listing \"\na\n\"")]
+#[case::listing("----\na\n----\n", "listing \"a\"")]
 #[case::thematic_break("'''\n", "break")]
 fn test_line_after_an_include(#[case] included: &str, #[case] expected: &str) {
     let directory = tempfile::tempdir().unwrap();
@@ -1779,6 +1773,20 @@ fn test_line_after_an_include(#[case] included: &str, #[case] expected: &str) {
         block_outline_from_file(main.to_str().unwrap()),
         format!("section \"S\"({expected}, paragraph \"para\")")
     );
+}
+
+/// The newlines after the opening delimiter and before the closing one aren't part of the text
+/// (this is the example in the AsciiDoc TCK)
+#[test]
+fn test_delimited_text_has_no_outer_newlines() {
+    let asg = common::parsed_asg("----\ndef main\n  puts 'hello'\nend\n----\n");
+    let expected = serde_json::json!([{
+        "name": "text",
+        "type": "string",
+        "value": "def main\n  puts 'hello'\nend",
+        "location": [{ "line": 2, "col": 1 }, { "line": 4, "col": 3 }]
+    }]);
+    assert_eq!(asg["blocks"][0]["inlines"], expected);
 }
 
 /// What follows an include goes on from what the file ends with, as if its lines were the

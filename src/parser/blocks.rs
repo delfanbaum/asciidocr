@@ -442,6 +442,9 @@ impl Parser {
             match self.block_stack.pop() {
                 Some(mut open_leaf) => {
                     open_leaf.add_locations(token.locations().clone());
+                    if let Block::LeafBlock(leaf) = &mut open_leaf {
+                        leaf.trim_delimiter_newlines();
+                    }
                     self.complete_block(open_leaf, asg)?;
                     self.open_parse_after_as_text_type = None;
                     Ok(())
@@ -642,9 +645,12 @@ impl Parser {
     pub(super) fn close_unclosed_blocks(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
         // a verbatim block (a listing, say) is the innermost one
         if self.open_parse_after_as_text_type.is_some()
-            && let Some(leaf) = self.block_stack.last()
+            && let Some(leaf) = self.block_stack.last_mut()
         {
             warn_unclosed(leaf);
+            if let Block::LeafBlock(leaf) = leaf {
+                leaf.trim_delimiter_newlines();
+            }
             // inside other blocks, it is complete before they are
             if !self.open_delimited_block_lines.is_empty()
                 && let Some(mut leaf) = self.block_stack.pop()

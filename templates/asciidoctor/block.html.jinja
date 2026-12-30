@@ -197,8 +197,7 @@ HTMLBook's.
 </div>
 {%- endmacro -%}
 
-{#- The ASG keeps the newlines that follow the opening delimiter and precede the closing one;
-    Asciidoctor drops them, and whitespace matters inside <pre> -#}
+{#- Like Asciidoctor, without the blank lines at the start and end -#}
 {%- macro verbatim_text(block) -%}
 {{- render_inlines(block.inlines) | trim("\n") -}}
 {%- endmacro -%}

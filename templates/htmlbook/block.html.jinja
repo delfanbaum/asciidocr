@@ -445,8 +445,7 @@ loading code simple.
 {{- id_attr(block) -}}
 {%- if data_type %} data-type="{{ data_type }}"{%- endif -%}
 {%- if code_language %} data-code-language="{{ code_language | escape_attr }}" {%- endif -%}>{%- endif -%}
-    {#- The ASG keeps the newlines next to a delimited block's delimiters, and whitespace matters
-        inside <pre>, so those are dropped there -#}
+    {#- <pre> has no blank lines at the start and end -#}
     {%- set content -%}
     {%- for inline in block.inlines -%}
     {#- passthrough content is output exactly as written -#}

@@ -1255,6 +1255,29 @@ impl PartialEq for LeafBlock {
 }
 
 impl LeafBlock {
+    /// Takes off the newlines after the opening delimiter and before the closing one, which aren't
+    /// part of the text
+    pub(crate) fn trim_delimiter_newlines(&mut self) {
+        if self.delimiter.is_none() {
+            return;
+        }
+        let is_empty = |inline: &Inline| matches!(inline, Inline::InlineLiteral(text) if text.value().is_empty());
+        if let Some(Inline::InlineLiteral(first)) = self.inlines.first_mut() {
+            first.remove_leading_newline();
+            if self.inlines.first().is_some_and(is_empty) {
+                self.inlines.remove(0);
+            }
+        }
+        if let Some(Inline::InlineLiteral(last)) = self.inlines.last_mut()
+            && last.value().ends_with('\n')
+        {
+            last.remove_from_end(1);
+            if self.inlines.last().is_some_and(is_empty) {
+                self.inlines.pop();
+            }
+        }
+    }
+
     pub(crate) fn new(
         // note that the locations must be calculated later
         name: LeafBlockName,
