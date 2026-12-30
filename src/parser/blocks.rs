@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use log::warn;
 
 use crate::graph::asg::Doctype;
-use crate::scanner::{Token, TokenKind, TokenType};
+use crate::scanner::{Token, TokenKind, TokenType, width};
 use crate::{errors::ParserError, scanner::Scanner};
 use crate::{
     graph::metadata::target_and_attrs_from_token,
@@ -703,7 +703,7 @@ impl Parser {
         let (specifier, contents) = text.split_once('|').unwrap_or(("", &text));
         let cell_contents = contents.replace("\\|", "|");
         let cell_line = token.first_location().line;
-        let cell_col = token.first_location().col + specifier.len();
+        let cell_col = token.first_location().col + width(specifier);
 
         // text on the lines since the last cell is the rest of that cell's
         if matches!(self.block_stack.last(), Some(Block::TableCell(_))) {

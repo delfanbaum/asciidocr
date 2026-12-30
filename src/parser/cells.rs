@@ -10,7 +10,7 @@ use crate::graph::{
     location::Location,
     tables::CellStyle,
 };
-use crate::scanner::{Scanner, Token, TokenType, is_escaped_line};
+use crate::scanner::{Scanner, Token, TokenType, is_escaped_line, width};
 
 use super::Parser;
 
@@ -137,7 +137,7 @@ impl Parser {
         let skipped = &unescaped[..unescaped.trim_end().len() - text.len()];
         let lines_skipped = skipped.matches('\n').count();
         let column = match lines_skipped {
-            0 => source.column + skipped.len(),
+            0 => source.column + width(skipped),
             _ => 0,
         };
         let first_line = start.line + lines_skipped;
@@ -181,7 +181,7 @@ impl Parser {
             lexeme: format!("|{first}"),
             line: start.line,
             startcol: source.column,
-            endcol: source.column + first.len(),
+            endcol: source.column + width(first),
             file_stack: start.file.clone(),
             ..Token::default()
         };

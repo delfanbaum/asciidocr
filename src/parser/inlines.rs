@@ -6,7 +6,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use std::collections::HashMap;
 
-use crate::scanner::{Token, TokenType, email_address_length};
+use crate::scanner::{Token, TokenType, email_address_length, width};
 use crate::{errors::ParserError, scanner::Scanner};
 use crate::{
     graph::metadata::{LinkText, target_and_attrs_from_token},
@@ -399,7 +399,7 @@ impl Parser {
             let is_reference = value.starts_with("&#")
                 && built_in_attribute(&attribute_target.to_lowercase()) == Some(value.as_str());
             if is_reference {
-                token.endcol = token.startcol + value.len() - 1;
+                token.endcol = token.startcol + width(&value) - 1;
                 token.literal = Some(value);
                 return self.parse_charref(token);
             }
@@ -411,7 +411,7 @@ impl Parser {
             }
             // update the ending col, adding the new value and then subtracting one because of
             // indexing
-            token.endcol = token.startcol + value.len() - 1;
+            token.endcol = token.startcol + width(&value) - 1;
             token.literal = Some(value);
         } else {
             warn!(
@@ -461,8 +461,8 @@ impl Parser {
         // (the text can start on a later line than the reference)
         let before = &token.lexeme[..start];
         let columns = match before.rfind('\n') {
-            Some(newline) => start - newline - 1,
-            None => token.startcol - 1 + start,
+            Some(newline) => width(&before[newline + 1..]),
+            None => token.startcol - 1 + width(before),
         };
         self.parse_reference_text(
             &text,
@@ -504,7 +504,7 @@ impl Parser {
                 }
                 let columns = Columns {
                     before: offset,
-                    target: (target.len(), url.len()),
+                    target: (width(target), width(&url)),
                 };
                 return self.parse_reference_text(&link, line, columns, asg);
             }
@@ -514,7 +514,7 @@ impl Parser {
         value.token_type = TokenType::AttributeReference;
         value.lexeme = reference.to_string();
         value.literal = None;
-        value.endcol = token.startcol + reference.len() - 1;
+        value.endcol = token.startcol + width(reference) - 1;
         self.parse_attribute_reference(value, asg)?;
         let mut rest = token.clone();
         rest.make_text();
@@ -523,7 +523,7 @@ impl Parser {
             // the bracket by itself, so that it isn't read as the start of an attribute list
             rest.lexeme = "[".to_string();
             rest.literal = Some("[".to_string());
-            rest.startcol += start;
+            rest.startcol += width(&token.lexeme[..start]);
             rest.endcol = rest.startcol;
             start += 1;
             self.token_into(rest, asg)?;
@@ -531,7 +531,7 @@ impl Parser {
         self.parse_reference_text(
             &token.lexeme[start..],
             line,
-            Columns::after(offset + start),
+            Columns::after(offset + width(&token.lexeme[..start])),
             asg,
         )
     }
@@ -598,7 +598,7 @@ impl Parser {
         self.parse_reference_text(
             &text,
             token.line,
-            Columns::after(token.startcol - 1 + start),
+            Columns::after(token.startcol - 1 + width(&token.lexeme[..start])),
             asg,
         )?;
         self.parse_inline_macro_close(token.closing_bracket())
@@ -734,7 +734,7 @@ impl Parser {
             }
             if indent > 0 {
                 token.literal = Some(text[indent..].to_string());
-                token.startcol += indent;
+                token.startcol += width(&text[..indent]);
             }
         }
         self.push_inline(Inline::InlineLiteral(InlineLiteral::new_text_from_token(

@@ -4,7 +4,7 @@ use std::fs;
 use common::html::{assert_html_eq, select};
 use common::{
     assert_parsed_doc_matches_expected_asg, assert_parsed_doc_matches_expected_asg_from_str,
-    parsed_text, render_asciidoctor_embedded_from_str,
+    parsed_asg, parsed_text, render_asciidoctor_embedded_from_str,
 };
 use rstest::rstest;
 
@@ -1067,4 +1067,35 @@ fn test_marks_before_brackets(#[case] adoc: &str, #[case] expected: &str) {
 fn test_style_before_text(#[case] adoc: &str, #[case] expected: &str) {
     let html = render_asciidoctor_embedded_from_str(adoc);
     assert_html_eq(&select(&html, "p"), &format!("<p>{expected}</p>"));
+}
+
+/// Columns count characters, not bytes, whatever the text is part of
+#[rstest]
+#[case::text("*b*é\n", &[("*b*é", 1, 4)])]
+#[case::before_a_span("é *b* c\n", &[("é ", 1, 2), ("b", 4, 4), (" c", 6, 7)])]
+#[case::in_a_span("*é* b\n", &[("é", 2, 2), (" b", 4, 5)])]
+#[case::link_text("é https://a.com[ü *b*] c\n", &[("é ", 1, 2), ("ü ", 17, 18), ("b", 20, 20), (" c", 23, 24)])]
+#[case::link_attributes("é https://a.com[ü,role=é] c\n", &[("é ", 1, 2), ("ü", 17, 17), (" c", 26, 27)])]
+#[case::cross_reference("é <<a,ü *b*>> c\n", &[("é ", 1, 2), ("ü ", 7, 8), ("b", 10, 10), (" c", 14, 15)])]
+#[case::list_item("* é *b*\n", &[("é ", 3, 4), ("b", 6, 6)])]
+#[case::attribute_link(":u: https://a.com\n\n{u}/é[ü *b*]\n", &[("ü ", 7, 8), ("b", 10, 10)])]
+#[case::table_cell("|===\n|é *b* |ü\n|===\n", &[("é ", 2, 3), ("b", 5, 5), (" ", 7, 7), ("ü", 9, 9)])]
+#[case::asciidoc_cell("|===\na|é *b*\n|===\n", &[("é ", 3, 4), ("b", 6, 6)])]
+#[case::second_line("é\nü *b*\n", &[("é\nü ", 1, 2), ("b", 4, 4)])]
+fn test_columns_count_characters(#[case] adoc: &str, #[case] expected: &[(&str, u64, u64)]) {
+    fn texts(node: &serde_json::Value, found: &mut Vec<(String, u64, u64)>) {
+        if let Some(value) = node["value"].as_str() {
+            let col = |end: usize| node["location"][end]["col"].as_u64().unwrap();
+            found.push((value.to_string(), col(0), col(1)));
+        }
+        match node {
+            serde_json::Value::Object(fields) => fields.values().for_each(|v| texts(v, found)),
+            serde_json::Value::Array(items) => items.iter().for_each(|v| texts(v, found)),
+            _ => {}
+        }
+    }
+    let mut found = vec![];
+    texts(&serde_json::to_value(parsed_asg(adoc)).unwrap(), &mut found);
+    let found: Vec<_> = found.iter().map(|(v, a, b)| (v.as_str(), *a, *b)).collect();
+    assert_eq!(found, expected);
 }

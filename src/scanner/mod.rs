@@ -146,6 +146,11 @@ static RE_CELL_SPECIFIER: Lazy<Regex> = Lazy::new(|| {
     .unwrap()
 });
 
+/// How many columns the text takes up: they count characters, not bytes
+pub(crate) fn width(text: &str) -> usize {
+    text.chars().count()
+}
+
 /// Whether a character is part of a word: a letter (or an accent that combines with one), a digit
 /// or `_`
 fn is_in_word(c: char) -> bool {
@@ -914,6 +919,7 @@ impl<'a> Scanner<'a> {
             literal = Some(text.to_string())
         }
         let token_start = self.startcol;
+        let text_width = width(text);
         let mut token: Token;
 
         // save an allocation for the line bumping
@@ -927,21 +933,21 @@ impl<'a> Scanner<'a> {
                 literal,
                 line: token_line,
                 startcol: token_start,
-                endcol: token_start + text.len() - 1, // to account for the start char
+                endcol: token_start + text_width - 1, // to account for the start char
                 file_stack: self.file_stack.clone(),
                 can_close: true,
                 close_only: false,
                 is_indented: false,
             }
         } else {
-            self.startcol = token_start + text.len();
+            self.startcol = token_start + text_width;
             token = Token {
                 token_type,
                 lexeme: text.to_string(),
                 literal,
                 line: self.line,
                 startcol: token_start,
-                endcol: token_start + text.len() - 1, // to account for the start char
+                endcol: token_start + text_width - 1, // to account for the start char
                 file_stack: self.file_stack.clone(),
                 can_close: true,
                 close_only: false,
@@ -1251,7 +1257,7 @@ impl<'a> Scanner<'a> {
     fn add_token_over_lines(&mut self, token_type: TokenType) -> Result<Token, ScannerError> {
         let lexeme = &self.source[self.start..self.current];
         let newlines = lexeme.matches('\n').count();
-        let last_line = lexeme.rsplit('\n').next().map_or(0, str::len);
+        let last_line = lexeme.rsplit('\n').next().map_or(0, width);
         let token = self.add_token(token_type, true, newlines)?;
         if newlines > 0 {
             self.startcol = last_line + 1;
@@ -3662,7 +3668,7 @@ mod tests {
                 literal: Some("is…".into()),
                 line: 1,
                 startcol: 11,
-                endcol: 15,
+                endcol: 13,
                 file_stack: vec![],
                 can_close: true,
                 close_only: false,
@@ -3673,8 +3679,8 @@ mod tests {
                 lexeme: "\n".into(),
                 literal: None,
                 line: 1,
-                startcol: 16,
-                endcol: 16,
+                startcol: 14,
+                endcol: 14,
                 file_stack: vec![],
                 can_close: true,
                 close_only: false,
