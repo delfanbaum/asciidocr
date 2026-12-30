@@ -714,6 +714,7 @@ impl Parser {
         } else if closes_title
             || closes_section_title
             || self.last_token_type.clears_newline_after()
+            || (self.last_token_type == TokenType::Include && !self.text_goes_on())
         {
             // don't add a newline ahead of text in these cases (including the newline that ends
             // a block title line, which would otherwise be glued onto the following block's text)
@@ -722,6 +723,18 @@ impl Parser {
             self.dangling_newline = Some(token);
         }
         Ok(())
+    }
+
+    /// Whether text here would be more of the text before it. After an include, it isn't if the
+    /// file ended with a complete block
+    fn text_goes_on(&mut self) -> bool {
+        !self.inline_stack.is_empty()
+            || self.open_parse_after_as_text_type.is_some()
+            || self.lists.active(self.block_stack.len()).is_some()
+            || self
+                .block_stack
+                .last()
+                .is_some_and(|block| block.takes_inlines() && !block.is_section())
     }
 
     /// A discrete heading is its line and nothing else

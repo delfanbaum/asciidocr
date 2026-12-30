@@ -252,10 +252,9 @@ impl Block {
                 .as_ref()
                 .is_some_and(|metadata| metadata.has_option(wanted))
         };
-        // an implicit header: a first row of several cells on one line, directly under the
+        // an implicit header: a first row on one line, directly under the
         // delimiter, with a blank line after it
-        let implicit_header = cells_in_first_row >= 2
-            && !starts_with_blank_line
+        let implicit_header = !starts_with_blank_line
             && first_row_end == first_cell_line
             && blank_line_after
             && !asks_for("noheader");

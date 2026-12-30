@@ -796,6 +796,10 @@ fn test_table_cells(#[case] adoc: &str, #[case] expected: &str) {
 #[case::blank_after_row("|===\n|a |b\n\n|c |d\n|===\n", true)]
 #[case::one_row_then_blank("|===\n|a |b\n\n|===\n", true)]
 #[case::one_row("|===\n|a |b\n|===\n", false)]
+#[case::one_column("|===\n|a\n\n|b\n|===\n", true)]
+#[case::one_column_no_blank_line("|===\n|a\n|b\n\n|c\n|===\n", false)]
+#[case::one_column_second_paragraph("|===\n|a\n\nmore\n|b\n|===\n", false)]
+#[case::one_cell_of_two("[cols=2]\n|===\n|a\n\n|b\n|c |d\n|===\n", true)]
 #[case::no_blank_line("|===\n|a |b\n|c |d\n|===\n", false)]
 #[case::blank_before("|===\n\n|a |b\n\n|c |d\n|===\n", false)]
 #[case::row_continues("|===\n|a |b\nmore\n\n|c |d\n|===\n", false)]
@@ -1751,4 +1755,20 @@ fn test_callouts(#[case] adoc: &str, #[case] expected: &[&str]) {
         .map(|inline| inline["inlines"][0]["value"].as_str().unwrap())
         .collect();
     assert_eq!(callouts, expected);
+}
+
+/// The line after an include doesn't start with a newline when the included file ends with a block
+#[rstest]
+#[case::table("|===\n|a\n|===\n", "table(tableCell \"a\")")]
+#[case::listing("----\na\n----\n", "listing \"\na\n\"")]
+#[case::thematic_break("'''\n", "break")]
+fn test_line_after_an_include(#[case] included: &str, #[case] expected: &str) {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("included.adoc"), included).unwrap();
+    let main = directory.path().join("main.adoc");
+    std::fs::write(&main, "== S\n\ninclude::included.adoc[]\npara\n").unwrap();
+    assert_eq!(
+        block_outline_from_file(main.to_str().unwrap()),
+        format!("section \"S\"({expected}, paragraph \"para\")")
+    );
 }
