@@ -1922,3 +1922,30 @@ fn test_locations_in_cells() {
         .collect();
     assert_eq!(locations, [(2, 6), (4, 1)]);
 }
+
+/// A tab can come after a block's marker, as a space can
+#[rstest]
+#[case::unordered("*\ta\n**\tb\n", r#"list(* "a"(list(** "b")))"#)]
+#[case::dash("-\ta\n", r#"list(- "a")"#)]
+#[case::ordered(".\ta\n.\tb\n", r#"list(. "a", . "b")"#)]
+#[case::numbered("1.\ta\n", r#"list(1. "a")"#)]
+#[case::nothing_after("*\t \na\n", "paragraph \"*\t \na\"")]
+fn test_tabs_after_list_markers(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+#[rstest]
+#[case::heading("==\tHead\n\na\n", "== Head\n\na\n")]
+#[case::title("=\tTitle\n\na\n", "= Title\n\na\n")]
+#[case::checkbox("*\t[x] a\n", "* [x] a\n")]
+#[case::description("a::\tb\n", "a:: b\n")]
+#[case::callout("----\na <1>\n----\n<1>\tb\n", "----\na <1>\n----\n<1> b\n")]
+#[case::note("NOTE:\ta\n", "NOTE: a\n")]
+#[case::tip("TIP:\ta\n", "TIP: a\n")]
+#[case::important("IMPORTANT:\ta\n", "IMPORTANT: a\n")]
+#[case::caution("CAUTION:\ta\n", "CAUTION: a\n")]
+#[case::warning("WARNING:\ta\n", "WARNING: a\n")]
+fn test_a_tab_is_like_a_space_after_a_marker(#[case] tab: &str, #[case] space: &str) {
+    let render = common::render_asciidoctor_embedded_from_str;
+    assert_eq!(render(tab), render(space));
+}

@@ -181,10 +181,13 @@ pub(crate) fn is_asciidoc_file(name: &str) -> bool {
     matches!(name.rsplit('.').next(), Some("adoc" | "asciidoc" | "txt"))
 }
 
+/// What can come between a block's marker (`*`, `==`, `NOTE:`) and its text
+const GAP: [char; 2] = [' ', '\t'];
+
 /// Whether this line is a heading (`== Title`)
 fn is_heading_line(line: &str) -> bool {
     let title = line.trim_start_matches('=');
-    title.len() < line.len() && title.starts_with(' ')
+    title.len() < line.len() && title.starts_with(GAP)
 }
 
 /// Whether this line is a block's delimiter: four or more of one character, or a table's
@@ -350,7 +353,10 @@ impl<'a> Scanner<'a> {
                 || line.starts_with('[') && line.ends_with(']')
                 || line.starts_with("//") && !line.starts_with("///")
                 || line.starts_with(':')
-                || line.starts_with('.') && !line.starts_with("..") && !line.starts_with(". ");
+                || line.starts_with('.')
+                    && !line.starts_with("..")
+                    && !line.starts_with(". ")
+                    && !line.starts_with(".\t");
             // (see `track_verbatim_block` for what the style does to these)
             let is_delimiter = line == "--" || is_delimiter_line(line);
             if is_above_block || is_delimiter {
@@ -758,7 +764,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'N' => {
-                if self.starts_new_line() && self.peeks_ahead(5) == "OTE: " {
+                if self.starts_new_line() && self.starts_label("OTE:") {
                     self.current += 5;
                     self.add_token(TokenType::NotePara, true, 0)
                 } else {
@@ -766,7 +772,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'T' => {
-                if self.starts_new_line() && self.peeks_ahead(4) == "IP: " {
+                if self.starts_new_line() && self.starts_label("IP:") {
                     self.current += 4;
                     self.add_token(TokenType::TipPara, true, 0)
                 } else {
@@ -774,7 +780,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'I' => {
-                if self.starts_new_line() && self.peeks_ahead(10) == "MPORTANT: " {
+                if self.starts_new_line() && self.starts_label("MPORTANT:") {
                     self.current += 10;
                     self.add_token(TokenType::ImportantPara, true, 0)
                 } else {
@@ -782,7 +788,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'C' => {
-                if self.starts_new_line() && self.peeks_ahead(8) == "AUTION: " {
+                if self.starts_new_line() && self.starts_label("AUTION:") {
                     self.current += 8;
                     self.add_token(TokenType::CautionPara, true, 0)
                 } else {
@@ -790,7 +796,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'W' => {
-                if self.starts_new_line() && self.peeks_ahead(8) == "ARNING: " {
+                if self.starts_new_line() && self.starts_label("ARNING:") {
                     self.current += 8;
                     self.add_token(TokenType::WarningPara, true, 0)
                 } else {
@@ -959,12 +965,20 @@ impl<'a> Scanner<'a> {
         Ok(token)
     }
 
+    /// Whether an admonition's label (without its first letter, which was read) is next, and a
+    /// space or a tab after it
+    fn starts_label(&self, rest: &str) -> bool {
+        self.source[self.current..]
+            .strip_prefix(rest)
+            .is_some_and(|text| text.starts_with(GAP))
+    }
+
     fn add_heading(&mut self) -> Result<Token, ScannerError> {
         while self.peek() == '=' {
             self.current += 1
         }
-        // a heading's equals signs are followed by a space; anything else is text
-        if self.peek() != ' ' {
+        // a heading's equals signs are followed by a space or a tab; anything else is text
+        if !GAP.contains(&self.peek()) {
             self.current = self.start + 1;
             return self.add_text_until_next_markup();
         }
@@ -1018,7 +1032,7 @@ impl<'a> Scanner<'a> {
     }
 
     /// Checks for a list item marker at the start of a line: one to five `*`, a `-`, one to five
-    /// `.`, or a number followed by a `.`, then a space. The marker may be indented. Returns the
+    /// `.`, or a number followed by a `.`, then a space or a tab. The marker may be indented. Returns the
     /// token type and the length of the marker, including the indentation and the space.
     fn list_item_marker_at_line_start(&self) -> Option<(TokenType, usize)> {
         if !self.starts_new_line() {
@@ -1070,7 +1084,7 @@ impl<'a> Scanner<'a> {
             }
             _ => return None,
         };
-        if rest.get(marker_len) != Some(&b' ') {
+        if !matches!(rest.get(marker_len), Some(b' ' | b'\t')) {
             return None;
         }
         // like Asciidoctor (which strips trailing whitespace first), a marker with no text after
@@ -1377,8 +1391,11 @@ impl<'a> Scanner<'a> {
         // (a heading or a block's title is only one line)
         let line = self.source[..self.start].rsplit('\n').next();
         let line = line.unwrap_or_default();
-        let is_one_line = line.trim_start_matches('=').starts_with(' ') && line.starts_with('=')
-            || line.starts_with('.') && !line.starts_with("..") && !line.starts_with(". ");
+        let is_one_line = is_heading_line(line)
+            || line.starts_with('.')
+                && !line.starts_with("..")
+                && !line.starts_with(". ")
+                && !line.starts_with(".\t");
         let mut lines = inside.split('\n').skip(1).peekable();
         !(is_one_line && lines.peek().is_some())
             && lines.all(is_text)
@@ -1538,7 +1555,7 @@ impl<'a> Scanner<'a> {
             .take_while(|b| **b == mark)
             .count();
         let after = bytes.get(self.start + run);
-        if run < 2 || !matches!(after, None | Some(b' ') | Some(b'\n')) {
+        if run < 2 || !matches!(after, None | Some(b' ' | b'\t' | b'\n')) {
             return None;
         }
         if run > max_len {
@@ -1552,7 +1569,7 @@ impl<'a> Scanner<'a> {
         }
         // the space after the marker is part of it, but a newline is its own token, so that the
         // line is counted
-        self.current = self.start + run + usize::from(after == Some(&b' '));
+        self.current = self.start + run + usize::from(matches!(after, Some(b' ' | b'\t')));
         Some(self.add_token(TokenType::DescriptionListMarker, false, 0))
     }
 
@@ -2002,7 +2019,7 @@ impl<'a> Scanner<'a> {
         let Some(length) = callout_length(rest) else {
             return false;
         };
-        if rest.starts_with("<!") || !rest[length..].starts_with(' ') {
+        if rest.starts_with("<!") || !rest[length..].starts_with(GAP) {
             return false;
         }
         self.current = self.start + length;
