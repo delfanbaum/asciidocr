@@ -17,7 +17,7 @@ use super::{
     NodeTypes, asg::ReferenceText, location::Location, metadata::ElementMetadata,
     substitutions::CHARREF_MAP,
 };
-use crate::scanner::{Token, TokenType};
+use crate::scanner::{Token, TokenType, width};
 
 /// Inlines enum containing literals, spans, and references (the latter not implemented)
 #[derive(Serialize, Clone, Debug)]
@@ -1122,9 +1122,11 @@ impl InlineLiteral {
     pub(crate) fn trim_start_of(&mut self, trim: impl Fn(char) -> bool) {
         let indent = self.value.len() - self.value.trim_start_matches(trim).len();
         if indent > 0 {
+            // (columns count characters, not bytes)
+            let columns = width(&self.value[..indent]);
             self.value.drain(..indent);
             if let Some(start) = self.location.first_mut() {
-                start.col += indent;
+                start.col += columns;
             }
         }
     }
@@ -1479,5 +1481,17 @@ mod tests {
         );
         assert!(literal.split_off_last_line().is_none());
         assert_eq!(literal.value(), "Term");
+    }
+
+    #[test]
+    fn trim_start_moves_the_start_by_characters() {
+        let mut literal = InlineLiteral::new(
+            InlineLiteralName::Text,
+            "\u{a0}\u{3000} x".to_string(),
+            vec![Location::new(1, 5, vec![]), Location::new(1, 8, vec![])],
+        );
+        literal.trim_start();
+        assert_eq!(literal.value(), "x");
+        assert_eq!(literal.location[0], Location::new(1, 8, vec![]));
     }
 }

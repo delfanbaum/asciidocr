@@ -1081,6 +1081,7 @@ fn test_style_before_text(#[case] adoc: &str, #[case] expected: &str) {
 #[case::attribute_link(":u: https://a.com\n\n{u}/é[ü *b*]\n", &[("ü ", 7, 8), ("b", 10, 10)])]
 #[case::table_cell("|===\n|é *b* |ü\n|===\n", &[("é ", 2, 3), ("b", 5, 5), (" ", 7, 7), ("ü", 9, 9)])]
 #[case::asciidoc_cell("|===\na|é *b*\n|===\n", &[("é ", 3, 4), ("b", 6, 6)])]
+#[case::indented_term("\u{a0}\u{3000}é:: b\n", &[("b", 7, 7), ("é", 3, 3)])]
 #[case::second_line("é\nü *b*\n", &[("é\nü ", 1, 2), ("b", 4, 4)])]
 fn test_columns_count_characters(#[case] adoc: &str, #[case] expected: &[(&str, u64, u64)]) {
     fn texts(node: &serde_json::Value, found: &mut Vec<(String, u64, u64)>) {
