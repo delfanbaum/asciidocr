@@ -1006,7 +1006,8 @@ list of known gaps gets short, and TCK conformance becomes a number we track.
 * [ ] After a table in an included file, the next paragraph starts with a stray
   newline
 * [x] `[sidebar]`, `[abstract]`, `[example]` or `[quote]` above an open block
-  (`--`) leaves it an open block; Asciidoctor makes it that kind of block
+  (`--`) left it an open block; it's that kind of block, as in Asciidoctor
+* [x] A line with only spaces or tabs on it didn't end a paragraph
 
 === Inlines (S each)
 

@@ -1610,6 +1610,19 @@ fn test_includes_in_verbatim_text(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(blocks.join("|"), expected);
 }
 
+/// A line with only spaces and tabs is a blank one
+#[rstest]
+#[case::paragraphs("a\n  \nb\n", &["paragraph", "paragraph"])]
+#[case::tab("a\n\t\nb\n", &["paragraph", "paragraph"])]
+#[case::list("* a\n  \n\nb\n", &["list", "paragraph"])]
+#[case::source_paragraph("[source]\na\n  \nb\n", &["listing", "paragraph"])]
+#[case::end_of_file("a\n  ", &["paragraph"])]
+#[case::start_of_file("  \na\n", &["paragraph"])]
+#[case::listing("----\na\n  \nb\n----\n", &["listing"])]
+fn test_lines_of_spaces(#[case] adoc: &str, #[case] expected: &[&str]) {
+    assert_eq!(top_level_block_names(adoc), expected);
+}
+
 /// Callouts and conditionals work in text that only its style makes a listing
 #[rstest]
 #[case::paragraph("[source]\na <1>\nifdef::x[]\nb\nendif::[]\nc\n\n<1> d\n")]

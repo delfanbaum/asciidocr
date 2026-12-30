@@ -65,6 +65,7 @@ impl Iterator for Scanner<'_> {
     type Item = Result<Token, ScannerError>;
 
     fn next(&mut self) -> Option<Self::Item> {
+        self.skip_blank_line();
         if !self.is_at_end() {
             self.start = self.current;
 
@@ -288,6 +289,22 @@ impl<'a> Scanner<'a> {
             )
         {
             self.verbatim = Some((delimiter, length));
+        }
+    }
+
+    /// Skips what is on a line of nothing but spaces and tabs, which is as good as empty (except in
+    /// a verbatim block, or in text from inside a line)
+    fn skip_blank_line(&mut self) {
+        let at_line_start = self.current == 0 || self.source.as_bytes()[self.current - 1] == b'\n';
+        let in_verbatim_block = self.verbatim.is_some_and(|(_, length)| length > 0);
+        if !at_line_start || in_verbatim_block || self.ignores_conditionals {
+            return;
+        }
+        let line = self.peek_line_from(self.current);
+        if line.bytes().all(|b| matches!(b, b' ' | b'\t')) {
+            let width = line.len();
+            self.current += width;
+            self.startcol += width;
         }
     }
 
