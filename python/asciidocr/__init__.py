@@ -48,6 +48,9 @@ def to_html(
     attributes: Mapping[str, str | bool] | None = None,
 ) -> str:
     "Converts AsciiDoc text to HTML. See ``parse`` and ``Document.to_html``."
+    # an empty document's `to_html` turns down a name that isn't an HTML
+    # backend's, before `parse` can suggest the backends that only it takes
+    parse("").to_html(backend=backend, embedded=True)
     document = parse(
         source, base_dir=base_dir, backend=backend, attributes=attributes
     )

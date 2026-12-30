@@ -75,6 +75,14 @@ def test_unknown_backend():
         asciidocr.parse("x").to_html(backend="docbook")
 
 
+def test_to_html_suggests_only_html_backends():
+    """`to_html` doesn't tell of the backends that it doesn't take."""
+    with pytest.raises(ValueError, match="unknown backend") as raised:
+        asciidocr.to_html("a", backend="pdf")
+    assert "asciidoctor" in str(raised.value)
+    assert "docx" not in str(raised.value)
+
+
 def test_to_dict_is_the_asg():
     """`to_dict` gives the same graph as the `json` backend, so it is checked
     against one of the Rust tests' expected files."""
