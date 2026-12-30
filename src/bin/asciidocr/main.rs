@@ -12,6 +12,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
+
 use asciidocr::{
     backends::{
         Backends,
@@ -192,6 +195,11 @@ fn is_asciidoc_file(path: &Path) -> bool {
 
 /// Whether two paths name the same file; a path to nothing is no file's
 fn is_same_file(first: &Path, second: &Path) -> bool {
+    // hard links to a file have paths of their own
+    #[cfg(unix)]
+    if let (Ok(first), Ok(second)) = (fs::metadata(first), fs::metadata(second)) {
+        return first.dev() == second.dev() && first.ino() == second.ino();
+    }
     match (paths::canonicalize(first), paths::canonicalize(second)) {
         (Ok(first), Ok(second)) => first == second,
         _ => false,

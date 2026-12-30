@@ -259,6 +259,26 @@ fn test_output_does_not_overwrite_input(#[case] input: &str, #[case] args: &[&st
     );
 }
 
+/// A hard link is another name for the input, so writing to it would replace the input too
+#[cfg(unix)]
+#[rstest]
+#[case::input("doc.adoc", "would overwrite the input file")]
+#[case::included("part.adoc", "would overwrite an included file")]
+fn test_output_does_not_overwrite_through_a_hard_link(
+    #[case] target: &str,
+    #[case] expected: &str,
+) {
+    let dir = dir_with("doc.adoc", "include::part.adoc[]\n");
+    fs::write(dir.path().join("part.adoc"), "Part.\n").unwrap();
+    let before = fs::read_to_string(dir.path().join(target)).unwrap();
+    fs::hard_link(dir.path().join(target), dir.path().join("link.html")).unwrap();
+    assert_fails_with(
+        &run_in(dir.path(), &["-o", "link.html", "doc.adoc"]),
+        expected,
+    );
+    assert_eq!(fs::read_to_string(dir.path().join(target)).unwrap(), before);
+}
+
 /// Nor is a file the document includes, directly or through another include
 #[rstest]
 #[case::included("part.adoc", &["-o", "part.adoc", "doc.adoc"])]
