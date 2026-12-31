@@ -1211,6 +1211,14 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 * [ ] Split the `conditionals` and `links-in-attributes` fixtures into short
   cases, so that a failure says which rule broke
 
+=== Docs and examples, to finish 0.7.2 (M)
+
+* [ ] Documentation in the repository for building DOCX files: what each piece of
+  AsciiDoc becomes, the Word styles used, and what only DOCX does (such as leaving
+  out the heading of a book's `[epigraph]` section) (*decided* 2026-12-31)
+* [ ] An `examples/` directory of AsciiDoc documents that show it off, such as an
+  article and a book with its epigraphs (*decided* 2026-12-31)
+
 == Beyond 0.7
 
 Ideas worth keeping, roughly in the order they follow from the releases above.
