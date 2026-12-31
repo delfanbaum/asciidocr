@@ -1160,7 +1160,7 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 
 === DOCX (S)
 
-* [ ] Make epigraphs look nicer: a quote with the `[epigraph]` style is written
+* [x] Make epigraphs look nicer: a quote with the `[epigraph]` style is written
   like any other quote, with its attribution as an ordinary line below. A
   starting point:
 ** the text in italics, single-spaced, and indented on both sides

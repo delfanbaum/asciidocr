@@ -1,4 +1,4 @@
-use super::page::{ADMONITION_INDENT, TEXT_WIDTH};
+use super::page::{ADMONITION_INDENT, EPIGRAPH_INDENT, EPIGRAPH_SPACE, TEXT_WIDTH};
 use docx_rs::{
     AlignmentType, LineSpacing, RunFonts, SpecialIndentType, Style, StyleType, Tab, TabLeaderType,
     TabValueType, VertAlignType,
@@ -23,6 +23,9 @@ pub enum DocumentStyles {
     SidebarText,
     Quote,
     Verse,
+    Epigraph,
+    EpigraphVerse,
+    EpigraphAttribution,
     ListParagraph,
     ListParagraphContinue,
     OrderedListParagraph(usize),
@@ -53,6 +56,9 @@ impl DocumentStyles {
             DocumentStyles::SidebarText => "Sidebar Text".into(),
             DocumentStyles::Quote => "Quote".into(),
             DocumentStyles::Verse => "Verse".into(),
+            DocumentStyles::Epigraph => "Epigraph".into(),
+            DocumentStyles::EpigraphVerse => "Epigraph Verse".into(),
+            DocumentStyles::EpigraphAttribution => "Epigraph Attribution".into(),
             DocumentStyles::ListParagraph => "ListParagraph".into(),
             DocumentStyles::ListParagraphContinue => "ListParagraphContinue".into(),
             DocumentStyles::OrderedListParagraph(id) => format!("NumberedListParagraph_{}", id),
@@ -152,6 +158,45 @@ impl DocumentStyles {
                     Some(0),
                     None,
                 ),
+            DocumentStyles::Epigraph => Style::new("Epigraph", StyleType::Paragraph)
+                .name("Epigraph")
+                .based_on("Normal")
+                .next("Normal")
+                .italic()
+                .line_spacing(LineSpacing::new().line(240).after(120))
+                .indent(
+                    Some(EPIGRAPH_INDENT),
+                    Some(SpecialIndentType::FirstLine(0)),
+                    Some(EPIGRAPH_INDENT),
+                    None,
+                ),
+            // based on the epigraph's, so that changing that changes this too
+            DocumentStyles::EpigraphVerse => Style::new("Epigraph Verse", StyleType::Paragraph)
+                .name("Epigraph Verse")
+                .based_on("Epigraph")
+                .next("Normal")
+                .line_spacing(LineSpacing::new().line(240).after(0))
+                // wrapped lines hang in
+                .indent(
+                    Some(EPIGRAPH_INDENT + 720),
+                    Some(SpecialIndentType::Hanging(720)),
+                    Some(EPIGRAPH_INDENT),
+                    None,
+                ),
+            DocumentStyles::EpigraphAttribution => {
+                Style::new("Epigraph Attribution", StyleType::Paragraph)
+                    .name("Epigraph Attribution")
+                    .based_on("Normal")
+                    .next("Normal")
+                    .align(AlignmentType::Right)
+                    .line_spacing(LineSpacing::new().line(240).after(EPIGRAPH_SPACE))
+                    .indent(
+                        Some(EPIGRAPH_INDENT),
+                        Some(SpecialIndentType::FirstLine(0)),
+                        Some(EPIGRAPH_INDENT),
+                        None,
+                    )
+            }
             DocumentStyles::ListParagraph => Style::new("ListParagraph", StyleType::Paragraph)
                 .name("ListParagraph")
                 .based_on("No Spacing")

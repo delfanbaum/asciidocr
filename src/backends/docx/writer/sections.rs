@@ -68,6 +68,12 @@ impl DocxWriter {
         if self.layout.starts_page(section) && self.has_written_blocks(docx) {
             self.page_break_before = true;
         }
+        if self.is_epigraph_page(section) {
+            return self.with_context(
+                |context| context.in_epigraphs = true,
+                |writer| writer.write_blocks(docx, &section.blocks),
+            );
+        }
         let title = section.title();
         if !title.is_empty() {
             // (the space above a paragraph that starts a page is dropped, in LibreOffice at

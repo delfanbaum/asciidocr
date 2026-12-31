@@ -123,7 +123,9 @@ impl DocxWriter {
     fn contents_lines(&mut self, entries: &[TocEntry], deepest: usize, lines: &mut Vec<Paragraph>) {
         for entry in entries {
             let level = self.layout.heading_level(entry.level);
-            if level <= deepest {
+            // (a page of epigraphs has no heading to list)
+            let listed = !(self.layout.is_book() && entry.epigraph);
+            if listed && level <= deepest {
                 let mut runs: Vec<Run> = entry
                     .caption
                     .iter()

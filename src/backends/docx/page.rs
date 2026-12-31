@@ -5,11 +5,17 @@ use docx_rs::{AlignmentType, Docx, Header, PageMargin, PageNum, Paragraph, Run};
 
 use super::styles::DocumentStyles;
 
+/// The space below an epigraph
+pub(super) const EPIGRAPH_SPACE: u32 = 480;
+
 /// Word's standard measuring unit ("twentieths of a point") in an inch
 pub(super) const DXA_INCH: i32 = 1440;
 
 /// How far admonitions are indented, on each side
 pub(super) const ADMONITION_INDENT: i32 = 720;
+
+/// How far epigraphs are indented, on each side
+pub(super) const EPIGRAPH_INDENT: i32 = 1440;
 
 /// The height of the text on the page, less a line for a caption
 pub(super) const TEXT_HEIGHT: usize = 12480;
