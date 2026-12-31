@@ -239,16 +239,45 @@ fn test_url_in_term() {
     );
 }
 
-/// A run of colons after a space isn't a marker, any more than `::` is (`Term :: def`)
+/// A marker can have space before it, as in Asciidoctor
 #[rstest]
 #[case::two("foo :: bar\n")]
 #[case::three("foo ::: bar\n")]
 #[case::four("foo :::: bar\n")]
-fn test_marker_after_space_is_text(#[case] adoc: &str) {
-    assert_eq!(
-        block_outline(adoc),
-        format!("paragraph \"{}\"", adoc.trim_end())
-    );
+#[case::semicolons("foo ;; bar\n")]
+#[case::tab("foo\t:: bar\n")]
+#[case::next_line("foo ::\nbar\n")]
+#[case::indented("  foo :: bar\n")]
+fn test_marker_after_space(#[case] adoc: &str) {
+    let html = render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains("<dt class=\"hdlist1\">foo"), "{html}");
+    assert!(html.contains("<p>bar</p>"), "{html}");
+}
+
+/// Only the first marker on a line is one
+#[rstest]
+#[case::unspaced("a:: b:: c\n", "b:: c")]
+#[case::spaced("a :: b :: c\n", "b :: c")]
+#[case::other_marker("a:: b ;; c\n", "b ;; c")]
+fn test_second_marker_on_a_line_is_text(#[case] adoc: &str, #[case] definition: &str) {
+    let html = render_asciidoctor_embedded_from_str(adoc);
+    assert_eq!(html.matches("<dt").count(), 1, "{html}");
+    assert!(html.contains(&format!("<p>{definition}</p>")), "{html}");
+}
+
+/// A heading, list item, block title or admonition line stays one with a marker in it
+#[rstest]
+#[case::heading("== A :: b\n", ">A :: b</h2>")]
+#[case::unordered("* item :: d\n", "<p>item :: d</p>")]
+#[case::hyphen("- item:: d\n", "<p>item:: d</p>")]
+#[case::ordered(". item :: d\n", "<p>item :: d</p>")]
+#[case::numbered("1. item :: d\n", "<p>item :: d</p>")]
+#[case::title(".T :: u\n----\nx\n----\n", ">T :: u</div>")]
+#[case::admonition("NOTE: a :: b\n", "a :: b")]
+fn test_lines_that_a_marker_leaves_alone(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_asciidoctor_embedded_from_str(adoc);
+    assert!(!html.contains("<dt"), "{html}");
+    assert!(html.contains(expected), "{html}");
 }
 
 /// An attribute or anchor line ends a paragraph, so a list after it is a list

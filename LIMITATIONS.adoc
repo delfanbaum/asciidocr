@@ -18,6 +18,12 @@ Tables:: Tables in other formats (CSV, or `format="csv"`), with another separato
 (`separator="!"`), and nested ones (`!===`) are not supported. A table in an AsciiDoc
 cell (`a|`) can have the usual delimiter, if each `|` in it is escaped (`\|===`).
 
+Description list markers:: As in Asciidoctor, `::` or `;;` with a space after it
+makes the text before it on the line a term, so put prose like `std :: string`
+where it isn't the start of a paragraph, or in a list item. Unlike in Asciidoctor,
+a `NOTE:` (or other admonition) line stays an admonition, and a marker inside
+`<<...>>` or `+...+` doesn't split it.
+
 Indented paragraphs:: As in Asciidoctor, a paragraph whose first line is indented is
 a literal block, and belongs to the list item before it, if there is one. In a list,
 though, a line with a list marker directly after one is the next item, where

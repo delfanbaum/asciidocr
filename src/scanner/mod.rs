@@ -43,6 +43,8 @@ pub struct Scanner<'a> {
     scanning: bool,          // flag to let us know when we're done with a file
     expecting_tag_end: bool, // flag to avoid returning `<--` in lines like `<--end:foo[]-->`
     file_stack: Vec<String>,
+    /// a line that has had its description list marker, or can't have one
+    line_without_markers: Option<usize>,
     /// the length of the open table's delimiter (`|===`, or longer): between a table's
     /// delimiters, every `|` starts a cell
     table_delimiter: Option<usize>,
@@ -142,6 +144,14 @@ fn attribute_reference_length(text: &str) -> Option<usize> {
 
 /// A table cell specifier and the `|` after it: a span or repeat (`2+`, `.3+`, `2*`),
 /// alignment (`^`, `.>`) and a style (`h`, `a`, ...), at least one of them
+/// How a line starts whose colons and semicolons are never a description list's marker: a heading,
+/// list item, block title or admonition
+static RE_NOT_A_TERM: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(
+        r"^(=+[ \t]|\.[^ \t.]|(NOTE|TIP|IMPORTANT|CAUTION|WARNING):[ \t]|[ \t]*(\*+|-|\.+|\d+\.|[a-zA-Z]\.|[ivxIVX]+\)|<(\d+|\.)>)[ \t])",
+    )
+    .unwrap()
+});
 static RE_CELL_SPECIFIER: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
         r"^(?:(?:\d+(?:\.\d+)?|\.\d+)[+*](?:[<^>])?(?:\.[<^>])?[adehlms]?|[<^>](?:\.[<^>])?[adehlms]?|\.[<^>][adehlms]?|[adehlms])\|",
@@ -229,6 +239,7 @@ impl<'a> Scanner<'a> {
             ignores_conditionals: false,
             callout_run: None,
             file_stack: vec![],
+            line_without_markers: None,
         }
     }
 
@@ -250,6 +261,7 @@ impl<'a> Scanner<'a> {
             ignores_conditionals: false,
             callout_run: None,
             file_stack,
+            line_without_markers: None,
         }
     }
 
@@ -312,7 +324,7 @@ impl<'a> Scanner<'a> {
 
     /// Whether an indented line of text starts here: not a list item, nor a description list's term
     fn starts_indented_text(&self) -> bool {
-        static TERM: Lazy<Regex> = Lazy::new(|| Regex::new(r"[^\s](:{2,4}|;;)(\s|$)").unwrap());
+        static TERM: Lazy<Regex> = Lazy::new(|| Regex::new(r"\S[ \t]*(:{2,4}|;;)(\s|$)").unwrap());
         self.starts_new_line()
             && matches!(self.source.as_bytes()[self.start], b' ' | b'\t')
             && self.verbatim.is_none()
@@ -1537,24 +1549,13 @@ impl<'a> Scanner<'a> {
     /// A description list marker at the start of the token: a run of two to four colons, or of
     /// two semicolons, followed by a space, a newline or the end of the file. Like Asciidoctor, a
     /// longer run ends with the marker, and the colons (or semicolons) before it are the end of
-    /// the term, so they are text. Unlike in Asciidoctor, a run after a space is not a marker
-    /// (`Term :: def` is text).
+    /// the term, so they are text.
     fn description_list_marker(
         &mut self,
         mark: u8,
         max_len: usize,
     ) -> Option<Result<Token, ScannerError>> {
         let bytes = self.source.as_bytes();
-        // where the run started: before this token, if the start of the run was split off as text
-        let run_start = self.start
-            - bytes[..self.start]
-                .iter()
-                .rev()
-                .take_while(|b| **b == mark)
-                .count();
-        if run_start > 0 && matches!(bytes[run_start - 1], b' ' | b'\t') {
-            return None;
-        }
         let run = bytes[self.start..]
             .iter()
             .take_while(|b| **b == mark)
@@ -1567,9 +1568,19 @@ impl<'a> Scanner<'a> {
             self.current = self.start + run - max_len;
             return Some(self.add_token(TokenType::Text, true, 0));
         }
-        // a marker needs a term before it: at the start of a line (indented, it was turned down
-        // above), it is text
-        if self.starts_new_line() {
+        // only the first marker on a line is one, and some lines have none: a heading, say. (This
+        // is noted, as looking again for every `::` of a long line takes long)
+        if self.line_without_markers == Some(self.line) {
+            return None;
+        }
+        // a marker needs a term before it on its line
+        let before = &self.source[..self.start];
+        let term = &before[before.rfind('\n').map_or(0, |newline| newline + 1)..];
+        if term.trim().is_empty() {
+            return None;
+        }
+        self.line_without_markers = Some(self.line);
+        if RE_NOT_A_TERM.is_match(term) {
             return None;
         }
         // the space after the marker is part of it, but a newline is its own token, so that the
@@ -2942,6 +2953,11 @@ mod tests {
     #[case::five_colons("Txrm::::: DS", "Txrm:", ":::: ")]
     #[case::three_semicolons("Txrm;;; DS", "Txrm;", ";; ")]
     #[case::end_of_line("Txrm:::\nDS", "Txrm", ":::")]
+    #[case::space_before("Txrm :: DS", "Txrm ", ":: ")]
+    #[case::space_before_semicolons("Txrm ;; DS", "Txrm ", ";; ")]
+    #[case::space_before_three_colons("Txrm ::: DS", "Txrm ", "::: ")]
+    #[case::space_before_four_colons("Txrm :::: DS", "Txrm ", ":::: ")]
+    #[case::tab_before("Txrm\t:: DS", "Txrm\t", ":: ")]
     fn description_list_markers(#[case] markup: &str, #[case] term: &str, #[case] marker: &str) {
         let tokens: Vec<Token> = Scanner::new(markup).filter_map(|t| t.ok()).collect();
         let marker_idx = tokens
@@ -2959,48 +2975,14 @@ mod tests {
     #[rstest]
     #[case::colons_in_text("a::b::c\n")]
     #[case::semicolons_in_text("a;;b\n")]
-    #[case::space_before_semicolons("Txrm ;; bar\n")]
-    #[case::space_before_three_colons("Txrm ::: bar\n")]
-    #[case::space_before_four_colons("Txrm :::: bar\n")]
+    #[case::nothing_but_spaces_before(" :: bar\n")]
+    #[case::no_space_after("Txrm ::bar\n")]
     fn not_description_list_markers(#[case] markup: &str) {
         assert!(
             Scanner::new(markup)
                 .filter_map(|t| t.ok())
                 .all(|t| t.token_type() != TokenType::DescriptionListMarker)
         );
-    }
-
-    #[test]
-    fn description_list_mark_not_if_space_before() {
-        let markup = "Txrm :: bar";
-
-        let expected_tokens = vec![
-            Token::new_default(
-                TokenType::Text,
-                "Txrm ".to_string(),
-                Some("Txrm ".to_string()),
-                1,
-                1,
-                5,
-            ),
-            Token::new_default(
-                TokenType::Text,
-                ":".to_string(),
-                Some(":".to_string()),
-                1,
-                6,
-                6,
-            ),
-            Token::new_default(
-                TokenType::Text,
-                ": bar".to_string(),
-                Some(": bar".to_string()),
-                1,
-                7,
-                11,
-            ),
-        ];
-        scan_and_assert_eq(markup, expected_tokens);
     }
 
     #[test]

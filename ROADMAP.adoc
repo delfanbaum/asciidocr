@@ -1101,9 +1101,9 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 
 === Blocks (S each)
 
-* [ ] Description list markers after a space: Asciidoctor makes `Term :: def`
-  (and `Term ;; def`) a description list, while we keep it as text (see
-  `description_list_mark_not_if_space_before`)
+* [x] Description list markers after a space (`Term :: def`, `Term ;; def`) were
+  text. Also, only the first marker on a line is one now, and a heading, list
+  item or block title with a marker in it stays what it is
 * [ ] `pass` blocks with roles
 * [ ] List marker edge cases that differ from Asciidoctor: six or more dots (`......`) are an
   ellipsis rather than a marker; `+* +` with no text, then `+* b+`, gives
