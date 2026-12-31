@@ -1150,6 +1150,8 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   item's text
 * [x] A lone `+`'+` is an apostrophe (`+the dogs`'+`, `+x.`'+`), unless it closes
   code. (A curly quote that closes after a period already worked)
+* [ ] In a code span, `'''` comes out as curly quotes and `footnote:[]` as an
+  empty footnote; Asciidoctor keeps both as written
 * [ ] A space at the end of a heading stays in the title
 * [ ] A mark between a letter and a space (`b_ x`) can open a span
 * [x] A bare URL stopped before any `>` (`+http://x.com->here+` split there), and
@@ -1218,11 +1220,11 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 
 === Docs and examples, to finish 0.7.2 (M)
 
-* [ ] Documentation in the repository for building DOCX files: what each piece of
+* [x] Documentation in the repository for building DOCX files: what each piece of
   AsciiDoc becomes, the Word styles used, and what only DOCX does (such as leaving
-  out the heading of a book's `[epigraph]` section) (*decided* 2026-12-31)
-* [ ] An `examples/` directory of AsciiDoc documents that show it off, such as an
-  article and a book with its epigraphs (*decided* 2026-12-31)
+  out the heading of a book's `[epigraph]` section), in `DOCX.adoc`
+* [x] An `examples/` directory of AsciiDoc documents that show it off, such as an
+  article and a book with its epigraphs
 
 == Beyond 0.7
 

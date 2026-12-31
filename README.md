@@ -31,6 +31,9 @@ prefaces and appendices. `:toc:` and `toc::[]` make a table of contents, which i
 a `docx` file is one that Word can update. `:sectnums:` numbers the sections,
 except in HTMLBook, which leaves that to its stylesheets.
 
+[`DOCX.adoc`](DOCX.adoc) says what each piece of AsciiDoc becomes in a `docx`
+file, and [`examples/`](examples) has documents to try.
+
 ## Installation
 
 From `crates.io`, with the default features or with every backend:

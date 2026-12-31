@@ -93,10 +93,10 @@ source is the heading.
 |`[.big]`, `[.small]` |14 or 10 points
 |`[.yellow-background]` |highlighted
 |other roles |nothing
-|`footnote:[]` |a footnote
+|`+footnote:[]+` |a footnote
 |a link |a link
 |a cross reference |a link to a bookmark, or to the other document's `.docx` file
-|`'''` |a centered `#`, as between scenes
+|`+'''+` |a centered `#`, as between scenes
 |`<<<` |a page break
 |===
 
