@@ -1226,6 +1226,57 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 * [x] An `examples/` directory of AsciiDoc documents that show it off, such as an
   article and a book with its epigraphs
 
+== 0.8: A public ASG builder, and Markdown
+
+Theme: let other programs build an ASG, so that they can use our backends, DOCX
+above all. A Markdown converter is the reference implementation, and gets
+Markdown the same manuscript (*decided* 2026-12-31). Nothing has been built or
+tried yet.
+
+=== Public ASG builder (L)
+
+The graph can be read but only our parser can make one: the node constructors are
+private to the crate, and it only serializes. Constructors aren't enough, as the
+parser also finishes the graph (commented-out blocks, section IDs and kinds,
+reference texts, titles).
+
+* [ ] Spike: build a heading, a paragraph with emphasis and a footnote by hand,
+  and write it as DOCX, to see how much has to be exposed. Report before
+  designing the API
+* [ ] A builder that takes blocks and header data, whose last step runs the same
+  finishing as the parser, so that nobody can get a half-finished graph. Node
+  fields stay private. Source line numbers are kept where there are any, but
+  aren't required
+
+=== Markdown converter (L)
+
+A crate of its own in this workspace (as `python/` is), using only the public
+API, with `pulldown-cmark` to read the Markdown: tables, footnotes,
+strikethrough and task lists.
+
+* [ ] Headings, which Markdown has flat, into nested sections. The caller says
+  whether `#` is the document's title or a chapter
+* [ ] Footnotes, whose definitions are elsewhere, often later: collect them
+  first, and decide what a second reference to one does
+* [ ] Raw HTML is dropped with a warning (perhaps a page break `<div>` becomes a
+  page break), and comments are never written
+* [ ] Curly quotes and dashes, as an option
+* [ ] Images found from a base directory that can differ between the pieces of
+  one document
+* [ ] A hook for code blocks, so that a caller can make its own blocks of one (a
+  poem, say, from a fence marked `verse`)
+* [ ] Link to it from the `lib.rs` documentation as the reference
+  implementation, and publish both on crates.io
+
+Front matter is the caller's to read, and to pass on as title and author.
+
+=== Open questions
+
+* The converter crate's name, and whether it shares the workspace's version
+* How stable the builder is promised to be
+* Whether the converter takes a string, or a stream of events that the caller can
+  filter first
+
 == Beyond 0.7
 
 Ideas worth keeping, roughly in the order they follow from the releases above.
