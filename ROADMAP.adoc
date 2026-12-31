@@ -1173,6 +1173,11 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   and for other places epigraphs go: a page of several epigraphs at the front of
   a book, for example
 
+=== Releases (S)
+
+* [ ] Build the macOS wheels on Linux, with Zig as the linker, so that a release
+  doesn't wait for macOS runners (*decided* 2026-12-31)
+
 === From the 0.7.1 code review (S each)
 
 * [ ] In the JSON output, the text of a literal table cell (`l|`) starts at the
