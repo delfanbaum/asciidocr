@@ -1142,16 +1142,12 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 
 === Inlines (S each)
 
-* [ ] Apostrophes in bare URLs and link targets stay straight
-  (`http://x.com/it's`); Asciidoctor curls them there too, in the `href` as well
 * [ ] `::` in a code span (`` `http::` ``) makes a link, and `+* Term:: text+`
   after a blank line is a description list where Asciidoctor keeps it as the
   item's text
 * [x] A lone `+`'+` is an apostrophe (`+the dogs`'+`, `+x.`'+`), unless it closes
   code. (A curly quote that closes after a period already worked)
 * [ ] A space at the end of a heading stays in the title
-* [ ] After a span, we curl an apostrophe (`+_Ada_'s+`) that Asciidoctor
-  leaves straight
 * [ ] A mark between a letter and a space (`b_ x`) can open a span
 * [x] A bare URL stopped before any `>` (`+http://x.com->here+` split there), and
   lost a quotation mark at its end (`?q="a"`). A quotation mark around a URL,
@@ -1272,5 +1268,10 @@ headings, headings with closing marks or underlines, and CSV tables.
 
 Special description lists:: `[horizontal]` and `[qanda]` are laid out as ordinary
 ones.
+
+Asciidoctor's apostrophes:: It curls an apostrophe in a link's address or an
+image's path, which then doesn't lead anywhere (`it's.png`), and leaves one
+after formatting straight (`+_Ada_'s+`). We do neither, on purpose (*decided*
+2026-12-31).
 
 STEM and the UI macros:: Equations, and the `kbd`, `btn` and `menu` macros.

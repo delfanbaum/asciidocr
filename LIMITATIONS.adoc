@@ -105,6 +105,9 @@ classes Asciidoctor produces (checked against Asciidoctor 2.0.17), without its
 stylesheet. Known gaps:
 
 * A table's `frame`, `grid`, `stripes` and `float` are ignored
+* On purpose: an apostrophe in a link's address or an image's path stays
+  straight (Asciidoctor curls it), and one after formatting (`+_Ada_'s+`) is
+  curled (Asciidoctor leaves it straight)
 * In code, an apostrophe (`` `foo's` ``) stays straight, and `(C)`, `(R)` and
   `(TM)` (`` `f(C)` ``) stay as written, where Asciidoctor replaces them:
   replacing them changes the code
