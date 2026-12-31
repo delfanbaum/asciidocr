@@ -761,6 +761,10 @@ impl Parser {
             } else {
                 self.end_blocks_at_blank_line(asg)?;
             }
+        } else if self.last_token_type == TokenType::Comment
+            && self.open_parse_after_as_text_type.is_none()
+        {
+            // a comment line's newline goes with it: the one before it, if any, still waits
         } else if closes_title
             || closes_section_title
             || self.last_token_type.clears_newline_after()

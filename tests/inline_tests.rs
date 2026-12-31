@@ -1128,3 +1128,17 @@ fn test_lone_curly_apostrophe(#[case] adoc: &str, #[case] expected: &str) {
     let html = common::render_asciidoctor_embedded_from_str(adoc);
     assert!(html.contains(expected), "{html}");
 }
+
+/// A comment line's newline is not part of the text around it
+#[rstest]
+#[case::above_a_paragraph("one\n\n// c\ntwo\n", "onetwo")]
+#[case::at_the_start("// c\ntwo\n", "two")]
+#[case::two_of_them("// c\n// d\ntwo\n", "two")]
+#[case::inside_a_paragraph("one\n// c\ntwo\n", "one\ntwo")]
+#[case::in_a_listing("----\na\n// c\nb\n----\n", "a\n// c\nb")]
+#[case::under_a_heading("== H\n// c\ntwo\n", "twoH")]
+#[case::in_a_list_item("* one\n// c\ntwo\n", "one\ntwo")]
+#[case::in_a_table_cell("|===\n|one\n// c\ntwo\n|===\n", "one\ntwo")]
+fn test_comment_lines_leave_no_newline(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(parsed_text(adoc), expected);
+}
