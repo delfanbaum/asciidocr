@@ -14,8 +14,8 @@ asciidocr -b docx --title-page --round-word-count story.adoc
 ----
 
 In Python, `to_docx` and `to_docx_bytes` take `title_page` and
-`round_word_count`. In Rust, use `render_docx` or `render_docx_to_bytes` with
-`DocxOptions`, whose `skip_images` leaves images out, for a document from
+`round_word_count`. In Rust, use `render_docx_with` or `render_docx_to_bytes`
+with `DocxOptions`, whose `skip_images` leaves images out, for a document from
 someone who shouldn't be able to put your files in the output.
 
 Images are read from the document's directory, so a missing one fails the
@@ -118,7 +118,8 @@ source is the heading.
 |passthrough |its text, as written
 |===
 
-A block's title is in italics above it. A paragraph's title is dropped, with a
+A block's title is in italics above it, except an admonition's, which follows its
+label, and a sidebar's, which is in its box. A paragraph's title is dropped, with a
 warning.
 
 == What Isn't Written
