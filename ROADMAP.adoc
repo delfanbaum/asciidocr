@@ -1110,15 +1110,14 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   "* * b" (Asciidoctor: "** b")
 * [ ] Three or more `+` lines in a row in a list item make two paragraphs;
   Asciidoctor makes one ("+ b")
-* [ ] `pass:[]` in a verse should be a passthrough: a verse paragraph outputs
-  the macro as text, and a delimited verse outputs nothing for it
+* [x] `pass:[]` in a verse was output as text. A `pass:[` that never closes is
+  text too, where it swallowed the rest of the document
 * [ ] Keep formatting in the attribution line of a quoted paragraph
   (`-- _Name_`) in the HTMLBook and DOCX backends. The Asciidoctor-style backend
   goes on dropping it, as Asciidoctor does
-* [ ] A `//` line in a verse is dropped, in both forms; Asciidoctor keeps it as
-  text
-* [ ] A `+` line that opens a verse paragraph ends up as a paragraph after the
-  verse; Asciidoctor keeps it as the verse's first line
+* [x] A `//` line in a verse was dropped, in both forms; it's text
+* [x] A `+` line that opens a verse paragraph ended up as a paragraph after the
+  verse; it's the verse's first line
 * [x] `[TIP]` (or another admonition label) above anything but a paragraph, an
   example or an open block wrapped it in an admonition; it's ignored there, as in
   Asciidoctor
@@ -1200,6 +1199,7 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 
 * [ ] Thousands of links that never close in one paragraph (`https://a.com[x`)
   take seconds: each one looks through the rest of the paragraph for its `]`
+  (so do other unclosed `[`s on one line, such as `pass:[` or `footnote:[`)
 * [ ] In the JSON output, text from an attribute ends where its value would, not
   where the reference (`+{name}+`) does. (Links from attributes are right)
 * [ ] Split up `scanner/mod.rs`: links, anchors, email addresses and passthroughs

@@ -2176,3 +2176,38 @@ fn test_what_a_label_under_an_item_leaves_outside_the_list(
     let outline = block_outline(adoc);
     assert!(outline.starts_with(start), "{outline}");
 }
+
+/// A poem keeps comment lines and an opening `+` as text, and takes `pass:[]`, as in Asciidoctor
+#[rstest]
+#[case::pass_paragraph("[verse]\na pass:[<b>x</b>] b\n", "a <b>x</b> b")]
+#[case::pass_delimited("[verse]\n____\na pass:[<b>x</b>] b\n____\n", "a <b>x</b> b")]
+#[case::pass_then_more(
+    "[verse]\n____\npass:[<i>x</i>]\nnext *y*\n\nlast // z\n____\n",
+    "<i>x</i>\nnext <strong>y</strong>\n\nlast // z"
+)]
+#[case::pass_in_a_footnote(
+    "[verse]\n____\nfootnote:[n pass:[<u>u</u>]] *z*\n____\n",
+    "</a>]</sup> <strong>z</strong>"
+)]
+#[case::comment_lines(
+    "[verse]\n____\n// a\none\n// c\ntwo\n// last\n____\n",
+    "// a\none\n// c\ntwo\n// last"
+)]
+#[case::comment_in_paragraph("[verse]\none\n// c\ntwo\n", "one\n// c\ntwo")]
+#[case::comment_above_paragraph("[verse]\n// c\ntwo\n", ">two<")]
+#[case::opening_plus("[verse]\n+\ntwo\n", "+\ntwo")]
+fn test_verse_text(#[case] adoc: &str, #[case] expected: &str) {
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}
+
+/// A `pass:[` that never closes is text, and doesn't swallow what follows
+#[rstest]
+#[case::paragraph("a pass:[x\n\nnext *b*\n")]
+#[case::quote("____\na pass:[x\n____\n\nnext *b*\n")]
+#[case::verse("[verse]\n____\na pass:[x\n____\n\nnext *b*\n")]
+fn test_unclosed_passthrough_macro_is_text(#[case] adoc: &str) {
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains("a pass:[x"), "{html}");
+    assert!(html.contains("<p>next <strong>b</strong></p>"), "{html}");
+}

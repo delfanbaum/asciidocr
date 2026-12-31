@@ -47,6 +47,8 @@ pub struct Scanner<'a> {
     line_without_markers: Option<usize>,
     /// how far the backticks of a line have been counted, and whether there was an odd one
     backticks: (usize, bool),
+    /// up to where a paragraph is known to have no `]`
+    no_bracket_before: usize,
     /// the length of the open table's delimiter (`|===`, or longer): between a table's
     /// delimiters, every `|` starts a cell
     table_delimiter: Option<usize>,
@@ -243,6 +245,7 @@ impl<'a> Scanner<'a> {
             file_stack: vec![],
             line_without_markers: None,
             backticks: (0, false),
+            no_bracket_before: 0,
         }
     }
 
@@ -266,6 +269,7 @@ impl<'a> Scanner<'a> {
             file_stack,
             line_without_markers: None,
             backticks: (0, false),
+            no_bracket_before: 0,
         }
     }
 
@@ -730,7 +734,7 @@ impl<'a> Scanner<'a> {
                 }
             }
             'p' => {
-                if self.peeks_ahead(5) == "ass:[" {
+                if self.peeks_ahead(5) == "ass:[" && self.bracket_closes() {
                     self.current += 5;
                     self.add_token(TokenType::PassthroughInlineMacro, false, 0)
                 } else if let Some(length) = self.pass_macro_length() {
@@ -1993,6 +1997,21 @@ impl<'a> Scanner<'a> {
         }
         self.backticks = (self.start, open);
         !open
+    }
+
+    /// Whether there is a `]` further on in the paragraph, as a macro that opens here needs
+    fn bracket_closes(&mut self) -> bool {
+        // (noted when there is none, or a long paragraph of openings takes long)
+        if self.start < self.no_bracket_before {
+            return false;
+        }
+        let rest = &self.source[self.start..];
+        let paragraph = rest.split("\n\n").next().unwrap_or_default();
+        let closes = paragraph.contains(']');
+        if !closes {
+            self.no_bracket_before = self.start + paragraph.len();
+        }
+        closes
     }
 
     /// Handles inline formatting, constrained or not

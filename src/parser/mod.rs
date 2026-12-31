@@ -115,6 +115,8 @@ pub struct Parser {
     pending_label: Option<String>,
     /// whether a `[NOTE]` directly under a list item has just made what follows the item's
     label_attached: bool,
+    /// how a poem's text is read, while a `pass:[]` in it has its own way
+    mode_around_passthrough: Option<TokenType>,
     /// admonitions (`[NOTE]`) around delimited blocks that are still open, with the depth of the
     /// block stack where the block opened
     admonitions_around_blocks: Vec<(usize, ParentBlock)>,
@@ -203,6 +205,7 @@ impl Parser {
             pending_admonition: None,
             pending_label: None,
             label_attached: false,
+            mode_around_passthrough: None,
             admonitions_around_blocks: vec![],
             block_title_line: 0,
             metadata: None,
@@ -427,9 +430,15 @@ impl Parser {
         if let Some(token_type) = self.open_parse_after_as_text_type {
             match token_type {
                 TokenType::QuoteVerseBlock => {
-                    if [TokenType::QuoteVerseBlock, TokenType::Include]
-                        .contains(&token.token_type())
-                        || token.token_type().is_markup_in_verse()
+                    // (a comment line is a poem's text)
+                    if [
+                        TokenType::QuoteVerseBlock,
+                        TokenType::Include,
+                        TokenType::PassthroughInlineMacro,
+                    ]
+                    .contains(&token.token_type())
+                        || (token.token_type().is_markup_in_verse()
+                            && token.token_type() != TokenType::Comment)
                     {
                         self.open_parse_after_as_text_type = Some(token_type);
                     } else {

@@ -114,6 +114,10 @@ impl Parser {
         let starts = self.open_parse_after_as_text_type.is_none()
             && !self.block_title_open
             && (token.token_type().starts_styled_paragraph()
+                // (a poem can start with a `+` line, unless a list could take it)
+                || name == LeafBlockName::Verse
+                    && token.token_type() == TokenType::BlockContinuation
+                    && self.lists.get(self.block_stack.len()).is_none()
                 || is_verbatim
                     && token.token_type() == TokenType::Include
                     && !includes_asciidoc(&token.lexeme))
