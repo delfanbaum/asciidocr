@@ -1171,7 +1171,8 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
    change every epigraph at once
 * [ ] Revisit that look and its styles once it can be seen in real documents,
   and for other places epigraphs go: a page of several epigraphs at the front of
-  a book, for example
+  a book, for example. (A page of epigraphs starts at the top: dropping it down
+  the page would mean sizing the space to what is on it, *decided* 2026-12-31)
 
 === Releases (S)
 
