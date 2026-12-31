@@ -356,3 +356,42 @@ fn code_keeps_references_as_written() {
         "a--b &#8212;"
     );
 }
+
+/// The formatting of the run that has this text
+fn run_properties(adoc: &str, text: &str) -> Vec<String> {
+    let document = rendered_docx_part(adoc, "word/document.xml");
+    let doc = roxmltree::Document::parse(&document).unwrap();
+    let run = doc
+        .descendants()
+        .filter(|n| n.tag_name().name() == "r")
+        .find(|r| r.descendants().any(|n| n.text() == Some(text)))
+        .unwrap_or_else(|| panic!("no run \"{text}\": {document}"));
+    run.descendants()
+        .find(|n| n.tag_name().name() == "rPr")
+        .into_iter()
+        .flat_map(|properties| properties.children())
+        .map(|n| n.tag_name().name().to_string())
+        .collect()
+}
+
+/// A role on text says how it looks, and text that has one isn't highlighted
+#[rstest]
+#[case::underline("[.underline]#x#", &["u"])]
+#[case::line_through("[.line-through]#x#", &["strike"])]
+#[case::small_caps("[.small-caps]#x#", &["smallCaps"])]
+#[case::big("[.big]#x#", &["sz", "szCs"])]
+#[case::small("[.small]##x##", &["sz", "szCs"])]
+#[case::highlight("[.yellow-background]#x#", &["highlight"])]
+#[case::on_strong("[.underline]*x*", &["b", "bCs", "u"])]
+#[case::two("[.underline.small-caps]#x#", &["smallCaps", "u"])]
+#[case::inside("[.underline]#_x_#", &["i", "iCs", "u"])]
+#[case::unknown("[.nothing]#x#", &[])]
+#[case::id_only("[#here]#x#", &[])]
+#[case::none("#x#", &["highlight"])]
+fn roles_format_text(#[case] adoc: &str, #[case] expected: &[&str]) {
+    let mut properties = run_properties(adoc, "x");
+    properties.sort();
+    let mut expected = expected.to_vec();
+    expected.sort();
+    assert_eq!(properties, expected);
+}

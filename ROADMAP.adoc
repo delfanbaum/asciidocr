@@ -1168,6 +1168,8 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 ** more space below, to set it off from the chapter's first paragraph
 ** "Epigraph" and "Epigraph Attribution" styles in Word, so that a writer can
    change every epigraph at once
+* [x] Roles on text were ignored, so `[.underline]#x#` and the like came out
+  highlighted
 * [ ] Revisit that look and its styles once it can be seen in real documents,
   and for other places epigraphs go: a page of several epigraphs at the front of
   a book, for example. (A page of epigraphs starts at the top: dropping it down

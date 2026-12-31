@@ -78,6 +78,10 @@ fn as_link_text(run: Run) -> Run {
     }
 }
 
+/// The sizes of `[.big]` and `[.small]` text, in half points (the body's is 24)
+const BIG: usize = 28;
+const SMALL: usize = 20;
+
 /// Puts a line break ahead of a run's text
 fn break_before(mut run: Run) -> Run {
     let text = std::mem::take(&mut run.children);
@@ -108,6 +112,44 @@ fn styled_run(text: &str, variants: &[&InlineSpanVariant]) -> Run {
         };
     }
     run
+}
+
+/// Stands in for small capitals, which docx-rs can't write (see `write_small_caps` in
+/// `postprocess`)
+fn small_caps(mut run: Run) -> Run {
+    run.run_property = run.run_property.spec_vanish();
+    run
+}
+
+/// Gives a run the formatting that a role on its text asks for. Roles that are Asciidoctor's
+/// (`underline`, `line-through`, `big`, `small`, `yellow-background`) and `small-caps`; any
+/// other is a name for a stylesheet, which there isn't one of
+fn format_for_role(run: Run, role: &str) -> Run {
+    match role {
+        "underline" => run.underline("single"),
+        "line-through" => run.strike(),
+        "small-caps" => small_caps(run),
+        "big" => run.size(BIG),
+        "small" => run.size(SMALL),
+        "yellow-background" => run.highlight("yellow"),
+        _ => run,
+    }
+}
+
+/// Gives all the runs of a span the formatting its roles ask for
+fn format_for_roles(pieces: &mut [Piece], roles: &[String]) {
+    let format = |run: &mut Run| {
+        *run = roles
+            .iter()
+            .fold(std::mem::take(run), |run, role| format_for_role(run, role));
+    };
+    for piece in pieces {
+        match piece {
+            Piece::Run(run) => format(run),
+            Piece::Link(_, runs) => runs.iter_mut().for_each(format),
+            Piece::Bookmark(..) => {}
+        }
+    }
 }
 
 impl DocxWriter {
@@ -244,8 +286,14 @@ impl DocxWriter {
                 if matches!(span.variant, InlineSpanVariant::Footnote) && !self.text.in_footnote {
                     return vec![Piece::run(self.footnote_run(&span.inlines))];
                 }
+                let roles = span.metadata.as_ref().map_or(&[][..], |m| &m.roles);
                 let mut nested = variants.to_vec();
-                nested.push(&span.variant);
+                // like Asciidoctor, `#text#` with a role or an ID isn't highlighted: it is only
+                // the text that they are on
+                let is_plain_mark = roles.is_empty() && inline.id().is_none();
+                if !matches!(span.variant, InlineSpanVariant::Mark) || is_plain_mark {
+                    nested.push(&span.variant);
+                }
                 let mut pieces: Vec<Piece> = inline
                     .id()
                     .and_then(|id| self.bookmark(id))
@@ -254,6 +302,7 @@ impl DocxWriter {
                 for inline in &span.inlines {
                     pieces.extend(self.pieces_from_inline(inline, &nested));
                 }
+                format_for_roles(&mut pieces, roles);
                 pieces
             }
             Inline::InlineBreak(_) => {

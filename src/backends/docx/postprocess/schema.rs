@@ -40,6 +40,7 @@ const ORDERS: &[(&str, &[&str])] = &[
             "w:i",
             "w:iCs",
             "w:caps",
+            "w:smallCaps",
             "w:strike",
             "w:vanish",
             "w:color",

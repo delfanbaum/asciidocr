@@ -24,6 +24,10 @@ where it isn't the start of a paragraph, or in a list item. Unlike in Asciidocto
 a `NOTE:` (or other admonition) line stays an admonition, and a marker inside
 `<<...>>` or `+...+` doesn't split it.
 
+Roles on text in DOCX:: `[.underline]`, `[.line-through]`, `[.small-caps]`,
+`[.big]`, `[.small]` and `[.yellow-background]` format the text. Other roles,
+Asciidoctor's colors among them, do nothing there.
+
 Indented paragraphs:: As in Asciidoctor, a paragraph whose first line is indented is
 a literal block, and belongs to the list item before it, if there is one. In a list,
 though, a line with a list marker directly after one is the next item, where
