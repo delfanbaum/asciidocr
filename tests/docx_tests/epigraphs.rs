@@ -129,3 +129,13 @@ fn an_articles_epigraph_section_keeps_its_heading() {
     let adoc = "= A\n\n[epigraph]\n== Shown\n\ntext\n";
     assert!(styled(adoc).contains(&"Heading 1: Shown".to_string()));
 }
+
+/// A poem's lines have no space between them, but its attribution is as far below as a quote's
+#[test]
+fn a_poems_attribution_is_as_far_below_as_a_quotes() {
+    let document = rendered_docx_part(
+        "[verse.epigraph, Ann]\n____\none\ntwo\n____\n",
+        "word/document.xml",
+    );
+    assert_eq!(document.matches("w:after=\"120\"").count(), 1, "{document}");
+}

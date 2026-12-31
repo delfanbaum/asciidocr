@@ -1,4 +1,4 @@
-use super::page::{ADMONITION_INDENT, EPIGRAPH_INDENT, EPIGRAPH_SPACE, TEXT_WIDTH};
+use super::page::{ADMONITION_INDENT, EPIGRAPH_GAP, EPIGRAPH_INDENT, EPIGRAPH_SPACE, TEXT_WIDTH};
 use docx_rs::{
     AlignmentType, LineSpacing, RunFonts, SpecialIndentType, Style, StyleType, Tab, TabLeaderType,
     TabValueType, VertAlignType,
@@ -163,7 +163,7 @@ impl DocumentStyles {
                 .based_on("Normal")
                 .next("Normal")
                 .italic()
-                .line_spacing(LineSpacing::new().line(240).after(120))
+                .line_spacing(LineSpacing::new().line(240).after(EPIGRAPH_GAP))
                 .indent(
                     Some(EPIGRAPH_INDENT),
                     Some(SpecialIndentType::FirstLine(0)),

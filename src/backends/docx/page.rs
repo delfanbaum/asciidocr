@@ -5,6 +5,9 @@ use docx_rs::{AlignmentType, Docx, Header, PageMargin, PageNum, Paragraph, Run};
 
 use super::styles::DocumentStyles;
 
+/// The space between an epigraph's paragraphs, and above its attribution
+pub(super) const EPIGRAPH_GAP: u32 = 120;
+
 /// The space below an epigraph
 pub(super) const EPIGRAPH_SPACE: u32 = 480;
 

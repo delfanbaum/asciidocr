@@ -10,7 +10,7 @@ use crate::graph::{
     substitutions::decode_references,
 };
 
-use super::super::page::EPIGRAPH_SPACE;
+use super::super::page::{EPIGRAPH_GAP, EPIGRAPH_SPACE};
 use super::super::styles::DocumentStyles;
 use super::*;
 
@@ -86,11 +86,13 @@ impl DocxWriter {
 
         if let Some(DocumentChild::Paragraph(last)) = docx.document.children.last_mut() {
             let text = std::mem::take(&mut **last);
-            **last = if has_credits {
-                text.keep_next(true)
+            // (a poem's lines have no space between them, so the last needs it given)
+            let (text, space) = if has_credits {
+                (text.keep_next(true), EPIGRAPH_GAP)
             } else {
-                text.line_spacing(LineSpacing::new().after(EPIGRAPH_SPACE))
+                (text, EPIGRAPH_SPACE)
             };
+            **last = text.line_spacing(LineSpacing::new().after(space));
         }
         if !has_credits {
             return Ok(());
