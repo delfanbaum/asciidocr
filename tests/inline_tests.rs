@@ -1142,3 +1142,17 @@ fn test_lone_curly_apostrophe(#[case] adoc: &str, #[case] expected: &str) {
 fn test_comment_lines_leave_no_newline(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(parsed_text(adoc), expected);
 }
+
+/// A URL after a quotation mark ends at the same mark when a tag closes there
+#[rstest]
+#[case::double("<a href=\"https://x.com/\">home</a>\n", "https://x.com/")]
+#[case::single("<a href='https://x.com/'>home</a>\n", "https://x.com/")]
+#[case::in_code("`<a href=\"https://x.com/\">home</a>`\n", "https://x.com/")]
+#[case::curly_single("'`http://x.com`'\n", "http://x.com")]
+#[case::curly_double("\"`http://x.com`\"\n", "http://x.com")]
+#[case::paired_inside("\"http://x.com?q=\"a\"\"\n", "http://x.com?q=\"a\"")]
+fn test_url_in_quotation_marks(#[case] adoc: &str, #[case] target: &str) {
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    let expected = format!("href=\"{}\"", target.replace('"', "&quot;"));
+    assert!(html.contains(&expected), "{html}");
+}

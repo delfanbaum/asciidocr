@@ -139,3 +139,15 @@ fn a_poems_attribution_is_as_far_below_as_a_quotes() {
     );
     assert_eq!(document.matches("w:after=\"120\"").count(), 1, "{document}");
 }
+
+/// An epigraph with nothing in it leaves the paragraph before it as it was
+#[test]
+fn empty_epigraph_leaves_the_paragraph_before_alone() {
+    let adoc = "previous\n\n[epigraph, Ann]\n____\n____\n";
+    let document = rendered_docx_part(adoc, "word/document.xml");
+    let first = &document[..document.find("previous").unwrap()];
+    assert!(
+        !first.contains("keepNext") && !first.contains("w:spacing"),
+        "{document}"
+    );
+}

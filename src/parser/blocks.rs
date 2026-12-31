@@ -444,6 +444,7 @@ impl Parser {
             token.make_text();
             return self.parse_text(token);
         }
+        self.drop_admonition_label();
         if !asg.toc.wants_macro() {
             warn!(
                 "Line {}: The toc:: block macro does nothing without \":toc: macro\" in the document header",

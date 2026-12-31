@@ -50,6 +50,8 @@ pub struct Scanner<'a> {
     /// where the next `]` and the end of the paragraph are, as last looked for
     next_bracket: usize,
     paragraph_end: usize,
+    /// the code spans and macros on a line, by the line's number
+    spans_on_line: (usize, Vec<std::ops::Range<usize>>),
     /// the length of the open table's delimiter (`|===`, or longer): between a table's
     /// delimiters, every `|` starts a cell
     table_delimiter: Option<usize>,
@@ -147,8 +149,10 @@ fn attribute_reference_length(text: &str) -> Option<usize> {
     inside[name..].starts_with('}').then_some(name + 2)
 }
 
-/// A table cell specifier and the `|` after it: a span or repeat (`2+`, `.3+`, `2*`),
-/// alignment (`^`, `.>`) and a style (`h`, `a`, ...), at least one of them
+/// Code spans, and the brackets of macros, which a `::` inside of doesn't end a term
+static RE_SPAN_OR_MACRO: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"``.+?``|`[^`\s'\x22](?:[^`]*[^`\s])?`|[^\s\[\]]\[(?:\\.|[^\[\]])*\]").unwrap()
+});
 /// How a line starts whose colons and semicolons are never a description list's marker: a heading,
 /// list item, block title or admonition
 static RE_NOT_A_TERM: Lazy<Regex> = Lazy::new(|| {
@@ -157,6 +161,8 @@ static RE_NOT_A_TERM: Lazy<Regex> = Lazy::new(|| {
     )
     .unwrap()
 });
+/// A table cell specifier and the `|` after it: a span or repeat (`2+`, `.3+`, `2*`),
+/// alignment (`^`, `.>`) and a style (`h`, `a`, ...), at least one of them
 static RE_CELL_SPECIFIER: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
         r"^(?:(?:\d+(?:\.\d+)?|\.\d+)[+*](?:[<^>])?(?:\.[<^>])?[adehlms]?|[<^>](?:\.[<^>])?[adehlms]?|\.[<^>][adehlms]?|[adehlms])\|",
@@ -248,6 +254,7 @@ impl<'a> Scanner<'a> {
             backticks: (0, false),
             next_bracket: 0,
             paragraph_end: 0,
+            spans_on_line: (0, Vec::new()),
         }
     }
 
@@ -273,6 +280,7 @@ impl<'a> Scanner<'a> {
             backticks: (0, false),
             next_bracket: 0,
             paragraph_end: 0,
+            spans_on_line: (0, Vec::new()),
         }
     }
 
@@ -1229,9 +1237,16 @@ impl<'a> Scanner<'a> {
     /// runs to whitespace, a square bracket or a `<`, less the punctuation at its end that
     /// belongs to the sentence (see `url_trailing_length`).
     fn add_link(&mut self) -> Result<Token, ScannerError> {
-        let url_length = self.source[self.current..]
+        let rest = &self.source[self.current..];
+        let mut url_length = rest
             .find(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '<'))
-            .unwrap_or(self.source.len() - self.current);
+            .unwrap_or(rest.len());
+        // in quotation marks, as in an HTML tag, it ends where they close before a `>`
+        if let Some(quote @ ('"' | '\'')) = self.source[..self.start].chars().next_back()
+            && let Some(end) = rest[..url_length].find(&format!("{quote}>"))
+        {
+            url_length = end;
+        }
         self.current += url_length;
         // it's an attribute-styled link
         if self.peek() == '[' {
@@ -1247,7 +1262,9 @@ impl<'a> Scanner<'a> {
     /// quotation mark there is the URL's if it pairs with one inside it (`?q="a"`)
     fn url_trailing_length(&self) -> usize {
         let url = &self.source[self.start..self.current];
-        let quoted = self.source[..self.start].ends_with('\'');
+        let before = &self.source[..self.start];
+        // (`'`` opens a curly quote)
+        let quoted = before.ends_with('\'') || before.ends_with("'`");
         let mut double_quotes = url.matches('"').count();
         let trailing = url
             .chars()
@@ -1595,7 +1612,7 @@ impl<'a> Scanner<'a> {
             .iter()
             .take_while(|b| **b == mark)
             .count();
-        let after = bytes.get(self.start + run);
+        let after = bytes.get(self.start + run).copied();
         if run < 2 || !matches!(after, None | Some(b' ' | b'\t' | b'\n')) {
             return None;
         }
@@ -1614,14 +1631,38 @@ impl<'a> Scanner<'a> {
         if term.trim().is_empty() {
             return None;
         }
-        self.line_without_markers = Some(self.line);
         if RE_NOT_A_TERM.is_match(term) {
+            self.line_without_markers = Some(self.line);
             return None;
         }
+        // (a later marker on the line may be outside them)
+        if self.is_in_span_or_macro(self.start) {
+            return None;
+        }
+        self.line_without_markers = Some(self.line);
         // the space after the marker is part of it, but a newline is its own token, so that the
         // line is counted
         self.current = self.start + run + usize::from(matches!(after, Some(b' ' | b'\t')));
         Some(self.add_token(TokenType::DescriptionListMarker, false, 0))
+    }
+
+    /// Whether this is inside a code span or a macro's brackets on its line
+    fn is_in_span_or_macro(&mut self, at: usize) -> bool {
+        // (found once a line, as looking again for every `::` of a long one takes long)
+        if self.spans_on_line.0 != self.line {
+            let start = self.source[..at]
+                .rfind('\n')
+                .map_or(0, |newline| newline + 1);
+            let line = self.source[start..].split('\n').next().unwrap_or_default();
+            let spans = RE_SPAN_OR_MACRO
+                .find_iter(line)
+                .map(|span| start + span.start()..start + span.end())
+                .collect();
+            self.spans_on_line = (self.line, spans);
+        }
+        let spans = &self.spans_on_line.1;
+        let before = spans.partition_point(|span| span.end <= at);
+        spans.get(before).is_some_and(|span| span.contains(&at))
     }
 
     fn add_text_until_next_markup(&mut self) -> Result<Token, ScannerError> {
@@ -2012,7 +2053,11 @@ impl<'a> Scanner<'a> {
         let rest = &self.source[self.start..];
         let next = |found: Option<usize>| found.map_or(self.source.len(), |at| self.start + at);
         if self.next_bracket <= self.start {
-            self.next_bracket = next(rest.find(']'));
+            let unescaped = rest
+                .match_indices(']')
+                .map(|(at, _)| at)
+                .find(|at| !rest[..*at].ends_with('\\'));
+            self.next_bracket = next(unescaped);
         }
         if self.paragraph_end <= self.start {
             self.paragraph_end = next(rest.find("\n\n"));

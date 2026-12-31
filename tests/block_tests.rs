@@ -2221,3 +2221,29 @@ fn test_many_unclosed_brackets(#[case] opening: &str) {
     let adoc = format!("{}\n", opening.repeat(20_000));
     assert!(common::block_outline_with_timeout(&adoc).starts_with("paragraph"));
 }
+
+/// A `::` inside a code span or a macro's brackets doesn't end a term
+#[rstest]
+#[case::code("The `x :: Int` signature\n", "paragraph")]
+#[case::footnote("text footnote:[a :: b] more\n", "paragraph")]
+#[case::link("See http://x.com[a :: b] ok\n", "paragraph")]
+#[case::marker_after_code("`a :: b`:: desc\n", "dlist")]
+#[case::marker_after_macro("http://x.com[a :: b]:: desc\n", "dlist")]
+fn test_description_list_marker_inside_markup(#[case] adoc: &str, #[case] expected: &str) {
+    let outline = common::block_outline_with_timeout(adoc);
+    assert!(outline.starts_with(expected), "{outline}");
+}
+
+/// An escaped `]` doesn't close a `pass:[`
+#[test]
+fn test_passthrough_macro_with_only_an_escaped_bracket() {
+    let html = common::render_asciidoctor_embedded_from_str("use pass:[x\\] here\n\n*b*\n");
+    assert!(html.contains("<p><strong>b</strong></p>"), "{html}");
+}
+
+/// A label above a table of contents is ignored
+#[test]
+fn test_admonition_label_above_toc_macro() {
+    let outline = common::block_outline_with_timeout("[NOTE]\ntoc::[]\n\npara\n");
+    assert!(!outline.contains("admonition"), "{outline}");
+}

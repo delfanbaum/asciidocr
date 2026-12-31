@@ -40,6 +40,7 @@ impl DocxWriter {
         parent: &ParentBlock,
     ) -> Result<(), DocxRenderError> {
         self.add_title(docx, &parent.title, None)?;
+        let start = docx.document.children.len();
         self.with_context(
             |context| context.in_epigraphs = true,
             |writer| {
@@ -48,7 +49,7 @@ impl DocxWriter {
                 })
             },
         )?;
-        self.end_epigraph(docx, parent.metadata.as_ref())
+        self.end_epigraph(docx, start, parent.metadata.as_ref())
     }
 
     /// A poem as an epigraph: its lines, with who wrote it below rather than above
@@ -60,17 +61,20 @@ impl DocxWriter {
         self.add_title(docx, &block.title, None)?;
         // the style of a poem's lines is based on this one
         self.add_style(docx, DocumentStyles::Epigraph.generate());
+        let start = docx.document.children.len();
         self.in_style(docx, DocumentStyles::EpigraphVerse, |writer, docx| {
             writer.add_verse_lines(docx, block);
             Ok(())
         })?;
-        self.end_epigraph(docx, block.metadata.as_ref())
+        self.end_epigraph(docx, start, block.metadata.as_ref())
     }
 
-    /// Writes who an epigraph is by and where it's from, if it says, and leaves space below it
+    /// Writes who an epigraph is by and where it's from, if it says, and leaves space below it.
+    /// Its text is what was written since `start`
     fn end_epigraph(
         &mut self,
         docx: &mut Docx,
+        start: usize,
         metadata: Option<&ElementMetadata>,
     ) -> Result<(), DocxRenderError> {
         let credit = |name: &str| {
@@ -84,7 +88,8 @@ impl DocxWriter {
         let source = credit("citation");
         let has_credits = author.is_some() || source.is_some();
 
-        if let Some(DocumentChild::Paragraph(last)) = docx.document.children.last_mut() {
+        let written = docx.document.children.len() > start;
+        if written && let Some(DocumentChild::Paragraph(last)) = docx.document.children.last_mut() {
             let text = std::mem::take(&mut **last);
             // (a poem's lines have no space between them, so the last needs it given)
             let (text, space) = if has_credits {
