@@ -1,0 +1,47 @@
+// The shape of a book: parts, chapters and the sections around them, each of
+// which starts a page in DOCX, with a table of contents and numbered chapters.
+//
+//   asciidocr examples/book.adoc -b docx --title-page -o book.docx
+//   asciidocr examples/book.adoc -b htmlbook -o book.html
+//
+// In DOCX, the table of contents gets its page numbers when it is updated.
+= A Pilot's Handbook
+A. Writer
+:doctype: book
+:toc:
+:sectnums:
+
+[dedication]
+== Dedication
+
+For those who wait up.
+
+[preface]
+== Before You Set Out
+
+This book is about one harbour.
+
+= The Approach
+
+== Lights
+
+Every light has its own rhythm.
+
+=== Leading Lights
+
+Keep one above the other.
+
+== Tides
+
+Arrive on a rising tide.
+
+= The Harbour
+
+== Moorings
+
+Ask before you tie up.
+
+[appendix]
+= Signals
+
+Three blasts mean go back.

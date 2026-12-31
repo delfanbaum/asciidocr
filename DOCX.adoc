@@ -1,0 +1,167 @@
+= Building DOCX Files
+:toc:
+
+The `docx` backend writes a manuscript, like what you might send to a publisher
+or literary journal. What it leaves out or gets wrong is listed under
+"Limitations of the DOCX Backend" in link:LIMITATIONS.adoc[].
+
+== Making One
+
+----
+asciidocr -b docx story.adoc                  # writes story.docx
+asciidocr -b docx --title-page story.adoc     # with a title page
+asciidocr -b docx --title-page --round-word-count story.adoc
+----
+
+In Python, `to_docx` and `to_docx_bytes` take `title_page` and
+`round_word_count`. In Rust, use `render_docx` or `render_docx_to_bytes` with
+`DocxOptions`, whose `skip_images` leaves images out, for a document from
+someone who shouldn't be able to put your files in the output.
+
+Images are read from the document's directory, so a missing one fails the
+conversion. `-x` isn't supported.
+
+== The Page
+
+US Letter with one-inch margins, in Times New Roman at 12 points, double-spaced,
+with paragraphs indented half an inch. The running header has the first author's
+last name and the page number.
+
+There are no options for any of this. The text is formatted with named styles,
+so change the styles in your word processor.
+
+== The Title Page
+
+`--title-page` needs a document title. The page has:
+
+* at the top left, the first author's name, then the `:address:`, `:address2:`,
+  `:address3:` and `:phone:` attributes, then the author's email address
+* at the top right, the word count
+* about a third of the way down, the title and "by" all the authors
+
+It has no running header, and page numbers start at 1 on the page after it.
+
+Without `--title-page`, the title is a line at the top of the text.
+
+== Books
+
+With `:doctype: book`:
+
+* Parts, chapters, and special sections such as a preface or an appendix each
+  start a page. A part's title is centered, a third of the way down.
+* With parts, they are `Heading 1` and chapters `Heading 2`. Without them,
+  chapters are `Heading 1`.
+
+`:sectnums:` numbers sections, in articles too. `:toc:` makes a table of
+contents, and `:toc: macro` puts it where `toc::[]` is. It is Word's own, so it
+can be updated; until it is, it has no page numbers.
+
+== Epigraphs
+
+A quote is an epigraph with `[epigraph, Author, Source]`, or
+`[quote.epigraph, Author, Source]` on a paragraph. A poem is one with
+`[verse.epigraph, Author, Source]`. An epigraph is italic and indented, with who
+it's by below it on the right.
+
+In a book, a section with the `[epigraph]` style is a page of epigraphs:
+
+----
+[epigraph]
+== Epigraphs
+----
+
+*Its heading is not printed, and it isn't in the table of contents.* Every quote
+and poem on the page is an epigraph. In an article, the heading stays.
+
+== Poems
+
+Each line of a `[verse]` block is a paragraph, so a long one wraps with a hanging
+indent, and a stanza's lines are kept on one page. The block's title goes above
+the poem, followed by the author and source in parentheses. With no title, the
+source is the heading.
+
+== Text
+
+[cols="1,2"]
+|===
+|AsciiDoc |In the DOCX file
+
+|`*bold*`, `_italic_`, `^super^`, `~sub~` |the same
+|`` `code` `` |Courier New
+|`#marked#` |highlighted, unless it has a role or an ID
+|`[.underline]`, `[.line-through]`, `[.small-caps]` |the same
+|`[.big]`, `[.small]` |14 or 10 points
+|`[.yellow-background]` |highlighted
+|other roles |nothing
+|`footnote:[]` |a footnote
+|a link |a link
+|a cross reference |a link to a bookmark, or to the other document's `.docx` file
+|`'''` |a centered `#`, as between scenes
+|`<<<` |a page break
+|===
+
+== Blocks
+
+[cols="1,2"]
+|===
+|AsciiDoc |In the DOCX file
+
+|quote |indented, with "— Author, Source" below
+|listing, literal, source |Courier New at 10 points, without syntax highlighting
+|admonition |indented, starting with its label: `NOTE:`
+|sidebar |a box, with its title centered
+|example |indented
+|bulleted and numbered lists, checklists |Word's own lists
+|description list |bold terms, indented definitions
+|table |a table, with its title above it, numbered "Table 1."
+|block image |the picture, no wider than the text, with its title below, numbered "Figure 1."
+|passthrough |its text, as written
+|===
+
+A block's title is in italics above it. A paragraph's title is dropped, with a
+warning.
+
+== What Isn't Written
+
+Inline images are left out. Audio, video, equations and the UI macros (`kbd:[]`
+and the like) aren't supported, and come out as they were written.
+
+== Styles
+
+These are the styles to change to change how a document looks:
+
+[cols="1,2"]
+|===
+|Style |What has it
+
+|`Normal`, `No Spacing` |body text, and what's based on it
+|`Title`, `heading 1` and on |the document's and sections' titles
+|`Contact`, `Byline` |the title page
+|`Block Title`, `caption` |blocks' titles, images' captions
+|`Quote`, `Verse` |quotes, poems
+|`Epigraph`, `Epigraph Verse`, `Epigraph Attribution` |epigraphs; `Epigraph Verse` is based on `Epigraph`
+|`Monospace` |code and literal text
+|`Admonition Text`, `Example Text` |admonitions, examples
+|`Sidebar Title`, `Sidebar Text` |sidebars
+|`ListParagraph`, `ListParagraphContinue`, `NumberedListParagraph_` and a number |lists
+|`Definition Term`, `Definition` |description lists
+|`Table`, `Table Header` |tables
+|`Figure`, `Thematic Break` |images, scene breaks
+|`TOC Heading`, `toc 1` and on |the table of contents
+|`footnote text`, `footnote reference`, `Hyperlink` |footnotes, links
+|===
+
+== Examples
+
+The link:examples[] directory has documents to try, each with the command to
+build it:
+
+[cols="1,2"]
+|===
+|`manuscript.adoc` |a short story with a title page
+|`book.adoc` |parts, chapters, special sections and contents
+|`epigraphs-article.adoc`, `epigraphs-book.adoc` |epigraphs
+|`poetry.adoc` |poems
+|`footnotes-and-references.adoc` |footnotes and cross references
+|`text-roles.adoc` |formatting by role
+|===
