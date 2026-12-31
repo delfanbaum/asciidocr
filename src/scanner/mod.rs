@@ -47,8 +47,9 @@ pub struct Scanner<'a> {
     line_without_markers: Option<usize>,
     /// how far the backticks of a line have been counted, and whether there was an odd one
     backticks: (usize, bool),
-    /// up to where a paragraph is known to have no `]`
-    no_bracket_before: usize,
+    /// where the next `]` and the end of the paragraph are, as last looked for
+    next_bracket: usize,
+    paragraph_end: usize,
     /// the length of the open table's delimiter (`|===`, or longer): between a table's
     /// delimiters, every `|` starts a cell
     table_delimiter: Option<usize>,
@@ -245,7 +246,8 @@ impl<'a> Scanner<'a> {
             file_stack: vec![],
             line_without_markers: None,
             backticks: (0, false),
-            no_bracket_before: 0,
+            next_bracket: 0,
+            paragraph_end: 0,
         }
     }
 
@@ -269,7 +271,8 @@ impl<'a> Scanner<'a> {
             file_stack,
             line_without_markers: None,
             backticks: (0, false),
-            no_bracket_before: 0,
+            next_bracket: 0,
+            paragraph_end: 0,
         }
     }
 
@@ -722,11 +725,7 @@ impl<'a> Scanner<'a> {
             'f' => {
                 // guard against indexing out of range
                 // (one that never closes is text)
-                let closes = |rest: &str| {
-                    let paragraph = rest.split("\n\n").next();
-                    paragraph.is_some_and(|text| text.contains(']'))
-                };
-                if self.peeks_ahead(9) == "ootnote:[" && closes(&self.source[self.start..]) {
+                if self.peeks_ahead(9) == "ootnote:[" && self.bracket_closes() {
                     self.current += 9;
                     self.add_token(TokenType::FootnoteMacro, false, 0)
                 } else {
@@ -734,7 +733,10 @@ impl<'a> Scanner<'a> {
                 }
             }
             'p' => {
-                if self.peeks_ahead(5) == "ass:[" && self.bracket_closes() {
+                // (with or without substitutions named, it needs its `]`)
+                if !(self.peeks_ahead(4) == "ass:" && self.bracket_closes()) {
+                    self.add_text_until_next_markup()
+                } else if self.peeks_ahead(5) == "ass:[" {
                     self.current += 5;
                     self.add_token(TokenType::PassthroughInlineMacro, false, 0)
                 } else if let Some(length) = self.pass_macro_length() {
@@ -1481,7 +1483,12 @@ impl<'a> Scanner<'a> {
 
     /// Whether a style starts at the token's `[`, with marked text after it (`[.role]*text*`)
     fn starts_inline_style(&self) -> bool {
-        let paragraph = self.source[self.start..].split("\n\n").next();
+        let rest = &self.source[self.start..];
+        // (checked first, as finding the paragraph's end at every `[` takes long)
+        if !rest.starts_with("[.") && !rest.starts_with("[#") {
+            return false;
+        }
+        let paragraph = rest.split("\n\n").next();
         self.verbatim.is_none()
             && paragraph.is_some_and(|text| escapes::style_length(text).is_some())
     }
@@ -2001,17 +2008,16 @@ impl<'a> Scanner<'a> {
 
     /// Whether there is a `]` further on in the paragraph, as a macro that opens here needs
     fn bracket_closes(&mut self) -> bool {
-        // (noted when there is none, or a long paragraph of openings takes long)
-        if self.start < self.no_bracket_before {
-            return false;
-        }
+        // (both are remembered, or a long paragraph of openings takes long)
         let rest = &self.source[self.start..];
-        let paragraph = rest.split("\n\n").next().unwrap_or_default();
-        let closes = paragraph.contains(']');
-        if !closes {
-            self.no_bracket_before = self.start + paragraph.len();
+        let next = |found: Option<usize>| found.map_or(self.source.len(), |at| self.start + at);
+        if self.next_bracket <= self.start {
+            self.next_bracket = next(rest.find(']'));
         }
-        closes
+        if self.paragraph_end <= self.start {
+            self.paragraph_end = next(rest.find("\n\n"));
+        }
+        self.next_bracket < self.paragraph_end
     }
 
     /// Handles inline formatting, constrained or not
@@ -2086,12 +2092,16 @@ impl<'a> Scanner<'a> {
 
     /// Checks for lines such as `[quote]`, `[verse, Mary Oliver]`, `[source, python]`, etc.
     fn starts_attribution_line(&mut self) -> bool {
+        // (checked first, as finding the line's end at every `[` takes long)
+        if !self.starts_new_line() {
+            return false;
+        }
         let current_placeholder = self.current;
         while self.peek() != '\n' && !self.is_at_end() {
             self.current += 1;
         }
         // handle "only on new block save after comment" in the parser
-        if self.starts_new_line() && self.source.as_bytes()[self.current - 1] as char == ']' {
+        if self.source.as_bytes()[self.current - 1] as char == ']' {
             // i.e., the end of an attribute list line
             true
         } else {

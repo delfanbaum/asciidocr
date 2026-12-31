@@ -1199,7 +1199,6 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 
 * [ ] Thousands of links that never close in one paragraph (`https://a.com[x`)
   take seconds: each one looks through the rest of the paragraph for its `]`
-  (so do other unclosed `[`s on one line, such as `pass:[` or `footnote:[`)
 * [ ] In the JSON output, text from an attribute ends where its value would, not
   where the reference (`+{name}+`) does. (Links from attributes are right)
 * [ ] Split up `scanner/mod.rs`: links, anchors, email addresses and passthroughs

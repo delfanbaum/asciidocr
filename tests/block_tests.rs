@@ -2211,3 +2211,13 @@ fn test_unclosed_passthrough_macro_is_text(#[case] adoc: &str) {
     assert!(html.contains("a pass:[x"), "{html}");
     assert!(html.contains("<p>next <strong>b</strong></p>"), "{html}");
 }
+
+/// Each of many brackets that never close must not look through the rest of the paragraph
+#[rstest]
+#[case::passthrough("pass:[ ")]
+#[case::footnote("footnote:[ ")]
+#[case::bracket("a[ ")]
+fn test_many_unclosed_brackets(#[case] opening: &str) {
+    let adoc = format!("{}\n", opening.repeat(20_000));
+    assert!(common::block_outline_with_timeout(&adoc).starts_with("paragraph"));
+}
