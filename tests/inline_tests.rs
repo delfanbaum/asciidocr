@@ -1100,3 +1100,31 @@ fn test_columns_count_characters(#[case] adoc: &str, #[case] expected: &[(&str, 
     let found: Vec<_> = found.iter().map(|(v, a, b)| (v.as_str(), *a, *b)).collect();
     assert_eq!(found, expected);
 }
+
+/// A quotation mark at a bare URL's end is its own if it pairs with one inside, and an angle
+/// bracket inside one doesn't end it
+#[rstest]
+#[case::quoted_value("http://x.com/?q=\"a\"", "http://x.com/?q=\"a\"")]
+#[case::quoted_value_in_parentheses("(http://x.com/?q=\"a\")", "http://x.com/?q=\"a\"")]
+#[case::in_double_quotes("see \"http://x.com\" now", "http://x.com")]
+#[case::in_double_quotes_with_value("\"http://x.com/?q=\"a\"\"", "http://x.com/?q=\"a\"")]
+#[case::in_single_quotes("'http://x.com'", "http://x.com")]
+#[case::greater_than("see http://x.com/a>b", "http://x.com/a>b")]
+#[case::greater_than_at_the_end("see http://x.com/a> b", "http://x.com/a")]
+fn test_where_a_bare_url_ends(#[case] adoc: &str, #[case] url: &str) {
+    let text = common::parsed_asg(adoc).to_string();
+    let target = format!("\"target\":{}", serde_json::to_string(url).unwrap());
+    assert!(text.contains(&target), "{text}");
+}
+
+/// Like Asciidoctor, `` `' `` is an apostrophe wherever it isn't a quote's or code's
+#[rstest]
+#[case::plural_possessive("the dogs`' bones", "the dogs&#8217; bones")]
+#[case::after_a_period("x.`' y", "x.&#8217; y")]
+#[case::alone("a `' b", "a &#8217; b")]
+#[case::after_code("`a`, the dogs`'", "<code>a</code>, the dogs&#8217;")]
+#[case::closing_code("`x.`' y", "<code>x.</code>' y")]
+fn test_lone_curly_apostrophe(#[case] adoc: &str, #[case] expected: &str) {
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}

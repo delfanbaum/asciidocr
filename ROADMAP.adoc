@@ -1147,14 +1147,15 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 * [ ] `::` in a code span (`` `http::` ``) makes a link, and `+* Term:: text+`
   after a blank line is a description list where Asciidoctor keeps it as the
   item's text
-* [ ] A closing curly single quote after a period isn't converted
-  (`+"`a '`b.`'`"+`)
+* [x] A lone `+`'+` is an apostrophe (`+the dogs`'+`, `+x.`'+`), unless it closes
+  code. (A curly quote that closes after a period already worked)
 * [ ] A space at the end of a heading stays in the title
 * [ ] After a span, we curl an apostrophe (`+_Ada_'s+`) that Asciidoctor
   leaves straight
 * [ ] A mark between a letter and a space (`b_ x`) can open a span
-* [ ] A bare URL stops before any `>` (`http://x.com->here` splits there), and
-  loses a quotation mark at its end (`?q="a"`)
+* [x] A bare URL stopped before any `>` (`+http://x.com->here+` split there), and
+  lost a quotation mark at its end (`?q="a"`). A quotation mark around a URL,
+  single or double, is not part of it
 * [ ] Links, cross references and other macros that run over lines in a table
   cell are text: a cell's lines are scanned one at a time
 * [ ] A hard line break in an attribute's value (` + \` at the end of a line) is a

@@ -45,6 +45,8 @@ pub struct Scanner<'a> {
     file_stack: Vec<String>,
     /// a line that has had its description list marker, or can't have one
     line_without_markers: Option<usize>,
+    /// how far the backticks of a line have been counted, and whether there was an odd one
+    backticks: (usize, bool),
     /// the length of the open table's delimiter (`|===`, or longer): between a table's
     /// delimiters, every `|` starts a cell
     table_delimiter: Option<usize>,
@@ -240,6 +242,7 @@ impl<'a> Scanner<'a> {
             callout_run: None,
             file_stack: vec![],
             line_without_markers: None,
+            backticks: (0, false),
         }
     }
 
@@ -262,6 +265,7 @@ impl<'a> Scanner<'a> {
             callout_run: None,
             file_stack,
             line_without_markers: None,
+            backticks: (0, false),
         }
     }
 
@@ -666,6 +670,11 @@ impl<'a> Scanner<'a> {
                 {
                     // the next backtick is the quote's, so this one isn't half of a pair
                     self.add_token(TokenType::Monospace, false, 0)
+                } else if self.starts_lone_apostrophe() {
+                    self.current += 1;
+                    let mut token = self.add_token(TokenType::CharRef, true, 0)?;
+                    token.literal = Some("&#8217;".to_string());
+                    Ok(token)
                 } else {
                     self.handle_inline_formatting(
                         c,
@@ -1211,12 +1220,11 @@ impl<'a> Scanner<'a> {
     }
 
     /// Adds the link, consuming the target but not any attributes. Like Asciidoctor, a bare URL
-    /// runs to whitespace, a bracket or an angle bracket, less the punctuation at its end that
-    /// belongs to the sentence (`,`, `.`, `?`, `!`, `)`, `"`, and here `:` and `;` too) or
-    /// closes formatting around it (`*`, `_`, `` ` ``, `#`).
+    /// runs to whitespace, a square bracket or a `<`, less the punctuation at its end that
+    /// belongs to the sentence (see `url_trailing_length`).
     fn add_link(&mut self) -> Result<Token, ScannerError> {
         let url_length = self.source[self.current..]
-            .find(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '<' | '>'))
+            .find(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '<'))
             .unwrap_or(self.source.len() - self.current);
         self.current += url_length;
         // it's an attribute-styled link
@@ -1224,19 +1232,35 @@ impl<'a> Scanner<'a> {
             self.current += 1; // consume the '[' char
             return self.add_link_macro();
         }
-        let trailing = self.source[self.start..self.current]
+        self.current -= self.url_trailing_length();
+        self.add_token(TokenType::Hyperlink, true, 0)
+    }
+
+    /// How much of the end of a bare URL belongs to the sentence (`,`, `.`, `?`, `!`, `)`, `>`,
+    /// and here `:` and `;` too) or closes formatting around it (`*`, `_`, `` ` ``, `#`). A
+    /// quotation mark there is the URL's if it pairs with one inside it (`?q="a"`)
+    fn url_trailing_length(&self) -> usize {
+        let url = &self.source[self.start..self.current];
+        let quoted = self.source[..self.start].ends_with('\'');
+        let mut double_quotes = url.matches('"').count();
+        let trailing = url
             .chars()
             .rev()
-            .take_while(|c| {
-                matches!(
+            .take_while(|c| match c {
+                '"' => {
+                    let unpaired = double_quotes % 2 == 1;
+                    double_quotes -= 1;
+                    unpaired
+                }
+                '\'' => quoted,
+                _ => matches!(
                     c,
-                    ',' | '.' | '?' | '!' | ')' | '"' | ':' | ';' | '*' | '_' | '`' | '#'
-                )
+                    ',' | '.' | '?' | '!' | ')' | '>' | ':' | ';' | '*' | '_' | '`' | '#'
+                ),
             })
             .count();
-        // (the trailing characters are ASCII, so their count is their length in bytes)
-        self.current -= trailing.min(self.current - self.start - 1);
-        self.add_token(TokenType::Hyperlink, true, 0)
+        // (they are ASCII, so their count is their length in bytes)
+        trailing.min(url.len() - 1)
     }
 
     /// The length of the URL in angle brackets (`<https://example.com>`) that starts here, if one
@@ -1941,6 +1965,34 @@ impl<'a> Scanner<'a> {
                 last.is_some_and(|c| !c.is_whitespace()) && !after.is_some_and(is_in_word)
             })
             .map(|(at, _)| start + at)
+    }
+
+    /// Whether `` `' `` here is an apostrophe (`the dogs`'`): it isn't the end of code, as far as
+    /// the backticks before it on the line tell
+    fn starts_lone_apostrophe(&mut self) -> bool {
+        if self.peek() != '\'' || self.peek_back() == '`' || self.verbatim.is_some() {
+            return false;
+        }
+        // (they are counted from where the last count stopped, or a long line takes long)
+        let (mut from, mut open) = self.backticks;
+        if from > self.start || self.source[from..self.start].contains('\n') {
+            from = self.source[..self.start]
+                .rfind('\n')
+                .map_or(0, |newline| newline + 1);
+            open = false;
+        }
+        let bytes = self.source.as_bytes();
+        for at in from..self.start {
+            // (one beside a quotation mark is half of a curly quote)
+            if bytes[at] == b'`'
+                && !matches!(bytes.get(at + 1), Some(b'\'' | b'"'))
+                && !matches!(at.checked_sub(1).map(|i| bytes[i]), Some(b'\'' | b'"'))
+            {
+                open = !open;
+            }
+        }
+        self.backticks = (self.start, open);
+        !open
     }
 
     /// Handles inline formatting, constrained or not
