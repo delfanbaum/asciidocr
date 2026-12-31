@@ -1119,13 +1119,13 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   text
 * [ ] A `+` line that opens a verse paragraph ends up as a paragraph after the
   verse; Asciidoctor keeps it as the verse's first line
-* [ ] `[TIP]` (or another admonition label) above a listing or literal block
-  wraps it in an admonition; Asciidoctor ignores the label there
-* [ ] `[NOTE]` followed by a blank line makes an empty admonition; Asciidoctor
-  gives it the next paragraph
-* [ ] `[NOTE]` above a list is dropped; Asciidoctor adds `NOTE` to the list's
-  classes
-* [ ] `[NOTE]` above a section heading leaves an empty admonition in the section
+* [x] `[TIP]` (or another admonition label) above anything but a paragraph, an
+  example or an open block wrapped it in an admonition; it's ignored there, as in
+  Asciidoctor
+* [x] `[NOTE]` followed by a blank line made an empty admonition; it waits for
+  the next block
+* [x] `[NOTE]` above a list was dropped; it's added to the list's classes
+* [x] `[NOTE]` above a section heading left an empty admonition in the section
 * [ ] Of two anchors above a block, the first one's ID wins; in Asciidoctor the
   last does
 * [ ] The `comment` style: `[style=comment]` isn't recognized, nor is the style
@@ -1135,8 +1135,10 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   reads it as the author line
 * [ ] In an example block, a table with no closing delimiter takes the example's
   closing delimiter as text; Asciidoctor closes the example there
-* [ ] `[TIP]` (or another label) directly under a list item ends the list;
-  Asciidoctor attaches the admonition to the item
+* [x] `[TIP]` (or another label) directly under a list item ended the list; the
+  admonition is the item's
+* [ ] A label directly under a description list that is in another list ends both;
+  Asciidoctor gives the admonition to the outer list's item
 
 === Inlines (S each)
 

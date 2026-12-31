@@ -146,6 +146,25 @@ impl Parser {
         self.pending_admonition = None;
     }
 
+    /// Only a paragraph under a `[NOTE]` is a list item's without a `+`: as in Asciidoctor, a
+    /// delimited block there ends the list
+    pub(super) fn detach_delimited_block_from_label(&mut self, next: TokenType) {
+        if !self.label_attached
+            || matches!(
+                next.kind(),
+                TokenKind::NewLine | TokenKind::Comment | TokenKind::BlockAttributes
+            )
+        {
+            return;
+        }
+        self.label_attached = false;
+        if next.kind() == TokenKind::Delimiter
+            && let Some(scope) = self.lists.active(self.block_stack.len())
+        {
+            scope.attach_next = false;
+        }
+    }
+
     // Comments
     pub(super) fn parse_comment(&self) -> Result<(), ParserError> {
         // for now, do nothing
@@ -195,6 +214,7 @@ impl Parser {
         token: Token,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
+        self.drop_admonition_label();
         let level = self.get_heading_level(&token)?;
         // like Asciidoctor, report it and carry on (only a book may have these, as parts)
         if level == 0 && asg.doctype != Doctype::Book {
@@ -289,6 +309,14 @@ impl Parser {
     }
 
     pub(super) fn parse_admonition_para_syntax(&mut self, token: Token) -> Result<(), ParserError> {
+        self.pending_label = token.is_admonition_label_line().then(|| {
+            token
+                .lexeme
+                .chars()
+                .skip(1)
+                .take_while(char::is_ascii_alphabetic)
+                .collect()
+        });
         // attributes on the label line (`[NOTE,id=x]`) join those of the lines around it
         if let Some(label) = ElementMetadata::new_admonition_meta_from_token(&token) {
             self.metadata
@@ -311,15 +339,51 @@ impl Parser {
         Ok(())
     }
 
-    /// `[NOTE]` directly above a list has no paragraph to hold (its paragraph, if any, has just
-    /// been completed), so it is dropped; Asciidoctor makes it the list's style, which we don't
-    /// do
+    /// Drops a `[NOTE]` that is above something it can't make an admonition of: as in
+    /// Asciidoctor, only a paragraph, an example or an open block can be one. The rest of its
+    /// attributes (an ID, say) are the block's
+    pub(super) fn drop_admonition_label(&mut self) {
+        if self.pending_label.take().is_some() {
+            self.pending_admonition = None;
+        }
+    }
+
+    /// `[NOTE]` above a list is the list's role, as in Asciidoctor. (`NOTE:` with nothing after it
+    /// is dropped)
     pub(super) fn drop_admonition_above_list(&mut self) {
+        if let Some(label) = self.pending_label.take()
+            && self.pending_admonition.is_some()
+        {
+            self.metadata
+                .get_or_insert_with(ElementMetadata::default)
+                .roles
+                .push(label);
+        }
         self.pending_admonition = None;
+    }
+
+    /// A `[NOTE]` directly under a list item's text is the item's, as if a `+` came before it
+    pub(super) fn attach_admonition_to_list_item(
+        &mut self,
+        line: usize,
+    ) -> Result<(), ParserError> {
+        let depth = self.block_stack.len();
+        if self.lists.active(depth).is_some_and(|scope| {
+            !scope.after_blank && !scope.attach_next && !scope.has_description_list()
+        }) {
+            self.dangling_newline = None;
+            self.parse_block_continuation(line)?;
+            self.label_attached = true;
+        }
+        Ok(())
     }
 
     /// An admonition with nothing after it (`NOTE:` then a blank line) is empty
     pub(super) fn add_empty_admonition(&mut self, asg: &mut Asg) -> Result<(), ParserError> {
+        // (a `[NOTE]` waits for its block, whatever blank lines are in between)
+        if self.pending_label.is_some() {
+            return Ok(());
+        }
         match self.pending_admonition.take() {
             Some(admonition) => {
                 let mut admonition = Block::ParentBlock(admonition);
@@ -363,6 +427,7 @@ impl Parser {
         token: Token,
         asg: &mut Asg,
     ) -> Result<(), ParserError> {
+        self.drop_admonition_label();
         let (target, metadata) = target_and_attrs_from_token(&token)?;
         let target = self.image_target(token.line, target);
         let image_block = BlockMacro::new_image_block(target, metadata, token.locations());
@@ -452,6 +517,7 @@ impl Parser {
                 None => Err(ParserError::OpenParse(token.line)),
             }
         } else {
+            let is_comment = token.token_type() == TokenType::CommentBlock;
             let style = self.metadata.as_ref().and_then(ElementMetadata::style);
             let mut block = match styled_leaf(token.token_type(), style) {
                 Some(name) => {
@@ -467,6 +533,10 @@ impl Parser {
             // swallow the inlines that follow)
             if let Some(title) = self.block_title.take() {
                 block.title = title;
+            }
+            // (a comment is no block for a `[NOTE]` to be above)
+            if !is_comment {
+                self.drop_admonition_label();
             }
             // the block is open (it takes the text that follows), so even after a `+` it stays
             // on the stack until it closes; only then is it attached
@@ -523,6 +593,16 @@ impl Parser {
             && let Some(name) = styled_parent(style)
         {
             block.name = name;
+        }
+        if !matches!(block.name, ParentBlockName::Example | ParentBlockName::Open) {
+            self.drop_admonition_label();
+        }
+        // a title under the label is the admonition's, like one above it
+        if let Some(admonition) = &mut self.pending_admonition
+            && self.pending_label.is_some()
+            && !block.title.is_empty()
+        {
+            admonition.title = std::mem::take(&mut block.title);
         }
         // the attributes above are the admonition's, if there is one
         if let Some(admonition) = &mut self.pending_admonition
@@ -581,6 +661,8 @@ impl Parser {
         // close any dangling inlines BEFORE opening the delimited block lines (while the open
         // block is still on the stack, so they can't go to a list outside it)
         self.add_inlines_to_block_stack()?;
+        // (nothing is left in the block for a `[NOTE]` to be above)
+        self.drop_admonition_label();
         // the closing delimiter normally closes the lists inside the block already; any left open
         // (inside a block that was never closed, say) are collected with the rest of the block's
         // contents

@@ -130,6 +130,7 @@ impl Parser {
         form: LeafBlockForm,
         token: &Token,
     ) -> Result<(), ParserError> {
+        self.drop_admonition_label();
         let text_mode = text_mode(&name);
         if name == LeafBlockName::Listing {
             self.apply_listing_attributes();

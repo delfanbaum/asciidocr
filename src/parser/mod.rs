@@ -110,6 +110,11 @@ pub struct Parser {
     section_title_open: bool,
     /// an admonition (`NOTE: text`, or `[NOTE]`) waiting for its paragraph or block
     pending_admonition: Option<ParentBlock>,
+    /// the label of the pending admonition, if it is one from a line of its own (`[NOTE]`): a
+    /// style, which only some blocks take
+    pending_label: Option<String>,
+    /// whether a `[NOTE]` directly under a list item has just made what follows the item's
+    label_attached: bool,
     /// admonitions (`[NOTE]`) around delimited blocks that are still open, with the depth of the
     /// block stack where the block opened
     admonitions_around_blocks: Vec<(usize, ParentBlock)>,
@@ -196,6 +201,8 @@ impl Parser {
             block_title_open: false,
             section_title_open: false,
             pending_admonition: None,
+            pending_label: None,
+            label_attached: false,
             admonitions_around_blocks: vec![],
             block_title_line: 0,
             metadata: None,
@@ -483,6 +490,12 @@ impl Parser {
         let mut token = self.as_text_if_it_cannot_interrupt(token);
         if scanned_as_list_item && token.token_type() == TokenType::Text {
             token = self.replace_leading_ellipsis(token)?;
+        }
+        // like Asciidoctor, a label directly under a list item attaches what follows to the item
+        if token.is_admonition_label_line() {
+            self.attach_admonition_to_list_item(token.line)?;
+        } else {
+            self.detach_delimited_block_from_label(token.token_type());
         }
         // like Asciidoctor, an attribute or anchor line, or a delimiter, ends a paragraph (and a
         // list item's text, below); the attributes belong to the block after it. (Not inside a
@@ -1084,7 +1097,13 @@ impl Parser {
             let mut quote = Block::ParentBlock(quote);
             quote.push_block(block)?;
             block = quote;
-        } else if let Some(admonition) = self.pending_admonition.take() {
+        } else if let Some(mut admonition) = self.pending_admonition.take() {
+            // a title under the label (`[NOTE]`, then `.Title`) is the admonition's
+            if self.pending_label.take().is_some()
+                && let Some(title) = title_dropped.take()
+            {
+                admonition.title = title;
+            }
             let mut admonition = Block::ParentBlock(admonition);
             // the attributes above are the admonition's
             if let Some(metadata) = self.metadata.take() {

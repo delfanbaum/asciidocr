@@ -142,16 +142,18 @@ impl ListScope {
         self.after_blank = true;
     }
 
+    /// Whether any of the open lists is a description list
+    pub fn has_description_list(&self) -> bool {
+        self.lists
+            .iter()
+            .any(|open| matches!(open.list, Block::DList(_)))
+    }
+
     /// An attribute or anchor line with no blank line before it: like Asciidoctor, the list goes on
     /// if the next line is an item (`[loweralpha]` above a nested list). Returns whether the list
     /// can wait for that; one with a description list in it can't.
     pub fn attribute_line(&mut self) -> bool {
-        if self.after_blank
-            || self
-                .lists
-                .iter()
-                .any(|open| matches!(open.list, Block::DList(_)))
-        {
+        if self.after_blank || self.has_description_list() {
             return false;
         }
         self.principal_open = false;
