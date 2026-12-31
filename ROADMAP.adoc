@@ -1126,6 +1126,8 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   the next block
 * [x] `[NOTE]` above a list was dropped; it's added to the list's classes
 * [x] `[NOTE]` above a section heading left an empty admonition in the section
+* [ ] A `//` comment line above a paragraph leaves a newline at the start of its
+  text, which shows as a space in DOCX
 * [ ] Of two anchors above a block, the first one's ID wins; in Asciidoctor the
   last does
 * [ ] The `comment` style: `[style=comment]` isn't recognized, nor is the style

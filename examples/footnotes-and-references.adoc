@@ -1,0 +1,24 @@
+// Footnotes and cross references, which DOCX and HTMLBook each have their own way with.
+//
+//   asciidocr examples/footnotes-and-references.adoc -b docx -o notes.docx
+//   asciidocr examples/footnotes-and-references.adoc -b htmlbook -o notes.html
+//
+// In DOCX, footnotes are the word processor's own, and references are links to
+// bookmarks. In HTMLBook, a footnote sits in the text where it is made, for the
+// stylesheet to move, and a reference is marked as one (data-type="xref").
+= Tide Tables
+
+[[reading]]
+== Reading a table
+
+Each line gives a day's high and low water.footnote:[Times are local. Nobody
+has ever agreed on what to do about summer time.] The [[datum]]datum is the level
+that heights are measured from.
+
+== Planning a crossing
+
+A reference with no text takes the section's title: see <<reading>>. With text,
+it says what you like: <<datum,what heights are measured from>>.
+
+Check the height as well as the time.footnote:[A _spring_ tide covers the
+causeway an hour sooner than a _neap_ one.]
