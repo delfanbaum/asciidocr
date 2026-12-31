@@ -1,0 +1,49 @@
+// Epigraphs in a book: a page of them at the front, and one that opens a chapter.
+//
+//   asciidocr examples/epigraphs-book.adoc -b docx --title-page -o book.docx
+= Notes from the Shore
+A. Writer
+:doctype: book
+
+// A section with this style is a page of epigraphs. Its title isn't printed in DOCX,
+// and every quote and poem on the page is an epigraph.
+[epigraph]
+== Epigraphs
+
+[quote, Herman Melville, Moby-Dick]
+____
+Call me Ishmael. Some years ago--never mind how long precisely--having little or no
+money in my purse, and nothing particular to interest me on shore, I thought I would
+sail about a little and see the watery part of the world.
+____
+
+[verse, Emily Dickinson, Poems]
+____
+"`Hope`" is the thing with feathers --
+That perches in the soul --
+And sings the tune without the words --
+And never stops -- at all --
+____
+
+== The Water
+
+// Anywhere else, a quote says that it is an epigraph.
+[epigraph, Virginia Woolf, To the Lighthouse]
+____
+For nothing was simply one thing.
+____
+
+The tide was out when we arrived, and the flats ran on so far that nobody could
+say where the sand stopped and the sea began.
+
+== The Weather
+
+// A poem keeps its line breaks, and takes the epigraph look from a role.
+[verse.epigraph, William Shakespeare, The Tempest]
+____
+We are such stuff
+As dreams are made on, and our little life
+Is rounded with a sleep.
+____
+
+It rained for a week. We read what there was to read, and then read it again.

@@ -2105,3 +2105,145 @@ fn test_ifeval(#[case] expression: &str, #[case] is_shown: bool) {
 fn test_ifeval_with_other_blocks(#[case] adoc: &str, #[case] expected: &str) {
     assert_eq!(block_outline(adoc), expected);
 }
+
+/// As in Asciidoctor, an admonition's style (`[NOTE]`) waits for the next block, over blank lines
+#[rstest]
+#[case::blank_line("[NOTE]\n\ntext\n", "admonition(paragraph \"text\")")]
+#[case::then_another(
+    "[NOTE]\n\ntext\n\nmore\n",
+    "admonition(paragraph \"text\") paragraph \"more\""
+)]
+#[case::nothing_after("x\n\n[NOTE]\n\n", "paragraph \"x\"")]
+#[case::example_after_blank("[NOTE]\n\n====\nx\n====\n", "admonition(example(paragraph \"x\"))")]
+fn test_admonition_style_waits_for_its_block(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// Only a paragraph, an example or an open block can be made an admonition
+#[rstest]
+#[case::listing("[TIP]\n----\nx\n----\n")]
+#[case::literal("[TIP]\n....\nx\n....\n")]
+#[case::table("[TIP]\n|===\n|a\n|===\n")]
+#[case::sidebar("[TIP]\n****\nx\n****\n")]
+#[case::quote("[TIP]\n____\nx\n____\n")]
+#[case::verse("[TIP]\n[verse]\nx\n")]
+#[case::heading("[TIP]\n== H\n\ntext\n")]
+#[case::image("[TIP]\nimage::a.png[]\n\ntext\n")]
+#[case::unordered_list("[TIP]\n* a\n")]
+#[case::list_after_blank_line("[TIP]\n\n* a\n")]
+#[case::description_list("[TIP]\nt:: d\n")]
+#[case::end_of_block("====\n[TIP]\n====\n\ntext\n")]
+fn test_admonition_style_is_ignored(#[case] adoc: &str) {
+    let tree = block_outline(adoc);
+    assert!(!tree.contains("admonition"), "{tree}");
+}
+
+/// The style's other attributes stay with the block, and on a list it becomes a role
+#[rstest]
+#[case::id_on_listing("[TIP,id=x]\n----\nx\n----\n", "id=\"x\"")]
+#[case::role_of_list("[TIP]\n* a\n", "<div class=\"ulist TIP\">")]
+#[case::role_after_blank_line("[NOTE]\n\n. a\n", "arabic NOTE\">")]
+#[case::title_after_the_style("[NOTE]\n.T\ntext\n", "<div class=\"title\">T</div>")]
+#[case::title_and_blank_line("[NOTE]\n.T\n\ntext\n", "<div class=\"title\">T</div>")]
+fn test_what_an_ignored_or_waiting_style_keeps(#[case] adoc: &str, #[case] expected: &str) {
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}
+
+/// A label directly under a list item is the item's, as if after a `+`
+#[rstest]
+#[case::unordered(
+    "* a\n[TIP]\ntext\n* b\n",
+    "list(* \"a\"(admonition(paragraph \"text\")), * \"b\")"
+)]
+#[case::nested(
+    "* a\n** b\n[TIP]\nc\n",
+    "list(* \"a\"(list(** \"b\"(admonition(paragraph \"c\")))))"
+)]
+fn test_admonition_directly_under_a_list_item(#[case] adoc: &str, #[case] expected: &str) {
+    assert_eq!(block_outline(adoc), expected);
+}
+
+/// A delimited block under the label isn't the item's (without a `+`), nor is anything under a
+/// label in a description list
+#[rstest]
+#[case::listing("* a\n[TIP]\n----\nx\n----\n", "list(* \"a\") ")]
+#[case::description_list("t:: d\n[TIP]\nx\n", "dlist(\"t\":: \"d\") admonition")]
+fn test_what_a_label_under_an_item_leaves_outside_the_list(
+    #[case] adoc: &str,
+    #[case] start: &str,
+) {
+    let outline = block_outline(adoc);
+    assert!(outline.starts_with(start), "{outline}");
+}
+
+/// A poem keeps comment lines and an opening `+` as text, and takes `pass:[]`, as in Asciidoctor
+#[rstest]
+#[case::pass_paragraph("[verse]\na pass:[<b>x</b>] b\n", "a <b>x</b> b")]
+#[case::pass_delimited("[verse]\n____\na pass:[<b>x</b>] b\n____\n", "a <b>x</b> b")]
+#[case::pass_then_more(
+    "[verse]\n____\npass:[<i>x</i>]\nnext *y*\n\nlast // z\n____\n",
+    "<i>x</i>\nnext <strong>y</strong>\n\nlast // z"
+)]
+#[case::pass_in_a_footnote(
+    "[verse]\n____\nfootnote:[n pass:[<u>u</u>]] *z*\n____\n",
+    "</a>]</sup> <strong>z</strong>"
+)]
+#[case::comment_lines(
+    "[verse]\n____\n// a\none\n// c\ntwo\n// last\n____\n",
+    "// a\none\n// c\ntwo\n// last"
+)]
+#[case::comment_in_paragraph("[verse]\none\n// c\ntwo\n", "one\n// c\ntwo")]
+#[case::comment_above_paragraph("[verse]\n// c\ntwo\n", ">two<")]
+#[case::opening_plus("[verse]\n+\ntwo\n", "+\ntwo")]
+fn test_verse_text(#[case] adoc: &str, #[case] expected: &str) {
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains(expected), "{html}");
+}
+
+/// A `pass:[` that never closes is text, and doesn't swallow what follows
+#[rstest]
+#[case::paragraph("a pass:[x\n\nnext *b*\n")]
+#[case::quote("____\na pass:[x\n____\n\nnext *b*\n")]
+#[case::verse("[verse]\n____\na pass:[x\n____\n\nnext *b*\n")]
+fn test_unclosed_passthrough_macro_is_text(#[case] adoc: &str) {
+    let html = common::render_asciidoctor_embedded_from_str(adoc);
+    assert!(html.contains("a pass:[x"), "{html}");
+    assert!(html.contains("<p>next <strong>b</strong></p>"), "{html}");
+}
+
+/// Each of many brackets that never close must not look through the rest of the paragraph
+#[rstest]
+#[case::passthrough("pass:[ ")]
+#[case::footnote("footnote:[ ")]
+#[case::bracket("a[ ")]
+fn test_many_unclosed_brackets(#[case] opening: &str) {
+    let adoc = format!("{}\n", opening.repeat(20_000));
+    assert!(common::block_outline_with_timeout(&adoc).starts_with("paragraph"));
+}
+
+/// A `::` inside a code span or a macro's brackets doesn't end a term
+#[rstest]
+#[case::code("The `x :: Int` signature\n", "paragraph")]
+#[case::footnote("text footnote:[a :: b] more\n", "paragraph")]
+#[case::link("See http://x.com[a :: b] ok\n", "paragraph")]
+#[case::marker_after_code("`a :: b`:: desc\n", "dlist")]
+#[case::marker_after_macro("http://x.com[a :: b]:: desc\n", "dlist")]
+fn test_description_list_marker_inside_markup(#[case] adoc: &str, #[case] expected: &str) {
+    let outline = common::block_outline_with_timeout(adoc);
+    assert!(outline.starts_with(expected), "{outline}");
+}
+
+/// An escaped `]` doesn't close a `pass:[`
+#[test]
+fn test_passthrough_macro_with_only_an_escaped_bracket() {
+    let html = common::render_asciidoctor_embedded_from_str("use pass:[x\\] here\n\n*b*\n");
+    assert!(html.contains("<p><strong>b</strong></p>"), "{html}");
+}
+
+/// A label above a table of contents is ignored
+#[test]
+fn test_admonition_label_above_toc_macro() {
+    let outline = common::block_outline_with_timeout("[NOTE]\ntoc::[]\n\npara\n");
+    assert!(!outline.contains("admonition"), "{outline}");
+}

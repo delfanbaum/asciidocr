@@ -1067,3 +1067,14 @@ fn test_table_cells_with_blocks() {
         "<td><ul><li><p>x</p></li></ul><p>y</p></td><td><pre>  z *z*\n  zz</pre></td>",
     );
 }
+
+/// Highlighted text is a `<mark>`; with a role or an ID, `#text#` is only the text they are on
+#[rstest]
+#[case::highlighted("a #b# c", "<p>a <mark>b</mark> c</p>")]
+#[case::unconstrained("a##b##c", "<p>a<mark>b</mark>c</p>")]
+#[case::role("[.x]#b#", "<p><span class=\"x\">b</span></p>")]
+#[case::id("[#x]#b#", "<p><span id=\"x\">b</span></p>")]
+fn test_highlighted_text(#[case] adoc: &str, #[case] expected: &str) {
+    let html = render_htmlbook_embedded_from_str(adoc);
+    assert_html_eq(&select(&html, "p"), expected);
+}

@@ -106,6 +106,10 @@ pub(crate) struct TocEntry {
     /// (without its footnotes and IDs, which belong to the heading)
     pub(crate) title: Vec<Inline>,
     pub(crate) level: usize,
+    /// whether the section has the `[epigraph]` style
+    #[serde(skip)]
+    #[cfg_attr(not(feature = "docx"), allow(dead_code))]
+    pub(crate) epigraph: bool,
     pub(crate) entries: Vec<TocEntry>,
 }
 
@@ -175,6 +179,7 @@ fn entry(block: &Block, section: &Section) -> TocEntry {
         caption_is_number: section.caption_is_number,
         title: without_ids(&without_footnotes(&section.title())),
         level: section.level,
+        epigraph: section.style() == Some("epigraph"),
         entries: entries(&section.blocks),
     }
 }

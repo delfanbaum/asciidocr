@@ -3,6 +3,9 @@
 #[path = "../common/mod.rs"]
 pub mod common;
 
+/// Epigraphs, on their own and on a page of them
+mod epigraphs;
+
 #[cfg(feature = "docx")]
 mod blocks;
 #[cfg(feature = "docx")]

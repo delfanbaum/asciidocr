@@ -1,0 +1,32 @@
+// Epigraphs in an article: under the title, and under a section's heading.
+//
+//   asciidocr examples/epigraphs-article.adoc -b docx -o article.docx
+= On Keeping a Notebook
+A. Writer
+
+[epigraph, Francis Bacon, Of Studies]
+____
+Reading maketh a full man; conference a ready man; and writing an exact man.
+____
+
+A notebook is where a thought goes before it is any good. Most of them stay there,
+which is the point of having somewhere to put them.
+
+== What goes in
+
+// A single paragraph can be an epigraph too, as a quote with the epigraph role.
+[quote.epigraph, Henry David Thoreau, Walden]
+Simplicity, simplicity, simplicity!
+
+Dates, mostly, and half a sentence about whatever happened on them. A quotation
+is worth copying out by hand if you would like to be able to find it again.
+
+== What stays out
+
+[verse.epigraph, William Shakespeare, Hamlet]
+____
+The rest is silence.
+____
+
+Anything written for somebody else to read. That is a letter, and it deserves
+its own paper.

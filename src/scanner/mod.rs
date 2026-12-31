@@ -43,6 +43,15 @@ pub struct Scanner<'a> {
     scanning: bool,          // flag to let us know when we're done with a file
     expecting_tag_end: bool, // flag to avoid returning `<--` in lines like `<--end:foo[]-->`
     file_stack: Vec<String>,
+    /// a line that has had its description list marker, or can't have one
+    line_without_markers: Option<usize>,
+    /// how far the backticks of a line have been counted, and whether there was an odd one
+    backticks: (usize, bool),
+    /// where the next `]` and the end of the paragraph are, as last looked for
+    next_bracket: usize,
+    paragraph_end: usize,
+    /// the code spans and macros on a line, by the line's number
+    spans_on_line: (usize, Vec<std::ops::Range<usize>>),
     /// the length of the open table's delimiter (`|===`, or longer): between a table's
     /// delimiters, every `|` starts a cell
     table_delimiter: Option<usize>,
@@ -140,6 +149,18 @@ fn attribute_reference_length(text: &str) -> Option<usize> {
     inside[name..].starts_with('}').then_some(name + 2)
 }
 
+/// Code spans, and the brackets of macros, which a `::` inside of doesn't end a term
+static RE_SPAN_OR_MACRO: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"``.+?``|`[^`\s'\x22](?:[^`]*[^`\s])?`|[^\s\[\]]\[(?:\\.|[^\[\]])*\]").unwrap()
+});
+/// How a line starts whose colons and semicolons are never a description list's marker: a heading,
+/// list item, block title or admonition
+static RE_NOT_A_TERM: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(
+        r"^(=+[ \t]|\.[^ \t.]|(NOTE|TIP|IMPORTANT|CAUTION|WARNING):[ \t]|[ \t]*(\*+|-|\.+|\d+\.|[a-zA-Z]\.|[ivxIVX]+\)|<(\d+|\.)>)[ \t])",
+    )
+    .unwrap()
+});
 /// A table cell specifier and the `|` after it: a span or repeat (`2+`, `.3+`, `2*`),
 /// alignment (`^`, `.>`) and a style (`h`, `a`, ...), at least one of them
 static RE_CELL_SPECIFIER: Lazy<Regex> = Lazy::new(|| {
@@ -229,6 +250,11 @@ impl<'a> Scanner<'a> {
             ignores_conditionals: false,
             callout_run: None,
             file_stack: vec![],
+            line_without_markers: None,
+            backticks: (0, false),
+            next_bracket: 0,
+            paragraph_end: 0,
+            spans_on_line: (0, Vec::new()),
         }
     }
 
@@ -250,6 +276,11 @@ impl<'a> Scanner<'a> {
             ignores_conditionals: false,
             callout_run: None,
             file_stack,
+            line_without_markers: None,
+            backticks: (0, false),
+            next_bracket: 0,
+            paragraph_end: 0,
+            spans_on_line: (0, Vec::new()),
         }
     }
 
@@ -312,7 +343,7 @@ impl<'a> Scanner<'a> {
 
     /// Whether an indented line of text starts here: not a list item, nor a description list's term
     fn starts_indented_text(&self) -> bool {
-        static TERM: Lazy<Regex> = Lazy::new(|| Regex::new(r"[^\s](:{2,4}|;;)(\s|$)").unwrap());
+        static TERM: Lazy<Regex> = Lazy::new(|| Regex::new(r"\S[ \t]*(:{2,4}|;;)(\s|$)").unwrap());
         self.starts_new_line()
             && matches!(self.source.as_bytes()[self.start], b' ' | b'\t')
             && self.verbatim.is_none()
@@ -654,6 +685,11 @@ impl<'a> Scanner<'a> {
                 {
                     // the next backtick is the quote's, so this one isn't half of a pair
                     self.add_token(TokenType::Monospace, false, 0)
+                } else if self.starts_lone_apostrophe() {
+                    self.current += 1;
+                    let mut token = self.add_token(TokenType::CharRef, true, 0)?;
+                    token.literal = Some("&#8217;".to_string());
+                    Ok(token)
                 } else {
                     self.handle_inline_formatting(
                         c,
@@ -697,11 +733,7 @@ impl<'a> Scanner<'a> {
             'f' => {
                 // guard against indexing out of range
                 // (one that never closes is text)
-                let closes = |rest: &str| {
-                    let paragraph = rest.split("\n\n").next();
-                    paragraph.is_some_and(|text| text.contains(']'))
-                };
-                if self.peeks_ahead(9) == "ootnote:[" && closes(&self.source[self.start..]) {
+                if self.peeks_ahead(9) == "ootnote:[" && self.bracket_closes() {
                     self.current += 9;
                     self.add_token(TokenType::FootnoteMacro, false, 0)
                 } else {
@@ -709,7 +741,10 @@ impl<'a> Scanner<'a> {
                 }
             }
             'p' => {
-                if self.peeks_ahead(5) == "ass:[" {
+                // (with or without substitutions named, it needs its `]`)
+                if !(self.peeks_ahead(4) == "ass:" && self.bracket_closes()) {
+                    self.add_text_until_next_markup()
+                } else if self.peeks_ahead(5) == "ass:[" {
                     self.current += 5;
                     self.add_token(TokenType::PassthroughInlineMacro, false, 0)
                 } else if let Some(length) = self.pass_macro_length() {
@@ -1199,32 +1234,56 @@ impl<'a> Scanner<'a> {
     }
 
     /// Adds the link, consuming the target but not any attributes. Like Asciidoctor, a bare URL
-    /// runs to whitespace, a bracket or an angle bracket, less the punctuation at its end that
-    /// belongs to the sentence (`,`, `.`, `?`, `!`, `)`, `"`, and here `:` and `;` too) or
-    /// closes formatting around it (`*`, `_`, `` ` ``, `#`).
+    /// runs to whitespace, a square bracket or a `<`, less the punctuation at its end that
+    /// belongs to the sentence (see `url_trailing_length`).
     fn add_link(&mut self) -> Result<Token, ScannerError> {
-        let url_length = self.source[self.current..]
-            .find(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '<' | '>'))
-            .unwrap_or(self.source.len() - self.current);
+        let rest = &self.source[self.current..];
+        let mut url_length = rest
+            .find(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '<'))
+            .unwrap_or(rest.len());
+        // in quotation marks, as in an HTML tag, it ends where they close before a `>`
+        if let Some(quote @ ('"' | '\'')) = self.source[..self.start].chars().next_back()
+            && let Some(end) = rest[..url_length].find(&format!("{quote}>"))
+        {
+            url_length = end;
+        }
         self.current += url_length;
         // it's an attribute-styled link
         if self.peek() == '[' {
             self.current += 1; // consume the '[' char
             return self.add_link_macro();
         }
-        let trailing = self.source[self.start..self.current]
+        self.current -= self.url_trailing_length();
+        self.add_token(TokenType::Hyperlink, true, 0)
+    }
+
+    /// How much of the end of a bare URL belongs to the sentence (`,`, `.`, `?`, `!`, `)`, `>`,
+    /// and here `:` and `;` too) or closes formatting around it (`*`, `_`, `` ` ``, `#`). A
+    /// quotation mark there is the URL's if it pairs with one inside it (`?q="a"`)
+    fn url_trailing_length(&self) -> usize {
+        let url = &self.source[self.start..self.current];
+        let before = &self.source[..self.start];
+        // (`'`` opens a curly quote)
+        let quoted = before.ends_with('\'') || before.ends_with("'`");
+        let mut double_quotes = url.matches('"').count();
+        let trailing = url
             .chars()
             .rev()
-            .take_while(|c| {
-                matches!(
+            .take_while(|c| match c {
+                '"' => {
+                    let unpaired = double_quotes % 2 == 1;
+                    double_quotes -= 1;
+                    unpaired
+                }
+                '\'' => quoted,
+                _ => matches!(
                     c,
-                    ',' | '.' | '?' | '!' | ')' | '"' | ':' | ';' | '*' | '_' | '`' | '#'
-                )
+                    ',' | '.' | '?' | '!' | ')' | '>' | ':' | ';' | '*' | '_' | '`' | '#'
+                ),
             })
             .count();
-        // (the trailing characters are ASCII, so their count is their length in bytes)
-        self.current -= trailing.min(self.current - self.start - 1);
-        self.add_token(TokenType::Hyperlink, true, 0)
+        // (they are ASCII, so their count is their length in bytes)
+        trailing.min(url.len() - 1)
     }
 
     /// The length of the URL in angle brackets (`<https://example.com>`) that starts here, if one
@@ -1441,7 +1500,12 @@ impl<'a> Scanner<'a> {
 
     /// Whether a style starts at the token's `[`, with marked text after it (`[.role]*text*`)
     fn starts_inline_style(&self) -> bool {
-        let paragraph = self.source[self.start..].split("\n\n").next();
+        let rest = &self.source[self.start..];
+        // (checked first, as finding the paragraph's end at every `[` takes long)
+        if !rest.starts_with("[.") && !rest.starts_with("[#") {
+            return false;
+        }
+        let paragraph = rest.split("\n\n").next();
         self.verbatim.is_none()
             && paragraph.is_some_and(|text| escapes::style_length(text).is_some())
     }
@@ -1537,29 +1601,18 @@ impl<'a> Scanner<'a> {
     /// A description list marker at the start of the token: a run of two to four colons, or of
     /// two semicolons, followed by a space, a newline or the end of the file. Like Asciidoctor, a
     /// longer run ends with the marker, and the colons (or semicolons) before it are the end of
-    /// the term, so they are text. Unlike in Asciidoctor, a run after a space is not a marker
-    /// (`Term :: def` is text).
+    /// the term, so they are text.
     fn description_list_marker(
         &mut self,
         mark: u8,
         max_len: usize,
     ) -> Option<Result<Token, ScannerError>> {
         let bytes = self.source.as_bytes();
-        // where the run started: before this token, if the start of the run was split off as text
-        let run_start = self.start
-            - bytes[..self.start]
-                .iter()
-                .rev()
-                .take_while(|b| **b == mark)
-                .count();
-        if run_start > 0 && matches!(bytes[run_start - 1], b' ' | b'\t') {
-            return None;
-        }
         let run = bytes[self.start..]
             .iter()
             .take_while(|b| **b == mark)
             .count();
-        let after = bytes.get(self.start + run);
+        let after = bytes.get(self.start + run).copied();
         if run < 2 || !matches!(after, None | Some(b' ' | b'\t' | b'\n')) {
             return None;
         }
@@ -1567,15 +1620,49 @@ impl<'a> Scanner<'a> {
             self.current = self.start + run - max_len;
             return Some(self.add_token(TokenType::Text, true, 0));
         }
-        // a marker needs a term before it: at the start of a line (indented, it was turned down
-        // above), it is text
-        if self.starts_new_line() {
+        // only the first marker on a line is one, and some lines have none: a heading, say. (This
+        // is noted, as looking again for every `::` of a long line takes long)
+        if self.line_without_markers == Some(self.line) {
             return None;
         }
+        // a marker needs a term before it on its line
+        let before = &self.source[..self.start];
+        let term = &before[before.rfind('\n').map_or(0, |newline| newline + 1)..];
+        if term.trim().is_empty() {
+            return None;
+        }
+        if RE_NOT_A_TERM.is_match(term) {
+            self.line_without_markers = Some(self.line);
+            return None;
+        }
+        // (a later marker on the line may be outside them)
+        if self.is_in_span_or_macro(self.start) {
+            return None;
+        }
+        self.line_without_markers = Some(self.line);
         // the space after the marker is part of it, but a newline is its own token, so that the
         // line is counted
         self.current = self.start + run + usize::from(matches!(after, Some(b' ' | b'\t')));
         Some(self.add_token(TokenType::DescriptionListMarker, false, 0))
+    }
+
+    /// Whether this is inside a code span or a macro's brackets on its line
+    fn is_in_span_or_macro(&mut self, at: usize) -> bool {
+        // (found once a line, as looking again for every `::` of a long one takes long)
+        if self.spans_on_line.0 != self.line {
+            let start = self.source[..at]
+                .rfind('\n')
+                .map_or(0, |newline| newline + 1);
+            let line = self.source[start..].split('\n').next().unwrap_or_default();
+            let spans = RE_SPAN_OR_MACRO
+                .find_iter(line)
+                .map(|span| start + span.start()..start + span.end())
+                .collect();
+            self.spans_on_line = (self.line, spans);
+        }
+        let spans = &self.spans_on_line.1;
+        let before = spans.partition_point(|span| span.end <= at);
+        spans.get(before).is_some_and(|span| span.contains(&at))
     }
 
     fn add_text_until_next_markup(&mut self) -> Result<Token, ScannerError> {
@@ -1932,6 +2019,52 @@ impl<'a> Scanner<'a> {
             .map(|(at, _)| start + at)
     }
 
+    /// Whether `` `' `` here is an apostrophe (`the dogs`'`): it isn't the end of code, as far as
+    /// the backticks before it on the line tell
+    fn starts_lone_apostrophe(&mut self) -> bool {
+        if self.peek() != '\'' || self.peek_back() == '`' || self.verbatim.is_some() {
+            return false;
+        }
+        // (they are counted from where the last count stopped, or a long line takes long)
+        let (mut from, mut open) = self.backticks;
+        if from > self.start || self.source[from..self.start].contains('\n') {
+            from = self.source[..self.start]
+                .rfind('\n')
+                .map_or(0, |newline| newline + 1);
+            open = false;
+        }
+        let bytes = self.source.as_bytes();
+        for at in from..self.start {
+            // (one beside a quotation mark is half of a curly quote)
+            if bytes[at] == b'`'
+                && !matches!(bytes.get(at + 1), Some(b'\'' | b'"'))
+                && !matches!(at.checked_sub(1).map(|i| bytes[i]), Some(b'\'' | b'"'))
+            {
+                open = !open;
+            }
+        }
+        self.backticks = (self.start, open);
+        !open
+    }
+
+    /// Whether there is a `]` further on in the paragraph, as a macro that opens here needs
+    fn bracket_closes(&mut self) -> bool {
+        // (both are remembered, or a long paragraph of openings takes long)
+        let rest = &self.source[self.start..];
+        let next = |found: Option<usize>| found.map_or(self.source.len(), |at| self.start + at);
+        if self.next_bracket <= self.start {
+            let unescaped = rest
+                .match_indices(']')
+                .map(|(at, _)| at)
+                .find(|at| !rest[..*at].ends_with('\\'));
+            self.next_bracket = next(unescaped);
+        }
+        if self.paragraph_end <= self.start {
+            self.paragraph_end = next(rest.find("\n\n"));
+        }
+        self.next_bracket < self.paragraph_end
+    }
+
     /// Handles inline formatting, constrained or not
     fn handle_inline_formatting(
         &mut self,
@@ -2004,12 +2137,16 @@ impl<'a> Scanner<'a> {
 
     /// Checks for lines such as `[quote]`, `[verse, Mary Oliver]`, `[source, python]`, etc.
     fn starts_attribution_line(&mut self) -> bool {
+        // (checked first, as finding the line's end at every `[` takes long)
+        if !self.starts_new_line() {
+            return false;
+        }
         let current_placeholder = self.current;
         while self.peek() != '\n' && !self.is_at_end() {
             self.current += 1;
         }
         // handle "only on new block save after comment" in the parser
-        if self.starts_new_line() && self.source.as_bytes()[self.current - 1] as char == ']' {
+        if self.source.as_bytes()[self.current - 1] as char == ']' {
             // i.e., the end of an attribute list line
             true
         } else {
@@ -2942,6 +3079,11 @@ mod tests {
     #[case::five_colons("Txrm::::: DS", "Txrm:", ":::: ")]
     #[case::three_semicolons("Txrm;;; DS", "Txrm;", ";; ")]
     #[case::end_of_line("Txrm:::\nDS", "Txrm", ":::")]
+    #[case::space_before("Txrm :: DS", "Txrm ", ":: ")]
+    #[case::space_before_semicolons("Txrm ;; DS", "Txrm ", ";; ")]
+    #[case::space_before_three_colons("Txrm ::: DS", "Txrm ", "::: ")]
+    #[case::space_before_four_colons("Txrm :::: DS", "Txrm ", ":::: ")]
+    #[case::tab_before("Txrm\t:: DS", "Txrm\t", ":: ")]
     fn description_list_markers(#[case] markup: &str, #[case] term: &str, #[case] marker: &str) {
         let tokens: Vec<Token> = Scanner::new(markup).filter_map(|t| t.ok()).collect();
         let marker_idx = tokens
@@ -2959,48 +3101,14 @@ mod tests {
     #[rstest]
     #[case::colons_in_text("a::b::c\n")]
     #[case::semicolons_in_text("a;;b\n")]
-    #[case::space_before_semicolons("Txrm ;; bar\n")]
-    #[case::space_before_three_colons("Txrm ::: bar\n")]
-    #[case::space_before_four_colons("Txrm :::: bar\n")]
+    #[case::nothing_but_spaces_before(" :: bar\n")]
+    #[case::no_space_after("Txrm ::bar\n")]
     fn not_description_list_markers(#[case] markup: &str) {
         assert!(
             Scanner::new(markup)
                 .filter_map(|t| t.ok())
                 .all(|t| t.token_type() != TokenType::DescriptionListMarker)
         );
-    }
-
-    #[test]
-    fn description_list_mark_not_if_space_before() {
-        let markup = "Txrm :: bar";
-
-        let expected_tokens = vec![
-            Token::new_default(
-                TokenType::Text,
-                "Txrm ".to_string(),
-                Some("Txrm ".to_string()),
-                1,
-                1,
-                5,
-            ),
-            Token::new_default(
-                TokenType::Text,
-                ":".to_string(),
-                Some(":".to_string()),
-                1,
-                6,
-                6,
-            ),
-            Token::new_default(
-                TokenType::Text,
-                ": bar".to_string(),
-                Some(": bar".to_string()),
-                1,
-                7,
-                11,
-            ),
-        ];
-        scan_and_assert_eq(markup, expected_tokens);
     }
 
     #[test]

@@ -1,0 +1,17 @@
+// Formatting that print has and AsciiDoc has no markup for, asked for by role.
+//
+//   asciidocr examples/text-roles.adoc -b docx -o roles.docx
+//   asciidocr examples/text-roles.adoc -b htmlbook -o roles.html
+//
+// DOCX formats the roles below. HTMLBook keeps them as classes, for a stylesheet.
+= Roles on Text
+
+The sign said [.small-caps]#no landing#, and someone had [.line-through]#mostly#
+painted over part of it. The harbourmaster's name was [.underline]#underlined# twice.
+
+He spoke [.big]#loudly# at first, and then [.small]#hardly at all#.
+
+A role goes on other formatting too: [.small-caps]*high water*.
+
+// Without a role, this is highlighted (a <mark> in HTMLBook)
+Check the #tide table# before you set out.

@@ -1,0 +1,22 @@
+// A story to send out, with a title page and breaks between scenes.
+//
+//   asciidocr examples/manuscript.adoc -b docx --title-page --round-word-count -o story.docx
+//
+// The title page takes its contact details from the author line and these
+// attributes. Page numbers, with the author's last name, start on the page after.
+= The Lamp on the Quay
+Ada Writer <ada@example.com>
+:address: 1 Harbour Row
+:address2: Saltby
+:phone: 555 0100
+
+The lamp had been out for a week before anyone said so, and by then the boats had
+learned to come in without it.
+
+"`It's not as if we need it,`" said the harbourmaster, who did not have to climb
+the ladder.
+
+// A thematic break is a `#` between scenes.
+'''
+
+On the eighth night there was fog.

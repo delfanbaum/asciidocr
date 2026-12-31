@@ -1101,31 +1101,34 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 
 === Blocks (S each)
 
-* [ ] Description list markers after a space: Asciidoctor makes `Term :: def`
-  (and `Term ;; def`) a description list, while we keep it as text (see
-  `description_list_mark_not_if_space_before`)
+* [x] Description list markers after a space (`Term :: def`, `Term ;; def`) were
+  text. Also, only the first marker on a line is one now, and a heading, list
+  item or block title with a marker in it stays what it is
 * [ ] `pass` blocks with roles
 * [ ] List marker edge cases that differ from Asciidoctor: six or more dots (`......`) are an
   ellipsis rather than a marker; `+* +` with no text, then `+* b+`, gives
   "* * b" (Asciidoctor: "** b")
 * [ ] Three or more `+` lines in a row in a list item make two paragraphs;
   Asciidoctor makes one ("+ b")
-* [ ] `pass:[]` in a verse should be a passthrough: a verse paragraph outputs
-  the macro as text, and a delimited verse outputs nothing for it
+* [x] `pass:[]` in a verse was output as text. A `pass:[` that never closes is
+  text too, where it swallowed the rest of the document
 * [ ] Keep formatting in the attribution line of a quoted paragraph
   (`-- _Name_`) in the HTMLBook and DOCX backends. The Asciidoctor-style backend
   goes on dropping it, as Asciidoctor does
-* [ ] A `//` line in a verse is dropped, in both forms; Asciidoctor keeps it as
-  text
-* [ ] A `+` line that opens a verse paragraph ends up as a paragraph after the
-  verse; Asciidoctor keeps it as the verse's first line
-* [ ] `[TIP]` (or another admonition label) above a listing or literal block
-  wraps it in an admonition; Asciidoctor ignores the label there
-* [ ] `[NOTE]` followed by a blank line makes an empty admonition; Asciidoctor
-  gives it the next paragraph
-* [ ] `[NOTE]` above a list is dropped; Asciidoctor adds `NOTE` to the list's
-  classes
-* [ ] `[NOTE]` above a section heading leaves an empty admonition in the section
+* [x] A `//` line in a verse was dropped, in both forms; it's text
+* [x] A `+` line that opens a verse paragraph ended up as a paragraph after the
+  verse; it's the verse's first line
+* [x] `[TIP]` (or another admonition label) above anything but a paragraph, an
+  example or an open block wrapped it in an admonition; it's ignored there, as in
+  Asciidoctor
+* [x] `[NOTE]` followed by a blank line made an empty admonition; it waits for
+  the next block
+* [x] `[NOTE]` above a list was dropped; it's added to the list's classes
+* [x] `[NOTE]` above a section heading left an empty admonition in the section
+* [x] A `//` comment line above a paragraph left a newline at the start of its
+  text, which showed as a space in DOCX
+* [x] HTMLBook wrote highlighted text (`#text#`) as a bare `<span>`; it's a
+  `<mark>`
 * [ ] Of two anchors above a block, the first one's ID wins; in Asciidoctor the
   last does
 * [ ] The `comment` style: `[style=comment]` isn't recognized, nor is the style
@@ -1135,24 +1138,25 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   reads it as the author line
 * [ ] In an example block, a table with no closing delimiter takes the example's
   closing delimiter as text; Asciidoctor closes the example there
-* [ ] `[TIP]` (or another label) directly under a list item ends the list;
-  Asciidoctor attaches the admonition to the item
+* [x] `[TIP]` (or another label) directly under a list item ended the list; the
+  admonition is the item's
+* [ ] A label directly under a description list that is in another list ends both;
+  Asciidoctor gives the admonition to the outer list's item
 
 === Inlines (S each)
 
-* [ ] Apostrophes in bare URLs and link targets stay straight
-  (`http://x.com/it's`); Asciidoctor curls them there too, in the `href` as well
 * [ ] `::` in a code span (`` `http::` ``) makes a link, and `+* Term:: text+`
   after a blank line is a description list where Asciidoctor keeps it as the
   item's text
-* [ ] A closing curly single quote after a period isn't converted
-  (`+"`a '`b.`'`"+`)
+* [x] A lone `+`'+` is an apostrophe (`+the dogs`'+`, `+x.`'+`), unless it closes
+  code. (A curly quote that closes after a period already worked)
+* [ ] In a code span, `'''` comes out as curly quotes and `footnote:[]` as an
+  empty footnote; Asciidoctor keeps both as written
 * [ ] A space at the end of a heading stays in the title
-* [ ] After a span, we curl an apostrophe (`+_Ada_'s+`) that Asciidoctor
-  leaves straight
 * [ ] A mark between a letter and a space (`b_ x`) can open a span
-* [ ] A bare URL stops before any `>` (`http://x.com->here` splits there), and
-  loses a quotation mark at its end (`?q="a"`)
+* [x] A bare URL stopped before any `>` (`+http://x.com->here+` split there), and
+  lost a quotation mark at its end (`?q="a"`). A quotation mark around a URL,
+  single or double, is not part of it
 * [ ] Links, cross references and other macros that run over lines in a table
   cell are text: a cell's lines are scanned one at a time
 * [ ] A hard line break in an attribute's value (` + \` at the end of a line) is a
@@ -1160,7 +1164,7 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 
 === DOCX (S)
 
-* [ ] Make epigraphs look nicer: a quote with the `[epigraph]` style is written
+* [x] Make epigraphs look nicer: a quote with the `[epigraph]` style is written
   like any other quote, with its attribution as an ordinary line below. A
   starting point:
 ** the text in italics, single-spaced, and indented on both sides
@@ -1169,9 +1173,17 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 ** more space below, to set it off from the chapter's first paragraph
 ** "Epigraph" and "Epigraph Attribution" styles in Word, so that a writer can
    change every epigraph at once
+* [x] Roles on text were ignored, so `[.underline]#x#` and the like came out
+  highlighted
 * [ ] Revisit that look and its styles once it can be seen in real documents,
   and for other places epigraphs go: a page of several epigraphs at the front of
-  a book, for example
+  a book, for example. (A page of epigraphs starts at the top: dropping it down
+  the page would mean sizing the space to what is on it, *decided* 2026-12-31)
+
+=== Releases (S)
+
+* [x] Build the macOS wheels on Linux, with Zig as the linker, so that a release
+  doesn't wait for macOS runners (*decided* 2026-12-31)
 
 === From the 0.7.1 code review (S each)
 
@@ -1205,6 +1217,65 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
   `docx/styles.rs` have no `//!` header
 * [ ] Split the `conditionals` and `links-in-attributes` fixtures into short
   cases, so that a failure says which rule broke
+
+=== Docs and examples, to finish 0.7.2 (M)
+
+* [x] Documentation in the repository for building DOCX files: what each piece of
+  AsciiDoc becomes, the Word styles used, and what only DOCX does (such as leaving
+  out the heading of a book's `[epigraph]` section), in `DOCX.adoc`
+* [x] An `examples/` directory of AsciiDoc documents that show it off, such as an
+  article and a book with its epigraphs
+
+== 0.8: A public ASG builder, and Markdown
+
+Theme: let other programs build an ASG, so that they can use our backends, DOCX
+above all. A Markdown converter is the reference implementation, and gets
+Markdown the same manuscript (*decided* 2026-12-31). Nothing has been built or
+tried yet.
+
+=== Public ASG builder (L)
+
+The graph can be read but only our parser can make one: the node constructors are
+private to the crate, and it only serializes. Constructors aren't enough, as the
+parser also finishes the graph (commented-out blocks, section IDs and kinds,
+reference texts, titles).
+
+* [ ] Spike: build a heading, a paragraph with emphasis and a footnote by hand,
+  and write it as DOCX, to see how much has to be exposed. Report before
+  designing the API
+* [ ] A builder that takes blocks and header data, whose last step runs the same
+  finishing as the parser, so that nobody can get a half-finished graph. Node
+  fields stay private. Source line numbers are kept where there are any, but
+  aren't required
+
+=== Markdown converter (L)
+
+A crate of its own in this workspace (as `python/` is), using only the public
+API, with `pulldown-cmark` to read the Markdown: tables, footnotes,
+strikethrough and task lists.
+
+* [ ] Headings, which Markdown has flat, into nested sections. The caller says
+  whether `#` is the document's title or a chapter
+* [ ] Footnotes, whose definitions are elsewhere, often later: collect them
+  first, and decide what a second reference to one does
+* [ ] Raw HTML is dropped with a warning (perhaps a page break `<div>` becomes a
+  page break), and comments are never written
+* [ ] Curly quotes and dashes, as an option
+* [ ] Images found from a base directory that can differ between the pieces of
+  one document
+* [ ] A hook for code blocks, so that a caller can make its own blocks of one (a
+  poem, say, from a fence marked `verse`)
+* [ ] Link to it from the `lib.rs` documentation as the reference
+  implementation, and publish both on crates.io
+
+Front matter is the caller's to read, and to pass on as title and author.
+
+=== Open questions
+
+* The converter crate's name, and whether it shares the workspace's version
+* How stable the builder is promised to be
+* Whether the converter takes a string, or a stream of events that the caller can
+  filter first
 
 == Beyond 0.7
 
@@ -1255,5 +1326,10 @@ headings, headings with closing marks or underlines, and CSV tables.
 
 Special description lists:: `[horizontal]` and `[qanda]` are laid out as ordinary
 ones.
+
+Asciidoctor's apostrophes:: It curls an apostrophe in a link's address or an
+image's path, which then doesn't lead anywhere (`it's.png`), and leaves one
+after formatting straight (`+_Ada_'s+`). We do neither, on purpose (*decided*
+2026-12-31).
 
 STEM and the UI macros:: Equations, and the `kbd`, `btn` and `menu` macros.

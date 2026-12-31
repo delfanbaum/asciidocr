@@ -15,6 +15,9 @@ pub(super) fn fix_up(docx: &mut XMLDocx) {
     docx.footnotes = finish_footnotes(std::mem::take(&mut docx.footnotes));
     docx.document = mark_contents(std::mem::take(&mut docx.document));
     docx.document_rels = sort_relationships(std::mem::take(&mut docx.document_rels));
+    for part in [&mut docx.document, &mut docx.footnotes] {
+        *part = write_small_caps(std::mem::take(part));
+    }
     // (last, as the changes above look for docx-rs's own output)
     for part in [
         &mut docx.document,
@@ -35,6 +38,14 @@ fn expect_in_output(part: &str, expected: &str) {
     if !part.contains(expected) {
         warn!("The DOCX file may not look right: expected to find {expected} in it");
     }
+}
+
+/// docx-rs can't write small capitals, so the writer asks for something it can and we never use
+/// otherwise, which is swapped for them here
+fn write_small_caps(part: Vec<u8>) -> Vec<u8> {
+    String::from_utf8_lossy(&part)
+        .replace("<w:specVanish />", "<w:smallCaps />")
+        .into_bytes()
 }
 
 /// docx-rs hardcodes `useFELayout` and `balanceSingleByteDoubleByteWidth` into `settings.xml`.

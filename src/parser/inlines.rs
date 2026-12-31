@@ -358,7 +358,11 @@ impl Parser {
         &mut self,
         token: Token,
     ) -> Result<(), ParserError> {
-        self.open_parse_after_as_text_type = Some(token.token_type());
+        // (the poem it may be in goes on after it)
+        self.mode_around_passthrough = self
+            .open_parse_after_as_text_type
+            .replace(token.token_type())
+            .filter(|mode| *mode == TokenType::QuoteVerseBlock);
         Ok(())
     }
 
@@ -370,7 +374,7 @@ impl Parser {
 
     pub(super) fn parse_inline_macro_close(&mut self, token: Token) -> Result<(), ParserError> {
         if let Some(TokenType::PassthroughInlineMacro) = self.open_parse_after_as_text_type {
-            self.open_parse_after_as_text_type = None
+            self.open_parse_after_as_text_type = self.mode_around_passthrough.take()
         } else if !self
             .inline_stack
             .back_mut()

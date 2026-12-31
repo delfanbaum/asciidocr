@@ -3,6 +3,7 @@
 mod bookmarks;
 mod boxes;
 mod contents;
+mod epigraphs;
 mod images;
 mod indent;
 mod inlines;
@@ -44,6 +45,8 @@ struct Context {
     style: DocumentStyles,
     /// whether the blocks being written are an admonition's
     in_admonition: bool,
+    /// whether the blocks being written are an epigraph's, or on a page of them
+    in_epigraphs: bool,
     /// how far the blocks being written are indented, as blocks attached to a list item are;
     /// tables need to know this when they're written
     block_indent: i32,
@@ -60,6 +63,7 @@ impl Default for Context {
         Context {
             style: DocumentStyles::Normal,
             in_admonition: false,
+            in_epigraphs: false,
             block_indent: 0,
             line_width: TEXT_WIDTH,
             numbering: 0,
@@ -220,6 +224,9 @@ impl DocxWriter {
                 ParentBlockName::Open => {
                     self.add_title(docx, &parent.title, None)?;
                     self.write_blocks(docx, &parent.blocks)?
+                }
+                ParentBlockName::Quote if self.is_epigraph(parent.metadata.as_ref()) => {
+                    self.add_epigraph(docx, parent)?
                 }
                 ParentBlockName::Quote => self.add_quote(docx, parent)?,
                 ParentBlockName::Table => self.add_table(docx, parent)?,
