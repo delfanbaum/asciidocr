@@ -1,0 +1,30 @@
+// Poems. In DOCX, each line is a paragraph of its own, so a long one wraps with a
+// hanging indent, and a stanza is kept on one page.
+//
+//   asciidocr examples/poetry.adoc -b docx -o poetry.docx
+//   asciidocr examples/poetry.adoc -b htmlbook -o poetry.html
+= Poems
+
+// The title goes above the poem, with the author and source.
+[verse, Christina Rossetti, Sing-Song]
+.Who Has Seen the Wind?
+____
+Who has seen the wind?
+Neither I nor you:
+But when the leaves hang trembling,
+The wind is passing through.
+
+Who has seen the wind?
+Neither you nor I:
+But when the trees bow down their heads,
+The wind is passing by.
+____
+
+// A line too long for the page hangs in under its own start.
+[verse, Walt Whitman, Leaves of Grass]
+____
+A noiseless patient spider,
+I mark'd where on a little promontory it stood isolated, mark'd how to explore the vacant vast surrounding,
+It launch'd forth filament, filament, filament, out of itself,
+Ever unreeling them, ever tirelessly speeding them.
+____
