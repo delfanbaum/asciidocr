@@ -31,7 +31,10 @@
         {%- if inline.variant == "emphasis" -%}
             {%- set inline_tag = "em" -%}
         {%- elif inline.variant == "mark" -%}
-            {%- set inline_tag = "span" -%}
+            {#- (like Asciidoctor, `#text#` with a role or an ID isn't highlighted) -#}
+            {%- set meta = inline.metadata if inline.metadata else none -%}
+            {%- set named = meta and (meta.roles or (meta.attributes and meta.attributes.id)) -%}
+            {%- set inline_tag = "span" if named else "mark" -%}
         {%- elif inline.variant == "superscript" -%}
             {%- set inline_tag = "sup" -%}
         {%- elif inline.variant == "subscript" -%}
