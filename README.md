@@ -116,6 +116,11 @@ graph implements `serde::Serialize`, so serialize it with `serde_json` (the
 [docs.rs](https://docs.rs/asciidocr) for the rest; the library API isn't stable
 yet.
 
+A program that doesn't start from AsciiDoc can build the graph itself, with
+`graph::build`, and use the same backends. For Markdown,
+[`asciidocr-markdown`](https://github.com/delfanbaum/asciidocr/tree/main/markdown)
+does that. Both are experimental.
+
 ## Usage (Python)
 
 ```console

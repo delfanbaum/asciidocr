@@ -40,7 +40,8 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   template requires a rebuild.
 - `markdown/`: `asciidocr-markdown`, the Markdown converter, a workspace member of its own that is
   published to crates.io. It uses only the public API. `convert.rs` goes from
-  `pulldown-cmark`'s events to `graph::build`'s blocks, and reports what it leaves out; "Markdown
+  `pulldown-cmark`'s events to `graph::build`'s blocks, and reports what it leaves out (how deep
+  things can nest is limited by minijinja's recursion limit: see `MAX_NESTED`); "Markdown
   converter" in `ROADMAP.adoc` is the plan. Its tests compare with the same document in AsciiDoc.
 - `python/`: the Python bindings (PyO3, built with maturin), a workspace member of its own that
   is published to PyPI as `asciidocr`. Text parsed from a string must read no files unless the

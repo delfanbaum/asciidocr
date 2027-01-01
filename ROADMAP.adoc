@@ -1374,7 +1374,7 @@ tested together.
   places)
 * [x] CI tests only the root crate (`cargo test --all-features`), and has to test
   the new one too
-* [ ] `crates-release.yaml` publishes only the root crate.
+* [x] `crates-release.yaml` published only the root crate.
   `cargo publish --workspace` publishes both, the library first, and leaves out
   `python/`, which says `publish = false`
 * [ ] crates.io can't be told to trust the workflow for a crate that doesn't

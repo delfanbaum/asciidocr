@@ -31,7 +31,7 @@
 //! library user can leave them out with `default-features = false`.
 //!
 //! Programs that don't start from AsciiDoc can make a graph themselves, and use the same backends:
-//! see [`graph::build`], which is experimental.
+//! see [`graph::build`], which is experimental. For Markdown, the `asciidocr-markdown` crate does.
 //!
 //! NOTE: This crate is still in progress and nothing, including library elements, should be
 //! considered stable. If something disappears that you're interested in, please open an [`issue`].
