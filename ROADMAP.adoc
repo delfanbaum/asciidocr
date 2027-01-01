@@ -1281,7 +1281,7 @@ let asg = document.finish()?;
 * [ ] Constructors for lists (start number, checkboxes), source blocks (their
   language), quotes, breaks, block images and footnotes
 * [ ] An error type in `errors.rs`
-* [ ] Document the module in `lib.rs`, and say what is promised of it
+* [ ] Document the module in `lib.rs`, and say that it is experimental
 
 Strikethrough needs no new kind of span: a `Mark` with the `line-through` role is
 struck through, and not highlighted, in DOCX and HTML.
@@ -1366,11 +1366,15 @@ tested together.
 . The converter, and its examples
 . Documentation, CI and release
 
-=== Open questions
+=== Decided (2026-12-31)
 
-* The converter crate's name, and whether it shares the workspace's version
-* How stable the builder is promised to be
-* Whether a first `#` is the title unless told otherwise, or a chapter
+* The converter is `asciidocr-markdown`, in `markdown/`, with the workspace's
+  version
+* A first `#` is the document's title unless the caller says otherwise; for a
+  file that is a chapter, the caller shifts the headings down
+* The builder is experimental: no guarantees about it until 1.0, which we may
+  never reach, and that's fine. Its documentation, and the converter's, say so
+* The maintainer publishes the converter's first version by hand
 
 == Beyond 0.7
 
