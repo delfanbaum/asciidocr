@@ -1274,7 +1274,8 @@ let asg = document.finish()?;
 * [ ] What the header sets, the builder must set from plain values: `doctype`,
   `lang`, the table of contents attributes, the authors' implied attributes
   (`author`, `lastname`, ...), which the title page and running header use, and
-  the base directory for images
+  the base directory for images. Having none, so that no files are read, has to
+  differ from the current directory, which an empty path means today
 * [ ] Tables: the parser works out columns, the header row and cells' alignment
   from `cols` and the source's lines (`consolidate_table_info`). The builder needs
   a way in that takes rows, a column's alignment and whether there is a header
@@ -1357,14 +1358,44 @@ tested together.
 
 === Order
 
-. Spike: a heading, a paragraph with emphasis and a footnote, built by hand in a
-  branch and written as DOCX, to test the shape above. Report before going on
-. The finishing function, moved with no change in any output
-. The builder: sections, paragraphs and inlines; then lists and tables; then the
-  rest. Each checked by building a graph and comparing its output with what the
-  same document in AsciiDoc gives
-. The converter, and its examples
-. Documentation, CI and release
+(Revised 2027-01-01: the converter is built along with the builder, as its first
+real user, so that problems with the API show before it is finished.)
+
+. Spike, in a branch: a heading, a paragraph with emphasis and a footnote, built
+  by hand and written as DOCX, to test the shape above. Also text with `&copy;`
+  in it, in a paragraph and in code, in each backend, and a small table with a
+  header row, as those are what could change the shape. Report before going on
+. The finishing function, moved with no change in any output. Reference text and
+  references by title are resolved in the middle of it, so it is in two halves or
+  has a step in the middle. `Asg::push_block` does some of the finishing as well,
+  so the builder uses it too
+. `markdown/`, nearly empty, and its CI
+. The builder and the converter together, a slice at a time, each checked by
+  comparing its output with what the same document in AsciiDoc gives:
+.. the header and attributes, "no base directory", sections, paragraphs, inlines
+  and links
+.. footnotes
+.. lists and task lists
+.. code blocks, quotes, breaks and images
+.. tables. If 0.8 is too big, these can wait for 0.8.1, with a warning when one is
+  dropped
+. The converter's options (shifted headings, smart punctuation, images'
+  directories, the hook for code blocks), then a book made from several files
+. A trial in `bart`, with a path dependency, before the API is released
+. Documentation, examples and release
+
+=== 0.8.1: The builder in Python (M)
+
+*Decided* 2027-01-01: after 0.8 rather than with it, as the builder's API will
+change while the converter and `bart` are its first users.
+
+* [ ] Wrap the builder in the `asciidocr` package. `finish()` gives the
+  `Document` that parsing does, so that every output works already
+* [ ] As with parsed text, it reads no files (images) unless given a `base_dir`
+* [ ] An example that makes a DOCX file from Markdown, with a Python Markdown
+  parser and the builder. There is no Python package for the Markdown converter,
+  and it isn't in the bindings
+* [ ] If tables waited for 0.8.1, they come before this
 
 === Decided (2026-12-31)
 
