@@ -1282,12 +1282,12 @@ let asg = document.finish()?;
   builder calls too (`Asg::finish`): section IDs, section kinds, inline IDs, cross
   references' text and locations. Reference text (`reftext=`) and references by
   title are parsed from source, so the parser passes that step in
-* [ ] What the header sets, the builder must set from plain values: `doctype`,
+* [x] What the header sets, the builder must set from plain values: `doctype`,
   `lang`, the table of contents attributes, the authors' implied attributes
   (`author`, `lastname`, ...), which the title page and running header use, and
   the base directory for images. Having none, so that no files are read, has to
   differ from the current directory, which an empty path means today
-* [ ] `finish()` also sets how sections are numbered (`sectnums`), which the
+* [x] `finish()` also sets how sections are numbered (`sectnums`), which the
   parser does as it makes each one
 * [ ] Tables: the builder writes the columns' alignments as `cols`, and uses the
   second half of `consolidate_table_info`, which doesn't look at the source's
@@ -1295,9 +1295,9 @@ let asg = document.finish()?;
   would end up in other rows
 * [ ] Constructors for lists (start number, checkboxes), source blocks (their
   language), quotes, breaks, block images and footnotes
-* [ ] An error type in `errors.rs`
-* [ ] Document the module in `lib.rs`, and say that it is experimental
-* [ ] Say in the module's documentation, and in `Location`'s, that a built
+* [x] An error type in `errors.rs`
+* [x] Document the module in `lib.rs`, and say that it is experimental
+* [x] Say in the module's documentation, and in `Location`'s, that a built
   document's sections have made-up columns, which show in its JSON
 
 Strikethrough needs no new kind of span: a `Mark` with the `line-through` role is

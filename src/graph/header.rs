@@ -182,6 +182,11 @@ impl Author {
             .collect()
     }
 
+    /// An author whose name this is
+    pub(crate) fn from_name(name: &str) -> Author {
+        Author::from_entry(name.trim())
+    }
+
     fn from_entry(entry: &str) -> Author {
         static AUTHOR: Lazy<Regex> = Lazy::new(|| {
             Regex::new(r"^(\w[\w\-'.]*)(?: +(\w[\w\-'.]*))?(?: +(\w[\w\-'.]*))?(?: +<([^>]+)>)?$")

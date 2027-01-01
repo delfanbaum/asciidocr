@@ -519,6 +519,49 @@ impl Block {
         }
     }
 
+    /// Says what line this starts on, if it has no better place (see [`build`](super::build))
+    pub(super) fn set_line(&mut self, line: usize) {
+        let location = vec![Location::new(line, 1, vec![])];
+        match self {
+            Block::Section(block) => block.location = location,
+            Block::Heading(block) => block.location = location,
+            Block::List(block) => block.location = location,
+            Block::ListItem(block) => block.location = location,
+            Block::DList(block) => block.location = location,
+            Block::DListItem(block) => block.location = location,
+            Block::Break(block) => block.location = location,
+            Block::BlockMacro(block) => block.location = location,
+            Block::LeafBlock(block) => block.location = location,
+            Block::ParentBlock(block) => block.location = location,
+            Block::TableCell(block) => block.location = location,
+        }
+    }
+
+    /// Gives the sections of a document that wasn't parsed what the parser gives them as it goes:
+    /// how they are numbered, and a start of their own, which the HTML backends find them by. The
+    /// line is the one they were given, or else the last section's, and the column is the section's
+    /// number in the document (see [`build`](super::build))
+    pub(super) fn place_sections(
+        &mut self,
+        numbering: &Numbering,
+        line: &mut usize,
+        count: &mut usize,
+    ) {
+        let Block::Section(section) = self else {
+            // (no other block has sections in it)
+            return;
+        };
+        *count += 1;
+        if let Some(start) = section.location.first() {
+            *line = start.line;
+        }
+        section.location = vec![Location::new(*line, *count, vec![])];
+        section.numbering = numbering.clone();
+        for block in &mut section.blocks {
+            block.place_sections(numbering, line, count);
+        }
+    }
+
     /// An anchor that ends a section's title (`== Title [[id]]`) gives the section its ID, unless
     /// it has one, as in Asciidoctor. Does the same for the sections and headings inside
     pub(crate) fn take_title_anchors(&mut self) {
@@ -986,6 +1029,14 @@ impl Section {
             location: vec![first_location],
             generated_id: None,
         }
+    }
+
+    /// A section that isn't from a token, with its title but no place yet
+    pub(super) fn new_with_title(level: usize, title: Vec<Inline>) -> Self {
+        let mut section = Self::new(String::new(), level, Location::default());
+        section.inlines = title;
+        section.location.clear();
+        section
     }
 
     /// The label that goes before the title, such as an appendix's `Appendix A: ` or the `1.2. `

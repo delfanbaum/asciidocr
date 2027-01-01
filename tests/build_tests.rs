@@ -1,0 +1,397 @@
+//! Graphs made with the builder rather than the parser, which have to give what the same document
+//! in AsciiDoc does, in every backend
+#![cfg(all(feature = "docx", feature = "term"))]
+pub mod common;
+
+use std::io::Read;
+use std::path::PathBuf;
+
+use asciidocr::backends::asciidoctor::render_asciidoctor_html_embedded;
+use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
+use asciidocr::backends::htmlbook::{render_htmlbook, render_htmlbook_embedded};
+use asciidocr::backends::term::{TermOptions, render_term};
+use asciidocr::errors::BuildError;
+use asciidocr::graph::asg::Asg;
+use asciidocr::graph::build::{Block, DocumentBuilder, Inline};
+use asciidocr::parser::Parser;
+use asciidocr::scanner::Scanner;
+use pretty_assertions::assert_eq;
+use rstest::rstest;
+use serde_json::{Value, json};
+
+fn parsed(adoc: &str) -> Asg {
+    Parser::new_no_target_resolution(PathBuf::new())
+        .parse(Scanner::new(adoc))
+        .expect("Failed to parse document")
+}
+
+fn without_locations(value: Value) -> Value {
+    match value {
+        Value::Object(map) => map
+            .into_iter()
+            .filter(|(key, _)| key != "location")
+            .map(|(key, value)| (key, without_locations(value)))
+            .collect(),
+        Value::Array(items) => items.into_iter().map(without_locations).collect(),
+        other => other,
+    }
+}
+
+/// The text of every part of the DOCX file, by name
+fn docx_parts(graph: &Asg, options: &DocxOptions) -> Vec<(String, String)> {
+    let bytes = render_docx_to_bytes(graph, options).expect("Failed to render docx");
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let names: Vec<String> = archive
+        .file_names()
+        .map(|name| name.unwrap().into_owned())
+        .collect();
+    names
+        .into_iter()
+        // (when it was made)
+        .filter(|name| !name.starts_with("docProps"))
+        .map(|name| {
+            let mut xml = String::new();
+            let mut part = archive.by_name(&name).unwrap();
+            part.read_to_string(&mut xml).unwrap();
+            drop(part);
+            (name, xml)
+        })
+        .collect()
+}
+
+fn docx_text(graph: &Asg) -> String {
+    let parts = docx_parts(graph, &DocxOptions::default());
+    let (_, xml) = parts
+        .iter()
+        .find(|(name, _)| name == "word/document.xml")
+        .unwrap();
+    let doc = roxmltree::Document::parse(xml).unwrap();
+    doc.descendants()
+        .filter(|node| node.tag_name().name() == "t")
+        .filter_map(|node| node.text())
+        .collect()
+}
+
+fn assert_same_as_parsed(built: &Asg, adoc: &str) {
+    let parsed = parsed(adoc);
+    assert_eq!(
+        without_locations(json!(built)),
+        without_locations(json!(parsed))
+    );
+    assert_eq!(
+        render_htmlbook(built).unwrap(),
+        render_htmlbook(&parsed).unwrap()
+    );
+    assert_eq!(
+        render_asciidoctor_html_embedded(built).unwrap(),
+        render_asciidoctor_html_embedded(&parsed).unwrap()
+    );
+    let options = TermOptions::default();
+    assert_eq!(
+        render_term(built, &options).unwrap(),
+        render_term(&parsed, &options).unwrap()
+    );
+    let mut options = DocxOptions::default();
+    for title_page in [false, true] {
+        options.title_page = title_page;
+        assert_eq!(docx_parts(built, &options), docx_parts(&parsed, &options));
+    }
+    assert_eq!(built.word_count(), parsed.word_count());
+}
+
+fn text(text: &str) -> [Inline; 1] {
+    [Inline::text(text)]
+}
+
+fn section(level: usize, title: &str) -> Block {
+    Block::section(level, text(title), [])
+}
+
+/// A document of these blocks
+fn document(blocks: impl IntoIterator<Item = Block>) -> DocumentBuilder {
+    let mut document = DocumentBuilder::new();
+    for block in blocks {
+        document.push(block);
+    }
+    document
+}
+
+#[test]
+fn test_formatting() {
+    let built = document([Block::paragraph([
+        Inline::strong(text("a")),
+        Inline::text(" "),
+        Inline::emphasis([
+            Inline::text("b "),
+            Inline::code(text("c")),
+            Inline::text(" b"),
+        ]),
+        Inline::text(" "),
+        Inline::highlight(text("d")),
+        Inline::text(" "),
+        Inline::superscript(text("e")),
+        Inline::text(" "),
+        Inline::subscript(text("f")),
+        Inline::text(" "),
+        Inline::styled("line-through", text("g")),
+        Inline::text(" h"),
+    ])]);
+    assert_same_as_parsed(
+        &built.finish().unwrap(),
+        "*a* _b `c` b_ #d# ^e^ ~f~ [.line-through]#g# h\n",
+    );
+}
+
+#[test]
+fn test_line_break() {
+    let built = document([Block::paragraph([
+        // (the parser keeps the whitespace around it, which doesn't show)
+        Inline::text("one "),
+        Inline::line_break(),
+        Inline::text("\ntwo"),
+    ])]);
+    assert_same_as_parsed(&built.finish().unwrap(), "one +\ntwo\n");
+}
+
+#[test]
+fn test_links_and_cross_references() {
+    let built = document([
+        Block::section(
+            1,
+            text("Lights"),
+            [Block::paragraph([
+                Inline::link("https://x.com/?a=1&b=2", text("a link")),
+                Inline::text(", "),
+                Inline::link("https://x.com", []),
+                Inline::text(", "),
+                Inline::cross_reference("_bells", []),
+                Inline::text(", "),
+                Inline::cross_reference("given", text("text")),
+                Inline::text("."),
+            ])],
+        ),
+        section(1, "Bells"),
+        section(1, "Horns").with_id("given"),
+    ]);
+    assert_same_as_parsed(
+        &built.finish().unwrap(),
+        "== Lights\n\nhttps://x.com/?a=1&b=2[a link], https://x.com, <<_bells>>, <<given,text>>.\n\n\
+         == Bells\n\n[[given]]\n== Horns\n",
+    );
+}
+
+#[test]
+fn test_header() {
+    let mut built = document([Block::paragraph(text("a")).with_role("lead")]);
+    built
+        .title([Inline::text("Tide "), Inline::emphasis(text("Tables"))])
+        .author("Jane Q. Doe", Some("jane@x.com"))
+        .author("John Smith", None)
+        .attribute("lang", "fr")
+        .attribute("revnumber", "1.2");
+    assert_same_as_parsed(
+        &built.finish().unwrap(),
+        "= Tide _Tables_\nJane Q. Doe <jane@x.com>; John Smith\n:lang: fr\n:revnumber: 1.2\n\n[.lead]\na\n",
+    );
+}
+
+/// Attributes name the author too, as they do for the parser
+#[test]
+fn test_author_attributes() {
+    let mut built = document([]);
+    built
+        .title(text("T"))
+        .attribute("author", "Jane Doe")
+        .attribute("email", "jane@x.com");
+    assert_same_as_parsed(
+        &built.finish().unwrap(),
+        "= T\n:author: Jane Doe\n:email: jane@x.com\n",
+    );
+}
+
+/// Blocks go in the section they come after, wherever they are added
+#[test]
+fn test_blocks_after_a_section_are_in_it() {
+    let adoc = "before\n\n== A\n\none\n\n=== B\n\ntwo\n\n==== C\n\nthree\n\n=== D\n\nfour\n\n== E\n\nfive\n";
+    let paragraph = |words| Block::paragraph(text(words));
+    let flat = [
+        paragraph("before"),
+        section(1, "A"),
+        paragraph("one"),
+        section(2, "B"),
+        paragraph("two"),
+        section(3, "C"),
+        paragraph("three"),
+        section(2, "D"),
+        paragraph("four"),
+        section(1, "E"),
+        paragraph("five"),
+    ];
+    assert_same_as_parsed(&document(flat.clone()).finish().unwrap(), adoc);
+
+    let [before, _, rest @ .., e, five] = flat;
+    let nested = document([before, Block::section(1, text("A"), rest), e, five]);
+    assert_same_as_parsed(&nested.finish().unwrap(), adoc);
+}
+
+/// Sections are told apart though they start on the same line, as in a book made of several
+/// files, or have no line. (A chapter before the part, or the part would only be taken for what it
+/// is by luck)
+#[rstest]
+#[case::same_line(Some(1))]
+#[case::no_line(None)]
+fn test_book_of_several_files(#[case] line: Option<usize>) {
+    let heading = |level, title| match line {
+        Some(line) => section(level, title).at_line(line),
+        None => section(level, title),
+    };
+    let paragraph = || Block::paragraph(text("text")).at_line(3);
+    let mut built = document([
+        heading(1, "Start"),
+        paragraph(),
+        heading(0, "Part"),
+        paragraph(),
+        heading(1, "One"),
+        paragraph(),
+        heading(2, "Inner"),
+        paragraph(),
+        heading(1, "One"),
+        paragraph(),
+    ]);
+    built
+        .title(text("Book"))
+        .attribute("doctype", "book")
+        .attribute("sectnums", "")
+        .attribute("toc", "");
+    assert_same_as_parsed(
+        &built.finish().unwrap(),
+        "= Book\n:doctype: book\n:sectnums:\n:toc:\n\n== Start\n\ntext\n\n= Part\n\ntext\n\n\
+         == One\n\ntext\n\n=== Inner\n\ntext\n\n== One\n\ntext\n",
+    );
+}
+
+#[test]
+fn test_unset_attribute() {
+    let mut built = document([section(1, "A")]);
+    built.unset_attribute("sectids");
+    assert_same_as_parsed(&built.finish().unwrap(), ":sectids!:\n\n== A\n");
+}
+
+/// What looks like markup, or a character reference, is text, in every backend
+#[rstest]
+#[case::name(&["&copy;"])]
+#[case::ampersand(&["&amp;copy;"])]
+#[case::numbers(&["&#169; &#xA9;"])]
+#[case::other_characters(&["a & b < c > \"d\""])]
+#[case::unknown_name(&["&nbsp;&nope;"])]
+#[case::asciidoc(&["*a* {b} <<c>> it's -- (C)"])]
+#[case::in_pieces(&["&co", "py;", "&", "amp;"])]
+fn test_text_is_not_markup(#[case] pieces: &[&str]) {
+    let expected = pieces.concat();
+    let inlines = || pieces.iter().map(|piece| Inline::text(piece));
+    for (place, block) in [
+        ("paragraph", Block::paragraph(inlines())),
+        ("code", Block::paragraph([Inline::code(inlines())])),
+        ("title", Block::section(1, inlines(), [])),
+        ("link", Block::paragraph([Inline::link("x", inlines())])),
+    ] {
+        let graph = document([block]).finish().unwrap();
+        for html in [
+            render_htmlbook_embedded(&graph).unwrap(),
+            render_asciidoctor_html_embedded(&graph).unwrap(),
+        ] {
+            // (as a browser reads it)
+            let page = scraper::Html::parse_fragment(&html);
+            let shown: String = page.root_element().text().collect();
+            assert_eq!(shown.trim(), expected, "{place}, HTML: {html}");
+        }
+        assert_eq!(docx_text(&graph), expected, "{place}, DOCX");
+        let term = render_term(&graph, &TermOptions::default()).unwrap();
+        // (which shows no-break spaces as they are)
+        assert!(term.contains(&expected), "{place}, term: {term}");
+    }
+}
+
+/// The same goes for addresses and names, which aren't made of inlines
+#[test]
+fn test_strings_are_not_markup() {
+    let address = "https://x.com/?a=1&copy;=2";
+    let mut built = document([Block::paragraph([Inline::link(address, [])])]);
+    built.title(text("T")).author("R&reg;D", None);
+    let graph = built.finish().unwrap();
+
+    let html = render_htmlbook(&graph).unwrap();
+    let page = scraper::Html::parse_document(&html);
+    let found = |css: &str| {
+        let selector = scraper::Selector::parse(css).unwrap();
+        page.select(&selector).next().expect("not in the page")
+    };
+    assert_eq!(found("p a").attr("href"), Some(address));
+    assert_eq!(found("p a").text().collect::<String>(), address);
+    assert_eq!(
+        found("p[data-type=author]").text().collect::<String>(),
+        "R&reg;D"
+    );
+
+    let docx = docx_parts(&graph, &DocxOptions::default());
+    assert!(docx_text(&graph).contains(address));
+    let (_, links) = docx
+        .iter()
+        .find(|(name, _)| name == "word/_rels/document.xml.rels")
+        .unwrap();
+    let links = roxmltree::Document::parse(links).unwrap();
+    assert!(
+        links
+            .descendants()
+            .any(|node| node.attribute("Target") == Some(address))
+    );
+    let term = render_term(&graph, &TermOptions::default()).unwrap();
+    assert!(term.contains(address) && term.contains("R&reg;D"), "{term}");
+}
+
+/// The sections' lines are those they were given, or else the last one's, and their columns
+/// count them
+#[test]
+fn test_sections_have_made_up_columns() {
+    let graph = document([
+        section(1, "A").at_line(4),
+        section(2, "B"),
+        section(1, "C").at_line(1),
+    ])
+    .finish()
+    .unwrap();
+    let start = |block: &asciidocr::graph::blocks::Block| {
+        let start = &block.locations()[0];
+        (start.line, start.col)
+    };
+    assert_eq!(start(&graph.blocks[0]), (4, 1));
+    assert_eq!(start(&graph.blocks[0].child_blocks()[0]), (4, 2));
+    assert_eq!(start(&graph.blocks[1]), (1, 3));
+}
+
+#[rstest]
+#[case::too_deep(vec![section(6, "A").at_line(3)], "Line 3: A section can't have level 6: the deepest is 5")]
+#[case::part_of_an_article(vec![section(0, "A")], "Only a book can have sections with level 0")]
+#[case::not_deeper(
+    vec![Block::section(2, text("A"), [section(1, "B").at_line(9)])],
+    "Line 9: A section with level 1 can't be in one with level 2"
+)]
+fn test_section_level_errors(#[case] blocks: Vec<Block>, #[case] expected: &str) {
+    let error = document(blocks).finish().expect_err("bad levels");
+    assert_eq!(error.to_string(), expected);
+}
+
+#[test]
+fn test_unsupported_doctype() {
+    let mut built = document([]);
+    built.attribute("doctype", "manpage");
+    assert_eq!(
+        built.finish().err(),
+        Some(BuildError::Doctype("manpage".into()))
+    );
+}
+
+#[test]
+fn test_empty_document() {
+    assert_same_as_parsed(&document([]).finish().unwrap(), "");
+}

@@ -13,6 +13,9 @@ pub enum AsciidocrError {
     /// Building the graph failed
     #[error(transparent)]
     Asg(#[from] AsgError),
+    /// Building the graph without the parser failed
+    #[error(transparent)]
+    Build(#[from] BuildError),
     /// Rendering the graph failed
     #[error(transparent)]
     Conversion(#[from] ConversionError),
@@ -119,6 +122,48 @@ pub enum AsgError {
     /// A block couldn't be added
     #[error(transparent)]
     Block(#[from] BlockError),
+}
+
+/// Why a [`DocumentBuilder`](crate::graph::build::DocumentBuilder) couldn't make a graph. Each
+/// `line` is the one the block was given, if it was
+#[derive(thiserror::Error, PartialEq, Debug)]
+#[non_exhaustive]
+pub enum BuildError {
+    /// The `doctype` attribute has a value that isn't supported
+    #[error("The \"{0}\" document type isn't supported")]
+    Doctype(String),
+    /// A section's level is more than 5
+    #[error("{}A section can't have level {level}: the deepest is 5", at_line(.line))]
+    SectionLevel {
+        /// Where it is
+        line: Option<usize>,
+        /// The level it has
+        level: usize,
+    },
+    /// A section has level 0, which only a book's parts have
+    #[error("{}Only a book can have sections with level 0", at_line(.line))]
+    PartOutsideBook {
+        /// Where it is
+        line: Option<usize>,
+    },
+    /// A section is in one that doesn't have a higher level
+    #[error("{}A section with level {level} can't be in one with level {parent}", at_line(.line))]
+    SubsectionLevel {
+        /// Where it is
+        line: Option<usize>,
+        /// The level it has
+        level: usize,
+        /// The level of the section it is in
+        parent: usize,
+    },
+    /// The blocks couldn't be put together
+    #[error(transparent)]
+    Asg(#[from] AsgError),
+}
+
+/// How a message about a line starts, if there is one
+fn at_line(line: &Option<usize>) -> String {
+    line.map_or(String::new(), |line| format!("Line {line}: "))
 }
 
 /// Why blocks couldn't be put together. These point to a problem in the parser or an unusual
