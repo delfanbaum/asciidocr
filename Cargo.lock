@@ -170,12 +170,15 @@ name = "asciidocr-markdown"
 version = "0.7.2"
 dependencies = [
  "asciidocr",
+ "image",
  "log",
  "logtest",
  "pretty_assertions",
  "pulldown-cmark",
  "rstest",
  "serde_json",
+ "tempfile",
+ "zip 9.10.1",
 ]
 
 [[package]]

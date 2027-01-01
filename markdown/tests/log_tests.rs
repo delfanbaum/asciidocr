@@ -51,6 +51,10 @@ fn test_warnings() {
             vec!["Line 1: A list in 8 lists or quotes is made a paragraph"],
         ),
         (
+            "a[^1]\n\n* * * * * * * * * b\n\n                    [^1]: c\n",
+            vec!["Line 3: A list in 8 lists or quotes is made a paragraph"],
+        ),
+        (
             "> > > > > > > > > a\n",
             vec!["Line 1: A quote in 8 lists or quotes is made a paragraph"],
         ),
@@ -65,4 +69,21 @@ fn test_warnings() {
             .collect();
         assert_eq!(logged, expected, "{markdown}");
     }
+
+    // in a part of a file, the lines are the file's
+    asciidocr_markdown::inlines("a\n<b>\n", 7, &Options::default());
+    let logged = logger.pop().unwrap();
+    assert_eq!(
+        logged.args(),
+        "Line 8: HTML can't be converted; leaving out <b>"
+    );
+
+    let mut options = Options::default();
+    options.shift_headings = 2;
+    to_graph("# T\n\n##### A\n", &options).unwrap();
+    let logged = logger.pop().unwrap();
+    assert_eq!(
+        logged.args(),
+        "Line 3: A heading with level 6 is taken for one with 5"
+    );
 }

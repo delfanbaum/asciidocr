@@ -68,6 +68,9 @@
 use asciidocr::errors::BuildError;
 use asciidocr::graph::asg::Asg;
 use asciidocr::graph::build::{Block, DocumentBuilder, Inline};
+use pulldown_cmark::Event;
+
+pub use pulldown_cmark;
 
 mod convert;
 
@@ -79,12 +82,27 @@ pub struct Options {
     /// `##` headings are the main sections, and any other `#` is taken for one too, with a warning.
     /// Otherwise `#` headings are the main sections (a book's chapters). On by default
     pub first_heading_is_title: bool,
+    /// How many levels to move every heading down, for a file that goes under a heading of the
+    /// caller's: with 1, `#` is a section in a chapter. It comes after what
+    /// [`first_heading_is_title`](Self::first_heading_is_title) does. Headings that would be deeper
+    /// than the deepest level, 5, have that one, with a warning
+    pub shift_headings: usize,
+    /// Whether straight quotes become curly ones, `--` and `---` dashes, and `...` an ellipsis. Off
+    /// by default
+    pub smart_punctuation: bool,
+    /// The directory that the file is in, from the document's
+    /// [base directory](DocumentBuilder::base_directory), as images' paths are from the file. Empty
+    /// by default, when it is the same one
+    pub image_directory: String,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Options {
             first_heading_is_title: true,
+            shift_headings: 0,
+            smart_punctuation: false,
+            image_directory: String::new(),
         }
     }
 }
@@ -98,6 +116,29 @@ pub struct Converted {
     /// Everything else, in order. A section doesn't hold what comes after it yet: a
     /// [`DocumentBuilder`] or a [`Block::section`] that they are added to sees to that
     pub blocks: Vec<Block>,
+}
+
+/// A code block, for a caller to make something else of (see [`convert_with`])
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub struct CodeBlock<'a> {
+    /// What is after the fence (```` ```rust,no_run ````); nothing for an indented block
+    pub info: &'a str,
+    /// The code, as written
+    pub code: &'a str,
+    /// The line the block starts on, which is its fence's
+    pub line: usize,
+}
+
+impl<'a> CodeBlock<'a> {
+    /// The language it says it is in: the first word after the fence, without what can come after a
+    /// comma
+    pub fn language(&self) -> Option<&'a str> {
+        self.info
+            .split(|c: char| c.is_whitespace() || c == ',')
+            .next()
+            .filter(|language| !language.is_empty())
+    }
 }
 
 /// Converts Markdown to a whole document
@@ -116,8 +157,80 @@ pub fn to_graph(markdown: &str, options: &Options) -> Result<Asg, BuildError> {
 
 /// Converts Markdown to a title and blocks, to make a document with
 pub fn convert(markdown: &str, options: &Options) -> Converted {
-    let notes = convert::Converter::new(markdown, options).read_notes();
-    convert::Converter::new(markdown, options).convert(notes)
+    convert_with(markdown, options, |_| None)
+}
+
+/// Converts Markdown, with the caller's own blocks instead of some of its code blocks. `code_block`
+/// is called with each, and returns `None` for those that are only code. (One in a footnote is
+/// text.)
+///
+/// A poem, say, which [`inlines`] makes text of, a line at a time:
+///
+/// ```
+/// use asciidocr::graph::build::{Block, Inline};
+/// use asciidocr_markdown::{Options, convert_with, inlines};
+///
+/// let options = Options::default();
+/// let markdown = "```verse\nO *tide*,\n  come in\n```\n";
+/// let converted = convert_with(markdown, &options, |block| {
+///     (block.language() == Some("verse")).then(|| {
+///         let mut poem = vec![];
+///         for (number, line) in block.code.lines().enumerate() {
+///             if number > 0 {
+///                 poem.push(Inline::text("\n"));
+///             }
+///             let words = line.trim_start();
+///             poem.push(Inline::text(&line[..line.len() - words.len()]));
+///             poem.extend(inlines(words, block.line + 1 + number, &options));
+///         }
+///         vec![Block::verse(poem).at_line(block.line)]
+///     })
+/// });
+/// assert_eq!(converted.blocks.len(), 1);
+/// ```
+pub fn convert_with(
+    markdown: &str,
+    options: &Options,
+    code_block: impl FnMut(&CodeBlock) -> Option<Vec<Block>>,
+) -> Converted {
+    convert_events(events(markdown, 1, options), options, code_block)
+}
+
+/// Reads Markdown as [`pulldown_cmark`]'s events, each with the line it is on, for
+/// [`convert_events`] and [`inlines_of_events`]. `first_line` is the line that the text starts on,
+/// for the warnings: 1, unless it is a part of a file
+pub fn events<'a>(
+    markdown: &'a str,
+    first_line: usize,
+    options: &Options,
+) -> Vec<(Event<'a>, usize)> {
+    convert::read(markdown, first_line, options)
+}
+
+/// Converts events, as [`convert_with`] does Markdown: those that [`events`] gives, with changes, or
+/// the caller's own. What they have that [`events`] never gives (math, definition lists) is left
+/// out, with a warning
+pub fn convert_events<'a>(
+    events: impl IntoIterator<Item = (Event<'a>, usize)>,
+    options: &Options,
+    mut code_block: impl FnMut(&CodeBlock) -> Option<Vec<Block>>,
+) -> Converted {
+    convert::Converter::new(events.into_iter().collect(), options, &mut code_block).convert()
+}
+
+/// Converts Markdown to text with formatting, for a block of the caller's own. If there are several
+/// paragraphs, there is a space between them. Footnotes have to be in the same text as their marks.
+/// `first_line` is as for [`events`]
+pub fn inlines(markdown: &str, first_line: usize, options: &Options) -> Vec<Inline> {
+    inlines_of_events(events(markdown, first_line, options), options)
+}
+
+/// Converts events to text with formatting, as [`inlines`] does Markdown
+pub fn inlines_of_events<'a>(
+    events: impl IntoIterator<Item = (Event<'a>, usize)>,
+    options: &Options,
+) -> Vec<Inline> {
+    convert::Converter::new(events.into_iter().collect(), options, &mut |_| None).convert_inlines()
 }
 
 /// Has a document's sections get IDs like those that GitHub gives headings, which links in Markdown

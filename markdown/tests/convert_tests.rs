@@ -2,10 +2,13 @@
 use std::path::PathBuf;
 
 use asciidocr::graph::asg::Asg;
-use asciidocr::graph::build::{DocumentBuilder, Inline};
+use asciidocr::graph::build::{Block, DocumentBuilder, Inline};
 use asciidocr::parser::Parser;
 use asciidocr::scanner::Scanner;
-use asciidocr_markdown::{Options, convert, to_graph, use_github_ids};
+use asciidocr_markdown::{
+    Options, convert, convert_events, convert_with, events, inlines, inlines_of_events, to_graph,
+    use_github_ids,
+};
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 use serde_json::{Value, json};
@@ -223,6 +226,168 @@ fn test_several_files() {
         &book.finish().unwrap(),
         "= Book\n:doctype: book\n\n== One\n\n=== Notes\n\na\n\n== Two\n\n=== Notes\n\n<<notes-2,b>>\n",
     );
+}
+
+#[test]
+fn test_shifted_headings() {
+    let mut options = Options::default();
+    options.shift_headings = 1;
+    let graph = to_graph("# T\n\n## A\n\n###### B\n", &options).unwrap();
+    assert_same(&graph, "= T\n\n=== A\n\n====== B\n");
+
+    options.first_heading_is_title = false;
+    let mut document = DocumentBuilder::new();
+    document.push(Block::section(1, [Inline::text("Chapter")], []));
+    for block in convert("# A\n\na\n\n## B\n\n* # C\n", &options).blocks {
+        document.push(block);
+    }
+    assert_same(
+        &document.finish().unwrap(),
+        "== Chapter\n\n=== A\n\na\n\n==== B\n\n* {empty}\n+\n[discrete]\n=== C\n",
+    );
+}
+
+#[test]
+fn test_smart_punctuation() {
+    let markdown = "\"a\" -- it's...\n\n    \"b\" --\n";
+    assert_converts_to(markdown, "+\"a\" -- it's...+\n\n----\n\"b\" --\n----\n");
+    let mut options = Options::default();
+    options.smart_punctuation = true;
+    assert_same(
+        &to_graph(markdown, &options).unwrap(),
+        "\u{201c}a\u{201d} \u{2013} it\u{2019}s\u{2026}\n\n----\n\"b\" --\n----\n",
+    );
+}
+
+#[test]
+fn test_image_directory() {
+    let mut options = Options::default();
+    options.image_directory = "one".to_string();
+    assert_same(
+        &to_graph("![a](b.png)\n\nc ![d](../e.png)\n", &options).unwrap(),
+        "image::one/b.png[a]\n\nc image:one/../e.png[d]\n",
+    );
+}
+
+/// A poem, and a code block that is taken out, in a list too; the rest stay as they are
+#[test]
+fn test_code_block_hook() {
+    let markdown = "```verse Me\na *b*\n  c\n```\n\n* d\n\n  ```none\n  e\n  ```\n\n```\nf\n```\n";
+    let options = Options::default();
+    let mut seen = vec![];
+    let converted = convert_with(markdown, &options, |block| {
+        seen.push((block.info.to_string(), block.code.to_string(), block.line));
+        match block.language()? {
+            "verse" => {
+                let (first, second) = block.code.trim_end().split_once('\n').unwrap();
+                let mut poem = inlines(first, block.line + 1, &options);
+                poem.push(Inline::text("\n  "));
+                poem.extend(inlines(second, block.line + 2, &options));
+                Some(vec![Block::verse(poem), Block::thematic_break()])
+            }
+            "none" => Some(vec![]),
+            _ => None,
+        }
+    });
+    let of = |info: &str, code: &str, line| (info.to_string(), code.to_string(), line);
+    assert_eq!(
+        seen,
+        [
+            of("verse Me", "a *b*\n  c\n", 1),
+            of("none", "e\n", 8),
+            of("", "f\n", 12)
+        ]
+    );
+    let mut document = DocumentBuilder::new();
+    for block in converted.blocks {
+        document.push(block);
+    }
+    assert_same(
+        &document.finish().unwrap(),
+        "[verse]\n____\na _b_\n  c\n____\n\n'''\n\n* d\n\n----\nf\n----\n",
+    );
+}
+
+/// A caller can change the events
+#[test]
+fn test_events() {
+    use asciidocr_markdown::pulldown_cmark::Event;
+    let options = Options::default();
+    let shouted = |markdown| {
+        events(markdown, 1, &options)
+            .into_iter()
+            .map(|(event, line)| match event {
+                Event::Text(text) => (Event::Text(text.to_uppercase().into()), line),
+                event => (event, line),
+            })
+    };
+    let mut document = DocumentBuilder::new();
+    for block in convert_events(shouted("a[^1]\n\n[^1]: *b*\n"), &options, |_| None).blocks {
+        document.push(block);
+    }
+    document.push(Block::paragraph(inlines_of_events(
+        shouted("c[^1]\n\nd\n\n[^1]: e\n"),
+        &options,
+    )));
+    assert_same(
+        &document.finish().unwrap(),
+        "Afootnote:[_B_]\n\nCfootnote:[E] D\n",
+    );
+}
+
+/// A book of several files: each has its own images, footnotes and poems, under a heading from
+/// somewhere else
+#[test]
+fn test_book() {
+    use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
+
+    let directory = tempfile::tempdir().unwrap();
+    let mut book = DocumentBuilder::new();
+    book.title([Inline::text("Book")]).author("Jane Doe", None);
+    book.attribute("doctype", "book");
+    book.base_directory(directory.path());
+    use_github_ids(&mut book);
+    for (name, width) in [("one", 20), ("two", 30)] {
+        std::fs::create_dir(directory.path().join(name)).unwrap();
+        let picture = directory.path().join(name).join("a b.png");
+        image::RgbImage::new(width, 10).save(picture).unwrap();
+
+        let mut options = Options::default();
+        options.first_heading_is_title = false;
+        options.shift_headings = 1;
+        options.image_directory = name.to_string();
+        let markdown = format!(
+            "# Notes\n\n{name}[^1]\n\n![p](a%20b.png)\n\n[^1]: note {name}\n\n```verse\n{name}\n```\n"
+        );
+        let blocks = convert_with(&markdown, &options, |block| {
+            Some(vec![Block::verse(inlines(
+                block.code,
+                block.line + 1,
+                &options,
+            ))])
+        });
+        book.push(Block::section(1, [Inline::text(name)], blocks.blocks));
+    }
+    let graph = book.finish().unwrap();
+    let chapter = |name: &str| {
+        format!(
+            "== {name}\n\n=== Notes\n\n{name}footnote:[note {name}]\n\n\
+             image::{name}/a b.png[p]\n\n[verse]\n____\n{name}\n____\n\n"
+        )
+    };
+    let header = "= Book\nJane Doe\n:doctype: book\n\n";
+    assert_same(
+        &graph,
+        &format!("{header}{}{}", chapter("one"), chapter("two")),
+    );
+
+    let docx = render_docx_to_bytes(&graph, &DocxOptions::default()).unwrap();
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(docx)).unwrap();
+    let pictures = archive
+        .file_names()
+        .filter(|name| name.as_ref().unwrap().ends_with(".png"))
+        .count();
+    assert_eq!(pictures, 2);
 }
 
 /// Markup nested too deeply for the backends is only its text, however much there is of it at once

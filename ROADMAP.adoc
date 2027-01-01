@@ -1403,7 +1403,7 @@ real user, so that problems with the API show before it is finished.)
 .. (Done) lists and task lists
 .. (Done) code blocks, quotes, breaks and images
 .. (Done) tables
-. The converter's options (shifted headings, smart punctuation, images'
+. (Done) The converter's options (shifted headings, smart punctuation, images'
   directories, the hook for code blocks), then a book made from several files
 . A trial in `bart`, with a path dependency, before the API is released
 . Documentation, examples and release
