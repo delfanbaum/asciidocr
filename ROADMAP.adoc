@@ -1380,7 +1380,7 @@ tested together.
 * [x] crates.io can't be told to trust the workflow for a crate that doesn't
   exist, so its first version was published by hand, ahead of 0.8 (0.7.2, nearly
   empty)
-* [ ] Have crates.io trust `crates-release.yaml` for `asciidocr-markdown` too,
+* [x] Have crates.io trust `crates-release.yaml` for `asciidocr-markdown` too,
   before 0.8 is released
 
 === Order
