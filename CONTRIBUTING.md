@@ -110,3 +110,9 @@ coding agents, but it's useful to anyone.
   easier to review than one large one.
 * Branch (also fork), and open a pull request into `main`.
 * Don't bump the version please and thanks; the maintainer does that at release.
+
+For the maintainer (and their agents): bump the version on the branch *before* opening its pull
+request. It is in two places in the root `Cargo.toml`, which have to be the same:
+
+* `version` in `[workspace.package]`, which all the crates here share
+* the `version` of `asciidocr` in `[workspace.dependencies]`, which `asciidocr-markdown` depends on
