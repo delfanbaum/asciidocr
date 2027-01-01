@@ -2,8 +2,8 @@
 //! and others) can write it.
 //!
 //! **This is in development, and experimental**: it can change in any release, and will until at
-//! least 1.0. So far it converts headings, paragraphs, formatting and links. Anything else is left
-//! out, and reported with [`log::warn!`].
+//! least 1.0. So far it converts headings, paragraphs, formatting, links and footnotes. Anything
+//! else is left out, and reported with [`log::warn!`].
 //!
 //! ```
 //! use asciidocr::backends::htmlbook::render_htmlbook_embedded;
@@ -46,6 +46,10 @@
 //! - **Links** to a fragment (`#leading-lights`) are cross references. Their IDs are those GitHub
 //!   gives headings, as long as the title only has letters, numbers, hyphens and spaces or
 //!   punctuation next to a letter: `Bells & Horns` is `bells-horns` here and `bells--horns` there.
+//! - **Footnotes** go where their marks are. They hold only text, so one with several paragraphs, or
+//!   a list, is made one paragraph, with a warning, and a footnote in a footnote is left out. If two
+//!   marks are for one footnote, it is there twice. Each call to [`convert`] has footnotes of its
+//!   own, so several files can use the same labels.
 //! - **HTML** is left out, with a warning, except for comments, which are just left out.
 //! - **Front matter** isn't read. Take it off first.
 
@@ -100,7 +104,8 @@ pub fn to_graph(markdown: &str, options: &Options) -> Result<Asg, BuildError> {
 
 /// Converts Markdown to a title and blocks, to make a document with
 pub fn convert(markdown: &str, options: &Options) -> Converted {
-    convert::Converter::new(markdown, options).convert()
+    let notes = convert::Converter::new(markdown, options).read_notes();
+    convert::Converter::new(markdown, options).convert(notes)
 }
 
 /// Has a document's sections get IDs like those that GitHub gives headings, which links in Markdown

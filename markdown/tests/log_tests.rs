@@ -26,11 +26,27 @@ fn test_warnings() {
                 "Line 6: Unable to find xref: f",
             ],
         ),
+        ("a[^1] b[^1]\n\n[^1]: c\n", vec![]),
         (
-            "a[^1]\n\n[^1]: b\n",
+            "a[^1]\n\n[^1]: b\n\n    c\n",
+            vec!["Line 3: The footnote [^1] is made one paragraph, as it can only be text"],
+        ),
+        (
+            "a[^1]\n\n[^1]:\n    * b\n",
+            vec!["Line 3: The footnote [^1] is made one paragraph, as it can only be text"],
+        ),
+        (
+            "a[^1] b[^2]\n\n[^1]: c[^2]\n[^2]: d <b>\n",
             vec![
-                "Line 1: A footnote can't be converted yet; leaving out [^1]",
-                "Line 3: A footnote can't be converted yet; leaving it out",
+                "Line 3: A footnote can't be in another; leaving out [^2]",
+                "Line 4: HTML can't be converted; leaving out <b>",
+            ],
+        ),
+        (
+            "a[^1]\n\n[^1]: b\n[^1]: c\n[^D]: e\n",
+            vec![
+                "Line 4: There is another footnote [^1] before this one; leaving it out",
+                "Line 5: Nothing refers to the footnote [^D]; leaving it out",
             ],
         ),
         (

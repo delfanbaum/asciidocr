@@ -88,6 +88,44 @@ fn test_links_to_headings() {
     );
 }
 
+#[rstest]
+#[case::after("a[^1].\n\n[^1]: b *c*\n", "afootnote:[b _c_].\n")]
+#[case::before("[^x]: b\n\na[^x]\n", "afootnote:[b]\n")]
+#[case::in_order_of_marks("a[^2] b[^1]\n\n[^1]: c\n[^2]: d\n", "afootnote:[d] bfootnote:[c]\n")]
+#[case::case_of_label("a[^B]\n\n[^b]: c\n", "afootnote:[c]\n")]
+#[case::twice("a[^1] b[^1]\n\n[^1]: c\n", "afootnote:[c] bfootnote:[c]\n")]
+#[case::undefined("a[^1]\n", "a[^1]\n")]
+#[case::in_headings(
+    "# T[^1]\n\n## A[^2]\n\n[^1]: b\n[^2]: c\n",
+    "= Tfootnote:[b]\n\n== Afootnote:[c]\n"
+)]
+#[case::paragraphs("a[^1]\n\n[^1]: b\n\n    c\n", "afootnote:[b c]\n")]
+#[case::list(
+    "a[^1]\n\n[^1]: b\n\n    * c\n      * d\n    * e\n",
+    "afootnote:[b c d e]\n"
+)]
+#[case::in_a_footnote("a[^1]\n\n[^1]: b[^2]c\n[^2]: d\n", "afootnote:[bc]\n")]
+#[case::between_paragraphs("a[^1]\n\n[^1]: b\n\nc\n", "afootnote:[b]\n\nc\n")]
+#[case::in_something_left_out("a[^1]\n\n> [^1]: b\n", "afootnote:[b]\n")]
+fn test_footnotes(#[case] markdown: &str, #[case] adoc: &str) {
+    assert_converts_to(markdown, adoc);
+}
+
+/// Each file's footnotes are its own
+#[test]
+fn test_footnotes_of_several_files() {
+    let mut document = DocumentBuilder::new();
+    for file in ["a[^1]\n\n[^1]: b\n", "c[^1]\n\n[^1]: d\n"] {
+        for block in convert(file, &Options::default()).blocks {
+            document.push(block);
+        }
+    }
+    assert_same(
+        &document.finish().unwrap(),
+        "afootnote:[b]\n\ncfootnote:[d]\n",
+    );
+}
+
 /// IDs are settled over all the files of a book
 #[test]
 fn test_several_files() {

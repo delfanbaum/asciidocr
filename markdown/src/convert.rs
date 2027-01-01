@@ -1,5 +1,6 @@
 //! From Markdown's events to blocks and inlines
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use asciidocr::graph::build::{Block, Inline};
@@ -24,7 +25,22 @@ pub(crate) struct Converter<'a> {
     lines: Vec<usize>,
     options: &'a Options,
     converted: Converted,
+    /// The footnotes, by their label in lowercase (its case doesn't count)
+    notes: HashMap<String, Note>,
+    /// A footnote is being read, which can't have one of its own
+    in_note: bool,
 }
+
+/// A footnote's definition
+struct Note {
+    inlines: Vec<Inline>,
+    label: String,
+    line: usize,
+    is_used: bool,
+}
+
+/// The footnotes in a document
+pub(crate) struct Notes(HashMap<String, Note>);
 
 /// A span or link that hasn't ended
 enum Open {
@@ -42,6 +58,8 @@ enum Open {
         address: String,
         line: usize,
     },
+    /// A block in a footnote, which only keeps its text
+    Block,
     /// Something that is left out, with what is in it
     LeftOut,
 }
@@ -58,10 +76,14 @@ impl<'a> Converter<'a> {
             lines: std::iter::once(0).chain(after_newlines).collect(),
             options,
             converted: Converted::default(),
+            notes: HashMap::new(),
+            in_note: false,
         }
     }
 
-    pub(crate) fn convert(mut self) -> Converted {
+    /// Converts the document, given the footnotes that [`read_notes`](Self::read_notes) found in it
+    pub(crate) fn convert(mut self, notes: Notes) -> Converted {
+        self.notes = notes.0;
         while let Some((event, place)) = self.events.next() {
             let line = self.line(&place);
             match event {
@@ -74,6 +96,8 @@ impl<'a> Converter<'a> {
                 }
                 Event::Start(Tag::Heading { level, .. }) => self.heading(level, line),
                 Event::Start(Tag::HtmlBlock) => self.html_block(line),
+                // (read already)
+                Event::Start(tag @ Tag::FootnoteDefinition(_)) => self.skip(tag.to_end()),
                 Event::Start(tag) => {
                     warn!(
                         "Line {line}: {} can't be converted yet; leaving it out",
@@ -88,7 +112,62 @@ impl<'a> Converter<'a> {
                 _ => {}
             }
         }
+        let mut unused: Vec<&Note> = self.notes.values().filter(|note| !note.is_used).collect();
+        unused.sort_by_key(|note| note.line);
+        for Note { line, label, .. } in unused {
+            warn!("Line {line}: Nothing refers to the footnote [^{label}]; leaving it out");
+        }
         self.converted
+    }
+
+    /// Reads only the footnotes, which can come after what refers to them
+    pub(crate) fn read_notes(mut self) -> Notes {
+        while let Some((event, place)) = self.events.next() {
+            if let Event::Start(Tag::FootnoteDefinition(label)) = event {
+                let line = self.line(&place);
+                self.note(&label, line);
+            }
+        }
+        Notes(self.notes)
+    }
+
+    /// Reads the footnote that just started
+    fn note(&mut self, label: &str, line: usize) {
+        let in_note = std::mem::replace(&mut self.in_note, true);
+        let (inlines, is_one_paragraph) = self.text();
+        self.in_note = in_note;
+        let key = label.to_lowercase();
+        if self.notes.contains_key(&key) {
+            warn!(
+                "Line {line}: There is another footnote [^{label}] before this one; leaving it out"
+            );
+            return;
+        }
+        if !is_one_paragraph {
+            warn!(
+                "Line {line}: The footnote [^{label}] is made one paragraph, as it can only be text"
+            );
+        }
+        let note = Note {
+            inlines,
+            label: label.to_string(),
+            line,
+            is_used: false,
+        };
+        self.notes.insert(key, note);
+    }
+
+    /// The footnote that something refers to, in the place of its mark. Another reference to it
+    /// repeats it
+    fn note_for(&mut self, label: &str, line: usize) -> Option<Inline> {
+        if self.in_note {
+            warn!("Line {line}: A footnote can't be in another; leaving out [^{label}]");
+            return None;
+        }
+        // (without a definition, it is text, and doesn't get here)
+        let note = self.notes.get_mut(&label.to_lowercase())?;
+        note.is_used = true;
+        Some(Inline::footnote(note.inlines.clone()).at_line(line))
     }
 
     fn push(&mut self, block: Block, line: usize) {
@@ -153,15 +232,27 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// The text of the block that just started, up to its end
+    /// The text of the paragraph or heading that just started, up to its end
     fn inlines(&mut self) -> Vec<Inline> {
+        self.text().0
+    }
+
+    /// The text of what just started, up to its end, with a space between blocks if there are any in
+    /// it, and whether it is no more than a paragraph
+    fn text(&mut self) -> (Vec<Inline>, bool) {
+        let mut is_one_paragraph = true;
         // what is open, each with what came before it
         let mut open: Vec<(Open, Vec<Inline>)> = vec![];
         let mut inlines = vec![];
         while let Some((event, place)) = self.events.next() {
             let line = self.line(&place);
             match event {
+                Event::Start(Tag::HtmlBlock) => self.html_block(line),
+                Event::Start(Tag::FootnoteDefinition(label)) => self.note(&label, line),
                 Event::Start(tag) => {
+                    if is_block(&tag) && (tag != Tag::Paragraph || !inlines.is_empty()) {
+                        is_one_paragraph = false;
+                    }
                     open.push((start(tag, line), std::mem::take(&mut inlines)));
                 }
                 Event::End(_) => {
@@ -170,7 +261,12 @@ impl<'a> Converter<'a> {
                         break;
                     };
                     let inside = std::mem::replace(&mut inlines, before);
-                    if open.len() < MAX_DEPTH {
+                    if matches!(ended, Open::Block) {
+                        if !inlines.is_empty() && !inside.is_empty() {
+                            inlines.push(Inline::text(" "));
+                        }
+                        inlines.extend(inside);
+                    } else if open.len() < MAX_DEPTH {
                         inlines.extend(ended.around(inside));
                     } else {
                         inlines.extend(inside);
@@ -187,14 +283,31 @@ impl<'a> Converter<'a> {
                     }
                 }
                 Event::FootnoteReference(label) => {
-                    warn!("Line {line}: A footnote can't be converted yet; leaving out [^{label}]");
+                    inlines.extend(self.note_for(&label, line));
                 }
                 // (not in the syntax that is on, or not in a paragraph or heading)
                 _ => {}
             }
         }
-        inlines
+        (inlines, is_one_paragraph)
     }
+}
+
+/// Whether this is a block, rather than something in text
+fn is_block(tag: &Tag) -> bool {
+    matches!(
+        tag,
+        Tag::Paragraph
+            | Tag::Heading { .. }
+            | Tag::BlockQuote(_)
+            | Tag::CodeBlock(_)
+            | Tag::List(_)
+            | Tag::Item
+            | Tag::Table(_)
+            | Tag::TableHead
+            | Tag::TableRow
+            | Tag::TableCell
+    )
 }
 
 /// What starts in text
@@ -224,6 +337,7 @@ fn start(tag: Tag, line: usize) -> Open {
             },
             line,
         },
+        tag if is_block(&tag) => Open::Block,
         tag => {
             warn!(
                 "Line {line}: {} can't be converted yet; leaving it out",
@@ -249,7 +363,8 @@ impl Open {
             }
             .at_line(line),
             Open::Address { address, line } => Inline::link(&address, []).at_line(line),
-            Open::LeftOut => return None,
+            // (a block's text is put in with a space before it)
+            Open::Block | Open::LeftOut => return None,
         })
     }
 }
@@ -260,7 +375,6 @@ fn name_of(tag: &Tag) -> &'static str {
         Tag::BlockQuote(_) => "A block quote",
         Tag::CodeBlock(_) => "A code block",
         Tag::List(_) => "A list",
-        Tag::FootnoteDefinition(_) => "A footnote",
         Tag::Table(_) => "A table",
         Tag::Image { .. } => "An image",
         _ => "Something",

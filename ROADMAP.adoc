@@ -1294,7 +1294,7 @@ let asg = document.finish()?;
   lines. Rows that don't have a cell for each column are an error, as their cells
   would end up in other rows
 * [ ] Constructors for lists (start number, checkboxes), source blocks (their
-  language), quotes, breaks, block images and footnotes
+  language), quotes, breaks and block images (footnotes are done)
 * [x] An error type in `errors.rs`
 * [x] Document the module in `lib.rs`, and say that it is experimental
 * [x] Say in the module's documentation, and in `Location`'s, that a built
@@ -1336,7 +1336,8 @@ footnote numbers are settled across all of them.
 * Footnotes' definitions are often after their references, so the converter
   reads the whole text before it builds. Our footnotes hold text only, so a
   definition with several paragraphs or a list in it is joined into one, with a
-  warning. A second reference to a footnote repeats it
+  warning. A second reference to a footnote repeats it. A footnote in another is
+  left out, and so is one that nothing refers to, with a warning
 * Fragments in Markdown are usually written as GitHub makes them
   (`#leading-lights`), so the converter sets `idprefix` and `idseparator` to
   match. Titles with punctuation between spaces differ (`Bells & Horns` is
@@ -1394,7 +1395,7 @@ real user, so that problems with the API show before it is finished.)
   comparing its output with what the same document in AsciiDoc gives:
 .. (Done) the header and attributes, "no base directory", sections, paragraphs,
   inlines and links
-.. footnotes
+.. (Done) footnotes
 .. lists and task lists
 .. code blocks, quotes, breaks and images
 .. tables. If 0.8 is too big, these can wait for 0.8.1, with a warning when one is
