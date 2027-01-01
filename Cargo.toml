@@ -6,11 +6,11 @@ members = ["markdown", "python"]
 
 # shared by the crate, the Markdown converter and the Python package
 [workspace.package]
-version = "0.7.2"
+version = "0.8.0"
 
 # for the Markdown converter, which needs a version to be published (the same one as above)
 [workspace.dependencies]
-asciidocr = { path = ".", version = "0.7.2", default-features = false }
+asciidocr = { path = ".", version = "0.8.0", default-features = false }
 
 [package]
 name = "asciidocr"
