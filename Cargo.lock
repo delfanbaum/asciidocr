@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "asciidocr"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "anstyle",
  "anyhow",
@@ -167,7 +167,7 @@ dependencies = [
 
 [[package]]
 name = "asciidocr-python"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "asciidocr",
  "log",
