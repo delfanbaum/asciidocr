@@ -340,6 +340,7 @@ pub(crate) fn rows(places: &[Place]) -> Vec<Range<usize>> {
 }
 
 /// For each row, the cell that is in each column, if there is one
+#[cfg_attr(not(any(feature = "docx", feature = "term")), allow(dead_code))]
 pub(crate) fn grid(places: &[Place], columns: usize) -> Vec<Vec<Option<usize>>> {
     let rows = places.last().map_or(0, |place| place.row + 1);
     let mut grid = vec![vec![None; columns]; rows];
