@@ -1377,9 +1377,11 @@ tested together.
 * [x] `crates-release.yaml` published only the root crate.
   `cargo publish --workspace` publishes both, the library first, and leaves out
   `python/`, which says `publish = false`
-* [ ] crates.io can't be told to trust the workflow for a crate that doesn't
-  exist, so its first version is published by hand, with a token. Doing that
-  ahead of 0.8, with a nearly empty crate, also keeps the name
+* [x] crates.io can't be told to trust the workflow for a crate that doesn't
+  exist, so its first version was published by hand, ahead of 0.8 (0.7.2, nearly
+  empty)
+* [ ] Have crates.io trust `crates-release.yaml` for `asciidocr-markdown` too,
+  before 0.8 is released
 
 === Order
 
@@ -1406,7 +1408,7 @@ real user, so that problems with the API show before it is finished.)
 . (Done) The converter's options (shifted headings, smart punctuation, images'
   directories, the hook for code blocks), then a book made from several files
 . A trial in `bart`, with a path dependency, before the API is released
-. Documentation, examples and release
+. Documentation and examples (done), and release
 
 === 0.8.1: The builder in Python (M)
 
