@@ -111,6 +111,26 @@ fn test_footnotes(#[case] markdown: &str, #[case] adoc: &str) {
     assert_converts_to(markdown, adoc);
 }
 
+#[rstest]
+#[case::bullets("* a *b*\n  c\n* d\n", "* a _b_\nc\n* d\n")]
+#[case::numbers("1. a\n2. b\n", ". a\n. b\n")]
+#[case::start("3. a\n4. b\n", "[start=3]\n. a\n. b\n")]
+#[case::nested("* a\n  * b\n    * c\n* d\n", "* a\n** b\n*** c\n* d\n")]
+#[case::nested_numbers("1. a\n   1. b\n      1. c\n2. d\n", ". a\n.. b\n... c\n. d\n")]
+#[case::mixed("* a\n  1. b\n     * c\n", "* a\n. b\n** c\n")]
+#[case::paragraphs("* a\n\n  b\n\n* c\n", "* a\n+\nb\n\n* c\n")]
+#[case::list_then_paragraph("* a\n  * b\n\n  c\n", "* a\n** b\n\n+\nc\n")]
+#[case::tasks("- [x] a\n- [ ] *b*\n- c\n", "* [x] a\n* [ ] _b_\n* c\n")]
+#[case::tasks_apart("- [x] a\n\n- [ ] b\n\n  c\n", "* [x] a\n* [ ] b\n+\nc\n")]
+#[case::heading("* a\n\n  ## b\n", "* a\n+\n[discrete]\n== b\n")]
+#[case::heading_first("* # a\n  b\n", "* {empty}\n+\n[discrete]\n== a\n+\nb\n")]
+#[case::comment("* a\n  <!-- b -->\n* c\n\n  <!-- d -->\n", "* a\n\n* c\n")]
+#[case::footnote("* a[^1]\n\n  [^1]: b\n", "* afootnote:[b]\n")]
+#[case::in_a_section("## A\n\n* b\n\nc\n", "== A\n\n* b\n\nc\n")]
+fn test_lists(#[case] markdown: &str, #[case] adoc: &str) {
+    assert_converts_to(markdown, adoc);
+}
+
 /// Each file's footnotes are its own
 #[test]
 fn test_footnotes_of_several_files() {
@@ -149,13 +169,45 @@ fn test_several_files() {
     );
 }
 
-/// Markup nested too deeply for the backends is only its text
+/// Markup nested too deeply for the backends is only its text, however much there is of it at once
 #[test]
 fn test_deep_nesting() {
-    use asciidocr::backends::htmlbook::render_htmlbook_embedded;
-    let markdown = format!("{}x{}", "*a **b ".repeat(5_000), "** *".repeat(5_000));
-    let graph = to_graph(&markdown, &Options::default()).unwrap();
-    assert!(render_htmlbook_embedded(&graph).unwrap().contains('x'));
+    use asciidocr::backends::asciidoctor::render_asciidoctor_html;
+    use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
+    use asciidocr::backends::htmlbook::render_htmlbook;
+
+    let nested = |text: &str| {
+        (0..20).fold(text.to_string(), |text, depth| match depth % 2 {
+            0 => format!("*a {text} a*"),
+            _ => format!("__b {text} b__"),
+        })
+    };
+    let headings = "# a\n\n## b\n\n### c\n\n#### d\n\n##### e\n\n";
+    for (markdown, innermost) in [
+        (
+            format!("{}x{}", "*a **b ".repeat(5_000), "** *".repeat(5_000)),
+            "x",
+        ),
+        (nested("x"), "x"),
+        (format!("{}x", "* ".repeat(2_000)), "x"),
+        (format!("{}x", "1. ".repeat(2_000)), "x"),
+        (
+            format!(
+                "{headings}{}{}\n\n[^1]: {}\n",
+                "* ".repeat(8),
+                nested("x[^1]"),
+                nested("y")
+            ),
+            "y",
+        ),
+    ] {
+        let mut options = Options::default();
+        options.first_heading_is_title = false;
+        let graph = to_graph(&markdown, &options).unwrap();
+        assert!(render_htmlbook(&graph).unwrap().contains(innermost));
+        assert!(render_asciidoctor_html(&graph).unwrap().contains(innermost));
+        render_docx_to_bytes(&graph, &DocxOptions::default()).unwrap();
+    }
 }
 
 #[test]

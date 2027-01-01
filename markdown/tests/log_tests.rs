@@ -20,9 +20,9 @@ fn test_warnings() {
         ),
         ("a <!-- b -->\n\n<!-- c -->\n", vec![]),
         (
-            "a\n\n* b\n  * c\n\nd [e](#f)\n",
+            "a\n\n> b\n> c\n\nd [e](#f)\n",
             vec![
-                "Line 3: A list can't be converted yet; leaving it out",
+                "Line 3: A block quote can't be converted yet; leaving it out",
                 "Line 6: Unable to find xref: f",
             ],
         ),
@@ -48,6 +48,10 @@ fn test_warnings() {
                 "Line 4: There is another footnote [^1] before this one; leaving it out",
                 "Line 5: Nothing refers to the footnote [^D]; leaving it out",
             ],
+        ),
+        (
+            "* * * * * * * * 1. a\n",
+            vec!["Line 1: A list in 8 others is made a paragraph"],
         ),
         (
             "![a](b.png)\n",

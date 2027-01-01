@@ -1,9 +1,10 @@
 //! From Markdown's events to blocks and inlines
 
 use std::collections::HashMap;
+use std::iter::Peekable;
 use std::ops::Range;
 
-use asciidocr::graph::build::{Block, Inline};
+use asciidocr::graph::build::{Block, Inline, ListItem};
 use log::warn;
 use pulldown_cmark::{
     Event, HeadingLevel, LinkType, OffsetIter, Options as Syntax, Parser, Tag, TagEnd,
@@ -14,19 +15,25 @@ use crate::{Converted, Options};
 /// The deepest level a section can have
 const MAX_LEVEL: usize = 5;
 
-/// How many spans can be inside each other. Any deeper ones are only their text: the backends
-/// call themselves for each, and nobody writes this many
-const MAX_DEPTH: usize = 50;
+/// How many lists can be inside each other. A deeper one is made a paragraph. The HTML backends'
+/// templates can only go so deep, and what is in the lists counts too
+const MAX_LISTS: usize = 8;
+
+/// How many spans can be inside each other, for the same reason. Any deeper ones are only their
+/// text. (A footnote's are counted apart, so there can be twice as many)
+const MAX_SPANS: usize = 6;
 
 /// Reads a document's events and makes what they stand for
 pub(crate) struct Converter<'a> {
-    events: OffsetIter<'a>,
+    events: Peekable<OffsetIter<'a>>,
     /// Where each line starts
     lines: Vec<usize>,
     options: &'a Options,
     converted: Converted,
     /// The footnotes, by their label in lowercase (its case doesn't count)
     notes: HashMap<String, Note>,
+    /// How many lists are open
+    depth: usize,
     /// A footnote is being read, which can't have one of its own
     in_note: bool,
 }
@@ -72,11 +79,14 @@ impl<'a> Converter<'a> {
             | Syntax::ENABLE_TASKLISTS;
         let after_newlines = markdown.match_indices('\n').map(|(newline, _)| newline + 1);
         Converter {
-            events: Parser::new_ext(markdown, syntax).into_offset_iter(),
+            events: Parser::new_ext(markdown, syntax)
+                .into_offset_iter()
+                .peekable(),
             lines: std::iter::once(0).chain(after_newlines).collect(),
             options,
             converted: Converted::default(),
             notes: HashMap::new(),
+            depth: 0,
             in_note: false,
         }
     }
@@ -86,30 +96,8 @@ impl<'a> Converter<'a> {
         self.notes = notes.0;
         while let Some((event, place)) = self.events.next() {
             let line = self.line(&place);
-            match event {
-                Event::Start(Tag::Paragraph) => {
-                    let inlines = self.inlines();
-                    // (all of it can have been left out)
-                    if !inlines.is_empty() {
-                        self.push(Block::paragraph(inlines), line);
-                    }
-                }
-                Event::Start(Tag::Heading { level, .. }) => self.heading(level, line),
-                Event::Start(Tag::HtmlBlock) => self.html_block(line),
-                // (read already)
-                Event::Start(tag @ Tag::FootnoteDefinition(_)) => self.skip(tag.to_end()),
-                Event::Start(tag) => {
-                    warn!(
-                        "Line {line}: {} can't be converted yet; leaving it out",
-                        name_of(&tag)
-                    );
-                    self.skip(tag.to_end());
-                }
-                Event::Rule => {
-                    warn!("Line {line}: A rule can't be converted yet; leaving it out");
-                }
-                // (the rest only comes in something that started)
-                _ => {}
+            if let Some(block) = self.block(event, line) {
+                self.converted.blocks.push(block);
             }
         }
         let mut unused: Vec<&Note> = self.notes.values().filter(|note| !note.is_used).collect();
@@ -134,7 +122,7 @@ impl<'a> Converter<'a> {
     /// Reads the footnote that just started
     fn note(&mut self, label: &str, line: usize) {
         let in_note = std::mem::replace(&mut self.in_note, true);
-        let (inlines, is_one_paragraph) = self.text();
+        let (inlines, is_one_paragraph) = self.text(Until::End);
         self.in_note = in_note;
         let key = label.to_lowercase();
         if self.notes.contains_key(&key) {
@@ -170,8 +158,116 @@ impl<'a> Converter<'a> {
         Some(Inline::footnote(note.inlines.clone()).at_line(line))
     }
 
-    fn push(&mut self, block: Block, line: usize) {
-        self.converted.blocks.push(block.at_line(line));
+    /// The block that this event starts, if there is one and it isn't left out
+    fn block(&mut self, event: Event, line: usize) -> Option<Block> {
+        let block = match event {
+            Event::Start(Tag::Paragraph) => {
+                let inlines = self.inlines();
+                // (all of it can have been left out)
+                (!inlines.is_empty()).then(|| Block::paragraph(inlines))
+            }
+            Event::Start(Tag::Heading { level, .. }) => self.heading(level, line),
+            Event::Start(Tag::List(start)) => Some(self.list(start, line)),
+            Event::Start(Tag::HtmlBlock) => {
+                self.html_block(line);
+                None
+            }
+            Event::Start(tag @ Tag::FootnoteDefinition(_)) => {
+                // (read already)
+                self.skip(tag.to_end());
+                None
+            }
+            Event::Start(tag) => {
+                warn!(
+                    "Line {line}: {} can't be converted yet; leaving it out",
+                    name_of(&tag)
+                );
+                self.skip(tag.to_end());
+                None
+            }
+            Event::Rule => {
+                warn!("Line {line}: A rule can't be converted yet; leaving it out");
+                None
+            }
+            // (the rest only comes in something that started)
+            _ => None,
+        };
+        block.map(|block| block.at_line(line))
+    }
+
+    /// The list that just started; a numbered one has the number it starts with
+    fn list(&mut self, start: Option<u64>, line: usize) -> Block {
+        if self.depth == MAX_LISTS {
+            warn!("Line {line}: A list in {MAX_LISTS} others is made a paragraph");
+            return Block::paragraph(self.inlines());
+        }
+        self.depth += 1;
+        let mut items = vec![];
+        while let Some((event, place)) = self.events.next() {
+            match event {
+                Event::Start(Tag::Item) => {
+                    let line = self.line(&place);
+                    items.push(self.item().at_line(line));
+                }
+                // the list's own
+                _ => break,
+            }
+        }
+        self.depth -= 1;
+        match start {
+            // (Markdown's numbers have nine digits at most, so they fit)
+            Some(start) => Block::numbered_list(i32::try_from(start).unwrap_or(1), items),
+            None => Block::list(items),
+        }
+    }
+
+    /// The list item that just started. Its text is its first paragraph, which isn't in one if
+    /// there are no blank lines in the list
+    fn item(&mut self) -> ListItem {
+        let mut is_checked = self.checkbox();
+        let mut text = vec![];
+        let mut blocks = vec![];
+        loop {
+            let inlines = self.text(Until::Block).0;
+            if !inlines.is_empty() {
+                if text.is_empty() && blocks.is_empty() {
+                    text = inlines;
+                } else {
+                    blocks.push(Block::paragraph(inlines));
+                }
+            }
+            let Some((event, place)) = self.events.next() else {
+                break;
+            };
+            match event {
+                Event::End(_) => break,
+                Event::Start(Tag::Paragraph) if text.is_empty() && blocks.is_empty() => {
+                    is_checked = is_checked.or(self.checkbox());
+                    text = self.inlines();
+                }
+                event => {
+                    let line = self.line(&place);
+                    blocks.extend(self.block(event, line));
+                }
+            }
+        }
+        let item = ListItem::new(text, blocks);
+        match is_checked {
+            Some(is_checked) => item.with_checkbox(is_checked),
+            None => item,
+        }
+    }
+
+    /// Whether the checkbox that comes next is checked, if one does
+    fn checkbox(&mut self) -> Option<bool> {
+        match self.events.peek() {
+            Some((Event::TaskListMarker(is_checked), _)) => {
+                let is_checked = *is_checked;
+                self.events.next();
+                Some(is_checked)
+            }
+            _ => None,
+        }
     }
 
     /// The line that something starts on, counting from 1
@@ -179,15 +275,17 @@ impl<'a> Converter<'a> {
         self.lines.partition_point(|start| *start <= place.start)
     }
 
-    fn heading(&mut self, level: HeadingLevel, line: usize) {
+    /// A section, or, in a list, which can't have those, only a heading. None if it's the title
+    fn heading(&mut self, level: HeadingLevel, line: usize) -> Option<Block> {
         let title = self.inlines();
         let written = level as usize;
         let mut level = written;
         if self.options.first_heading_is_title {
             if level == 1 {
-                if self.converted.title.is_none() && self.converted.blocks.is_empty() {
+                let is_first = self.converted.title.is_none() && self.converted.blocks.is_empty();
+                if is_first && self.depth == 0 {
                     self.converted.title = Some(title);
-                    return;
+                    return None;
                 }
                 warn!("Line {line}: A # heading that isn't the title is taken for a ##");
             }
@@ -197,7 +295,11 @@ impl<'a> Converter<'a> {
             warn!("Line {line}: A heading with level {written} is taken for one with {MAX_LEVEL}");
             level = MAX_LEVEL;
         }
-        self.push(Block::section(level, title, []), line);
+        Some(if self.depth == 0 {
+            Block::section(level, title, [])
+        } else {
+            Block::heading(level, title)
+        })
     }
 
     /// HTML between blocks: dropped, and reported unless it is only comments
@@ -234,17 +336,31 @@ impl<'a> Converter<'a> {
 
     /// The text of the paragraph or heading that just started, up to its end
     fn inlines(&mut self) -> Vec<Inline> {
-        self.text().0
+        self.text(Until::End).0
     }
 
-    /// The text of what just started, up to its end, with a space between blocks if there are any in
-    /// it, and whether it is no more than a paragraph
-    fn text(&mut self) -> (Vec<Inline>, bool) {
+    /// The text of what just started, with a space between blocks if there are any in it, and
+    /// whether it is no more than a paragraph
+    fn text(&mut self, until: Until) -> (Vec<Inline>, bool) {
         let mut is_one_paragraph = true;
         // what is open, each with what came before it
         let mut open: Vec<(Open, Vec<Inline>)> = vec![];
         let mut inlines = vec![];
-        while let Some((event, place)) = self.events.next() {
+        // how many of those that are open aren't blocks
+        let mut spans = 0;
+        loop {
+            if until == Until::Block
+                && open.is_empty()
+                && self
+                    .events
+                    .peek()
+                    .is_some_and(|(event, _)| ends_text(event))
+            {
+                break;
+            }
+            let Some((event, place)) = self.events.next() else {
+                break;
+            };
             let line = self.line(&place);
             match event {
                 Event::Start(Tag::HtmlBlock) => self.html_block(line),
@@ -253,7 +369,11 @@ impl<'a> Converter<'a> {
                     if is_block(&tag) && (tag != Tag::Paragraph || !inlines.is_empty()) {
                         is_one_paragraph = false;
                     }
-                    open.push((start(tag, line), std::mem::take(&mut inlines)));
+                    let started = start(tag, line);
+                    if !matches!(started, Open::Block) {
+                        spans += 1;
+                    }
+                    open.push((started, std::mem::take(&mut inlines)));
                 }
                 Event::End(_) => {
                     let Some((ended, before)) = open.pop() else {
@@ -266,10 +386,13 @@ impl<'a> Converter<'a> {
                             inlines.push(Inline::text(" "));
                         }
                         inlines.extend(inside);
-                    } else if open.len() < MAX_DEPTH {
-                        inlines.extend(ended.around(inside));
                     } else {
-                        inlines.extend(inside);
+                        spans -= 1;
+                        if spans < MAX_SPANS || matches!(ended, Open::LeftOut) {
+                            inlines.extend(ended.around(inside));
+                        } else {
+                            inlines.extend(inside);
+                        }
                     }
                 }
                 Event::Text(text) => inlines.push(Inline::text(&text)),
@@ -290,6 +413,25 @@ impl<'a> Converter<'a> {
             }
         }
         (inlines, is_one_paragraph)
+    }
+}
+
+/// Where to stop reading text
+#[derive(Clone, Copy, PartialEq)]
+enum Until {
+    /// At the end of what it is in, which is read too
+    End,
+    /// At that end, or a block, which aren't
+    Block,
+}
+
+/// Whether text that isn't in a paragraph stops here
+fn ends_text(event: &Event) -> bool {
+    match event {
+        Event::Start(Tag::HtmlBlock | Tag::FootnoteDefinition(_)) => true,
+        Event::Start(tag) => is_block(tag),
+        Event::End(_) | Event::Rule => true,
+        _ => false,
     }
 }
 
@@ -374,7 +516,6 @@ fn name_of(tag: &Tag) -> &'static str {
     match tag {
         Tag::BlockQuote(_) => "A block quote",
         Tag::CodeBlock(_) => "A code block",
-        Tag::List(_) => "A list",
         Tag::Table(_) => "A table",
         Tag::Image { .. } => "An image",
         _ => "Something",

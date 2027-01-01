@@ -2,8 +2,8 @@
 //! and others) can write it.
 //!
 //! **This is in development, and experimental**: it can change in any release, and will until at
-//! least 1.0. So far it converts headings, paragraphs, formatting, links and footnotes. Anything
-//! else is left out, and reported with [`log::warn!`].
+//! least 1.0. So far it converts headings, paragraphs, formatting, links, footnotes and lists.
+//! Anything else is left out, and reported with [`log::warn!`].
 //!
 //! ```
 //! use asciidocr::backends::htmlbook::render_htmlbook_embedded;
@@ -46,6 +46,9 @@
 //! - **Links** to a fragment (`#leading-lights`) are cross references. Their IDs are those GitHub
 //!   gives headings, as long as the title only has letters, numbers, hyphens and spaces or
 //!   punctuation next to a letter: `Bells & Horns` is `bells-horns` here and `bells--horns` there.
+//! - **Lists** keep the number they start with, and their checkboxes. As in AsciiDoc, a numbered list
+//!   in another has letters, and one in that has Roman numerals. A heading in a list is only a
+//!   heading, not a section.
 //! - **Footnotes** go where their marks are. They hold only text, so one with several paragraphs, or
 //!   a list, is made one paragraph, with a warning, and a footnote in a footnote is left out. If two
 //!   marks are for one footnote, it is there twice. Each call to [`convert`] has footnotes of its
