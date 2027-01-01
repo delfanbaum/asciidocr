@@ -1339,7 +1339,10 @@ footnote numbers are settled across all of them.
   warning. A second reference to a footnote repeats it
 * Fragments in Markdown are usually written as GitHub makes them
   (`#leading-lights`), so the converter sets `idprefix` and `idseparator` to
-  match
+  match. Titles with punctuation between spaces differ (`Bells & Horns` is
+  `bells--horns` on GitHub and `bells-horns` here)
+* After a title, `##` is a main section, and another `#` is taken for one too, with
+  a warning. A `#` is only the title if nothing but comments comes before it
 * Curly quotes and dashes are `pulldown-cmark`'s smart punctuation, as an option
 * Images are found from one base directory, so the converter makes each relative
   path from the directory of the file it is in. This needs nothing in the builder
@@ -1389,8 +1392,8 @@ real user, so that problems with the API show before it is finished.)
 . (Done) `markdown/`, nearly empty, and its CI
 . The builder and the converter together, a slice at a time, each checked by
   comparing its output with what the same document in AsciiDoc gives:
-.. the header and attributes, "no base directory", sections, paragraphs, inlines
-  and links
+.. (Done) the header and attributes, "no base directory", sections, paragraphs,
+  inlines and links
 .. footnotes
 .. lists and task lists
 .. code blocks, quotes, breaks and images
