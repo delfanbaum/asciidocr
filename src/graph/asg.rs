@@ -29,6 +29,17 @@ pub enum Doctype {
     Book,
 }
 
+impl Doctype {
+    /// The one that a value of the `doctype` attribute asks for, if it is supported
+    pub(crate) fn from_attribute(value: &str) -> Option<Self> {
+        match value {
+            "" | "article" => Some(Doctype::Article),
+            "book" => Some(Doctype::Book),
+            _ => None,
+        }
+    }
+}
+
 /// Abstract Syntax Graph used to represent an asciidoc document
 /// roughly meaning to follow the "official" schema:
 /// <https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang/-/blob/main/asg/schema.json>
@@ -68,8 +79,9 @@ pub struct Asg {
     pub(crate) inline_ids: HashSet<String>,
     #[serde(skip)]
     /// The directory the document is in, from which backends that read its targets (images)
-    /// find them; empty, for the current directory, if the document isn't a file
-    pub(crate) base_directory: PathBuf,
+    /// find them; empty, for the current directory, if the document isn't a file. With none, no
+    /// files are read
+    pub(crate) base_directory: Option<PathBuf>,
     #[serde(skip)]
     /// The files this document is made of, for cross references to them
     pub(crate) documents: Documents,
@@ -115,7 +127,7 @@ impl Asg {
             document_id: "".to_string(),
             document_id_hash: HashMap::new(),
             inline_ids: HashSet::new(),
-            base_directory: PathBuf::new(),
+            base_directory: None,
             documents: Documents::default(),
             blocks: vec![],
             location: vec![Location::default()],
@@ -146,6 +158,15 @@ impl Asg {
     fn consolidate(&mut self) {
         self.consolidate_locations();
         self.consolidate_xrefs();
+    }
+
+    /// Notes an attribute from the header that the document has a place of its own for: its
+    /// language, and what its table of contents is like. With no value, it is unset
+    pub(crate) fn note_header_attribute(&mut self, name: &str, value: Option<&str>) {
+        match name {
+            "lang" => self.language = value.map(str::to_string),
+            _ => self.toc.note(name, value),
+        }
     }
 
     pub(crate) fn add_header(&mut self, header: Header, attributes: &Attributes) {

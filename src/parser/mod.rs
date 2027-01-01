@@ -254,7 +254,7 @@ impl Parser {
     {
         self.reset();
         let mut asg = Asg::new();
-        asg.base_directory = self.origin_directory.clone();
+        asg.base_directory = Some(self.origin_directory.clone());
         if let Some(name) = self.origin_file.file_name() {
             asg.documents.add(std::path::Path::new(name));
         }

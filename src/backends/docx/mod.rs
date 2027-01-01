@@ -79,8 +79,8 @@ pub fn render_docx_to_bytes(
     options: &DocxOptions,
 ) -> Result<Vec<u8>, ConversionError> {
     let mut writer = writer::DocxWriter::new();
-    writer.set_base_directory(graph.base_directory.clone());
-    writer.set_skip_images(options.skip_images);
+    writer.set_skip_images(options.skip_images || graph.base_directory.is_none());
+    writer.set_base_directory(graph.base_directory.clone().unwrap_or_default());
     writer.set_cross_reference_targets(&graph.blocks);
     writer.add_inline_targets(&graph.inline_ids);
     writer.set_layout(graph);

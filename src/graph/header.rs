@@ -5,6 +5,7 @@ use serde::Serialize;
 use once_cell::sync::Lazy;
 use regex::Regex;
 
+use crate::graph::attributes::Attributes;
 use crate::graph::inlines::Inline;
 use crate::graph::location::Location;
 
@@ -84,6 +85,34 @@ impl Header {
             }
         }
         attributes
+    }
+
+    /// Takes what the document's attributes say about it. Without an author line (or if
+    /// `author_wins`), `author` and `email` name the author; `revnumber` and the like win over
+    /// the revision line
+    pub(crate) fn fill_in_from(&mut self, attributes: &Attributes, author_wins: bool) {
+        if (self.authors.is_none() || author_wins)
+            && let Some(author) = attributes.get("author")
+        {
+            let line = match attributes.get("email") {
+                Some(email) => format!("{author} <{email}>"),
+                None => author.to_string(),
+            };
+            self.authors = Some(Author::from_line(&line));
+        }
+        let mut revision = self.revision.clone().unwrap_or_default();
+        for (name, value) in [
+            ("revnumber", &mut revision.number),
+            ("revdate", &mut revision.date),
+            ("revremark", &mut revision.remark),
+        ] {
+            if let Some(set) = attributes.get(name) {
+                *value = set.to_string();
+            } else if attributes.is_unset(name) {
+                value.clear();
+            }
+        }
+        self.revision = Some(revision).filter(|revision| *revision != Revision::default());
     }
 
     pub(crate) fn is_empty(&self) -> bool {
