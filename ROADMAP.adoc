@@ -1230,8 +1230,9 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 
 Theme: let other programs build an ASG, so that they can use our backends, DOCX
 above all. A Markdown converter is the reference implementation, and gets
-Markdown the same manuscript (*decided* 2026-12-31). Nothing has been built yet;
-the design here is from reading the code.
+Markdown the same manuscript (*decided* 2026-12-31). A spike (2027-01-01, on the
+branch `0.8-builder-spike`) built a few documents by hand, and the design here
+has what it found.
 
 === Public ASG builder (L)
 
@@ -1261,9 +1262,19 @@ let asg = document.finish()?;
   say, `finish()` checks, with a `BuildError`
 * Blocks have an optional source line, for warnings
 * `Inline::text` takes text as it is to be read: `&copy;` typed into it stays
-  those six characters. The parser's text has character references in it, which
-  every backend reads as references, so the constructor has to encode `&`, and
-  each backend needs a test of it, code included
+  those six characters. An `&` that could start a character reference becomes a
+  node of its own, a reference to `&amp;`, with the rest as text after it, which
+  is how the parser has `+&amp;copy;+`. (`&amp;` inside the text would do for HTML,
+  but DOCX and `term` show a code block's text as it is.) Each backend needs a
+  test of it, code included
+* So one piece of text can be several nodes, and the module has an `Inline` and a
+  `Block` of its own, which hold the graph's
+* The HTML backends find a section's ID, label and kind by where it starts, which
+  sections from several files can share, and sections without a line don't have.
+  `finish()` gives each section a made-up column, its number in the document, so
+  that no two start in the same place. The line stays what the caller said, for
+  warnings. Giving the templates those details directly would be cleaner, but
+  changes both HTML backends; it can come later, as nobody has to know
 
 ==== Changes to the crate
 
@@ -1276,13 +1287,18 @@ let asg = document.finish()?;
   (`author`, `lastname`, ...), which the title page and running header use, and
   the base directory for images. Having none, so that no files are read, has to
   differ from the current directory, which an empty path means today
-* [ ] Tables: the parser works out columns, the header row and cells' alignment
-  from `cols` and the source's lines (`consolidate_table_info`). The builder needs
-  a way in that takes rows, a column's alignment and whether there is a header
+* [ ] `finish()` also sets how sections are numbered (`sectnums`), which the
+  parser does as it makes each one
+* [ ] Tables: the builder writes the columns' alignments as `cols`, and uses the
+  second half of `consolidate_table_info`, which doesn't look at the source's
+  lines. Rows that don't have a cell for each column are an error, as their cells
+  would end up in other rows
 * [ ] Constructors for lists (start number, checkboxes), source blocks (their
   language), quotes, breaks, block images and footnotes
 * [ ] An error type in `errors.rs`
 * [ ] Document the module in `lib.rs`, and say that it is experimental
+* [ ] Say in the module's documentation, and in `Location`'s, that a built
+  document's sections have made-up columns, which show in its JSON
 
 Strikethrough needs no new kind of span: a `Mark` with the `line-through` role is
 struck through, and not highlighted, in DOCX and HTML.
@@ -1361,7 +1377,7 @@ tested together.
 (Revised 2027-01-01: the converter is built along with the builder, as its first
 real user, so that problems with the API show before it is finished.)
 
-. Spike, in a branch: a heading, a paragraph with emphasis and a footnote, built
+. (Done) Spike, in a branch: a heading, a paragraph with emphasis and a footnote, built
   by hand and written as DOCX, to test the shape above. Also text with `&copy;`
   in it, in a paragraph and in code, in each backend, and a small table with a
   header row, as those are what could change the shape. Report before going on
@@ -1406,6 +1422,11 @@ change while the converter and `bart` are its first users.
 * The builder is experimental: no guarantees about it until 1.0, which we may
   never reach, and that's fine. Its documentation, and the converter's, say so
 * The maintainer publishes the converter's first version by hand
+
+=== Found on the way
+
+* [ ] `&copy;` in a listing or literal block is a © in our HTML. Asciidoctor, and
+  our DOCX and `term`, show what was written (S)
 
 == Beyond 0.7
 
