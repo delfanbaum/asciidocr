@@ -272,14 +272,10 @@ impl Parser {
         self.finish_blocks(&mut asg)?;
         // paragraphs and open blocks in the `comment` style are left out
         remove_commented_out(&mut asg.blocks);
-        // cleanup the final tree locations and xrefs
-        // the IDs of sections that weren't given one, before cross references are resolved
-        asg.generate_section_ids(&self.document_attributes);
-        asg.classify_sections(&self.document_attributes);
-        let inline_texts = asg.collect_inline_ids();
-        self.add_reference_texts(&mut asg, inline_texts)?;
-        self.resolve_titles(&mut asg)?;
-        asg.consolidate();
+        asg.finish(&self.document_attributes, |asg, inline_texts| {
+            self.add_reference_texts(asg, inline_texts)?;
+            self.resolve_titles(asg)
+        })?;
         Ok(asg)
     }
 

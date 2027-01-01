@@ -1278,10 +1278,10 @@ let asg = document.finish()?;
 
 ==== Changes to the crate
 
-* [ ] Move what `Parser::parse` does to a finished tree into a function that the
-  builder calls too: section IDs, section kinds, inline IDs, cross references'
-  text and locations. Reference text (`reftext=`) and references by title are
-  parsed from source, and stay with the parser
+* [x] Move what `Parser::parse` does to a finished tree into a function that the
+  builder calls too (`Asg::finish`): section IDs, section kinds, inline IDs, cross
+  references' text and locations. Reference text (`reftext=`) and references by
+  title are parsed from source, so the parser passes that step in
 * [ ] What the header sets, the builder must set from plain values: `doctype`,
   `lang`, the table of contents attributes, the authors' implied attributes
   (`author`, `lastname`, ...), which the title page and running header use, and
@@ -1381,7 +1381,7 @@ real user, so that problems with the API show before it is finished.)
   by hand and written as DOCX, to test the shape above. Also text with `&copy;`
   in it, in a paragraph and in code, in each backend, and a small table with a
   header row, as those are what could change the shape. Report before going on
-. The finishing function, moved with no change in any output. Reference text and
+. (Done) The finishing function, moved with no change in any output. Reference text and
   references by title are resolved in the middle of it, so it is in two halves or
   has a step in the middle. `Asg::push_block` does some of the finishing as well,
   so the builder uses it too
