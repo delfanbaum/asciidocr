@@ -1327,16 +1327,33 @@ footnote numbers are settled across all of them.
 * Images are found from one base directory, so the converter makes each relative
   path from the directory of the file it is in. This needs nothing in the builder
 * A hook for code blocks lets a caller return its own blocks instead (a poem,
-  say, from a fence marked `verse`)
+  say, from a fence marked `verse`). A poem has Markdown inside its lines, so the
+  hook also needs the converter to make inlines of text or of events that the
+  caller gives it: the converter reads an event stream, and a string is a
+  convenience on top
+* Each file is converted by itself, so footnote labels that two files share don't
+  collide
+* An option shifts heading levels, for a file that is a chapter of a book; the
+  caller can add a heading of its own, from a title in front matter
+* It builds with Rust 1.89, as a program that depends on it may promise to
 * Front matter is the caller's to read, and to pass on as title and author
 
 === Releases
 
+The converter is a crate of its own on crates.io, kept in this repository: a
+change to the builder and the converter that needs it can be one pull request,
+tested together.
+
+* [ ] It depends on `asciidocr` by path and version, with the version in
+  `[workspace.dependencies]`, so that a version bump is in one file
 * [ ] CI tests only the root crate (`cargo test --all-features`), and has to test
   the new one too
-* [ ] `crates-release.yaml` publishes only the root crate. It has to publish the
-  library first, then the converter. A new crate may have to be published by hand
-  the first time, before crates.io can be told to trust the workflow
+* [ ] `crates-release.yaml` publishes only the root crate.
+  `cargo publish --workspace` publishes both, the library first, and leaves out
+  `python/`, which says `publish = false`
+* [ ] crates.io can't be told to trust the workflow for a crate that doesn't
+  exist, so its first version is published by hand, with a token. Doing that
+  ahead of 0.8, with a nearly empty crate, also keeps the name
 
 === Order
 
@@ -1353,8 +1370,6 @@ footnote numbers are settled across all of them.
 
 * The converter crate's name, and whether it shares the workspace's version
 * How stable the builder is promised to be
-* Whether the converter takes a string, or also a stream of events that the caller
-  can filter first
 * Whether a first `#` is the title unless told otherwise, or a chapter
 
 == Beyond 0.7
