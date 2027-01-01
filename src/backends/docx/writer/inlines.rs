@@ -359,8 +359,10 @@ impl DocxWriter {
         let mut runs: Vec<Run> = inside.into_iter().flat_map(Piece::into_runs).collect();
         let target = match iref.variant {
             InlineRefVariant::Link => {
+                // (a browser reads the references in an address too)
+                let address = decode_references(&iref.target);
                 if iref.inlines.is_empty() {
-                    runs = vec![styled_run(&iref.target, variants)];
+                    runs = vec![styled_run(&address, variants)];
                 }
                 // (the footnotes part can't hold addresses of its own)
                 (!self.text.in_footnote).then(|| {
@@ -368,7 +370,7 @@ impl DocxWriter {
                         .into_iter()
                         .map(as_link_text)
                         .collect();
-                    LinkTarget::Address(iref.target.clone())
+                    LinkTarget::Address(address)
                 })
             }
             InlineRefVariant::Xref if other_document(&iref.target).is_some() => {
