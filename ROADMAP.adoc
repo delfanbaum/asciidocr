@@ -1230,52 +1230,132 @@ Theme: the smaller differences from Asciidoctor, which few documents run into
 
 Theme: let other programs build an ASG, so that they can use our backends, DOCX
 above all. A Markdown converter is the reference implementation, and gets
-Markdown the same manuscript (*decided* 2026-12-31). Nothing has been built or
-tried yet.
+Markdown the same manuscript (*decided* 2026-12-31). Nothing has been built yet;
+the design here is from reading the code.
 
 === Public ASG builder (L)
 
-The graph can be read but only our parser can make one: the node constructors are
-private to the crate, and it only serializes. Constructors aren't enough, as the
-parser also finishes the graph (commented-out blocks, section IDs and kinds,
-reference texts, titles).
+The graph can be read but only our parser can make one: the node constructors and
+most fields are private to the crate, and it only serializes.
 
-* [ ] Spike: build a heading, a paragraph with emphasis and a footnote by hand,
-  and write it as DOCX, to see how much has to be exposed. Report before
-  designing the API
-* [ ] A builder that takes blocks and header data, whose last step runs the same
-  finishing as the parser, so that nobody can get a half-finished graph. Node
-  fields stay private. Source line numbers are kept where there are any, but
-  aren't required
+==== Shape
+
+A `graph::build` module: a constructor for each kind of node, which takes its
+children up front, and a `DocumentBuilder` whose `finish()` is the only way to
+get an `Asg`. Roughly:
+
+[source,rust]
+----
+let mut document = DocumentBuilder::new();
+document.title([Inline::text("Tide Tables")]).attribute("toc", "");
+document.push(Block::section(1, [Inline::text("Lights")], vec![
+    Block::paragraph([Inline::emphasis([Inline::text("Every")]), Inline::text(" light")]),
+]));
+let asg = document.finish()?;
+----
+
+* Node fields stay private, and there is no way to change a node once made, so
+  that we can keep changing what is inside them
+* Types say what goes where (a list takes list items, a table takes rows), so
+  that the backends never meet a shape the parser can't make. What types can't
+  say, `finish()` checks, with a `BuildError`
+* Blocks have an optional source line, for warnings
+* `Inline::text` takes text as it is to be read: `&copy;` typed into it stays
+  those six characters. The parser's text has character references in it, which
+  every backend reads as references, so the constructor has to encode `&`, and
+  each backend needs a test of it, code included
+
+==== Changes to the crate
+
+* [ ] Move what `Parser::parse` does to a finished tree into a function that the
+  builder calls too: section IDs, section kinds, inline IDs, cross references'
+  text and locations. Reference text (`reftext=`) and references by title are
+  parsed from source, and stay with the parser
+* [ ] What the header sets, the builder must set from plain values: `doctype`,
+  `lang`, the table of contents attributes, the authors' implied attributes
+  (`author`, `lastname`, ...), which the title page and running header use, and
+  the base directory for images
+* [ ] Tables: the parser works out columns, the header row and cells' alignment
+  from `cols` and the source's lines (`consolidate_table_info`). The builder needs
+  a way in that takes rows, a column's alignment and whether there is a header
+* [ ] Constructors for lists (start number, checkboxes), source blocks (their
+  language), quotes, breaks, block images and footnotes
+* [ ] An error type in `errors.rs`
+* [ ] Document the module in `lib.rs`, and say what is promised of it
+
+Strikethrough needs no new kind of span: a `Mark` with the `line-through` role is
+struck through, and not highlighted, in DOCX and HTML.
 
 === Markdown converter (L)
 
 A crate of its own in this workspace (as `python/` is), using only the public
-API, with `pulldown-cmark` to read the Markdown: tables, footnotes,
+API, with `pulldown-cmark` 0.13 to read the Markdown: tables, footnotes,
 strikethrough and task lists.
 
-* [ ] Headings, which Markdown has flat, into nested sections. The caller says
-  whether `#` is the document's title or a chapter
-* [ ] Footnotes, whose definitions are elsewhere, often later: collect them
-  first, and decide what a second reference to one does
-* [ ] Raw HTML is dropped with a warning (perhaps a page break `<div>` becomes a
-  page break), and comments are never written
-* [ ] Curly quotes and dashes, as an option
-* [ ] Images found from a base directory that can differ between the pieces of
-  one document
-* [ ] A hook for code blocks, so that a caller can make its own blocks of one (a
-  poem, say, from a fence marked `verse`)
-* [ ] Link to it from the `lib.rs` documentation as the reference
-  implementation, and publish both on crates.io
+It gives blocks as well as whole documents, so that a program that assembles a
+book from many files can put them in one `DocumentBuilder`, and section IDs and
+footnote numbers are settled across all of them.
 
-Front matter is the caller's to read, and to pass on as title and author.
+[cols="1,2"]
+|===
+|Markdown |In the graph
+
+|headings |nested sections. An option says whether a first `#` is the document's title
+|paragraphs, emphasis, strong, code |the same
+|strikethrough |a `Mark` span with the `line-through` role
+|soft and hard breaks |a newline in the text, a line break
+|links |links; `#fragment` is a cross reference
+|lists, task lists |lists, checklists, with the start number
+|block quotes |quote blocks
+|code blocks |listing blocks, with the language
+|tables |tables, with columns' alignment
+|rules |thematic breaks
+|footnotes |footnote spans, holding the definition's text where the mark is
+|an image alone in a paragraph |a block image
+|any other image |an inline image, which DOCX leaves out: warn
+|raw HTML |dropped, with a warning; comments are dropped silently
+|===
+
+* Footnotes' definitions are often after their references, so the converter
+  reads the whole text before it builds. Our footnotes hold text only, so a
+  definition with several paragraphs or a list in it is joined into one, with a
+  warning. A second reference to a footnote repeats it
+* Fragments in Markdown are usually written as GitHub makes them
+  (`#leading-lights`), so the converter sets `idprefix` and `idseparator` to
+  match
+* Curly quotes and dashes are `pulldown-cmark`'s smart punctuation, as an option
+* Images are found from one base directory, so the converter makes each relative
+  path from the directory of the file it is in. This needs nothing in the builder
+* A hook for code blocks lets a caller return its own blocks instead (a poem,
+  say, from a fence marked `verse`)
+* Front matter is the caller's to read, and to pass on as title and author
+
+=== Releases
+
+* [ ] CI tests only the root crate (`cargo test --all-features`), and has to test
+  the new one too
+* [ ] `crates-release.yaml` publishes only the root crate. It has to publish the
+  library first, then the converter. A new crate may have to be published by hand
+  the first time, before crates.io can be told to trust the workflow
+
+=== Order
+
+. Spike: a heading, a paragraph with emphasis and a footnote, built by hand in a
+  branch and written as DOCX, to test the shape above. Report before going on
+. The finishing function, moved with no change in any output
+. The builder: sections, paragraphs and inlines; then lists and tables; then the
+  rest. Each checked by building a graph and comparing its output with what the
+  same document in AsciiDoc gives
+. The converter, and its examples
+. Documentation, CI and release
 
 === Open questions
 
 * The converter crate's name, and whether it shares the workspace's version
 * How stable the builder is promised to be
-* Whether the converter takes a string, or a stream of events that the caller can
-  filter first
+* Whether the converter takes a string, or also a stream of events that the caller
+  can filter first
+* Whether a first `#` is the title unless told otherwise, or a chapter
 
 == Beyond 0.7
 
