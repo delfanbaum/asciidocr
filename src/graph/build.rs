@@ -41,12 +41,16 @@
 
 use std::path::PathBuf;
 
+use log::warn;
 use once_cell::sync::Lazy;
 use regex::Regex;
 
 use super::asg::{Asg, Doctype};
 use super::attributes::Attributes;
-use super::blocks::{Block as Node, Heading, LeafBlock, LeafBlockForm, LeafBlockName, Section};
+use super::blocks::{
+    Block as Node, BlockMacro, Break, BreakVariant, Heading, LeafBlock, LeafBlockForm,
+    LeafBlockName, ParentBlock, ParentBlockName, Section, TableCell,
+};
 use super::header::{Author, Header};
 use super::inlines::{
     Inline as InlineNode, InlineLiteral, InlineLiteralName, InlineRef, InlineRefVariant,
@@ -56,6 +60,8 @@ use super::lists::{List, ListItem as ItemNode, ListVariant};
 use super::location::Location;
 use super::metadata::ElementMetadata;
 use super::sections::Numbering;
+pub use super::tables::HorizontalAlignment;
+use super::tables::MAX_COLUMNS;
 use crate::errors::BuildError;
 
 /// The deepest level of section (`======`)
@@ -139,6 +145,13 @@ impl Inline {
         Self::reference(InlineRefVariant::Xref, id.to_string(), inlines)
     }
 
+    /// An image in text. The path is from the document's base directory (or it is a URL). Without alt
+    /// text, it has its file's name. DOCX leaves it out: see [`Block::image`]
+    pub fn image(path: &str, alt: Option<&str>) -> Self {
+        let image = InlineRef::new_inline_image(encoded(path), alt_text(alt), vec![]);
+        Inline(vec![InlineNode::InlineRef(image)])
+    }
+
     /// A line break
     pub fn line_break() -> Self {
         Inline(vec![InlineNode::InlineBreak(LineBreak::new(vec![]))])
@@ -201,6 +214,14 @@ fn encoded(value: &str) -> String {
         .into_owned()
 }
 
+/// An image's alt text, as its attributes have it
+fn alt_text(alt: Option<&str>) -> Option<ElementMetadata> {
+    let mut metadata = ElementMetadata::default();
+    let alt = ("positional_1".to_string(), encoded(alt?));
+    metadata.attributes.extend([alt]);
+    Some(metadata)
+}
+
 /// The graph's inlines, with text that is in pieces put together, as it is when the parser makes it
 fn joined(inlines: impl IntoIterator<Item = Inline>) -> Vec<InlineNode> {
     let mut nodes = vec![];
@@ -221,7 +242,7 @@ fn joined(inlines: impl IntoIterator<Item = Inline>) -> Vec<InlineNode> {
     nodes
 }
 
-/// A block: a section, a paragraph, a list
+/// A block: a section, a paragraph, a list, a table
 ///
 /// (This isn't the [graph's own](super::blocks::Block), which is in it.)
 #[derive(Clone, Debug)]
@@ -285,6 +306,111 @@ impl Block {
         })
     }
 
+    /// A block of code, and the language it is in. A newline at its end is left off
+    pub fn code(language: Option<&str>, code: &str) -> Self {
+        let code = code.strip_suffix('\n').unwrap_or(code);
+        let block = Self::delimited(LeafBlockName::Listing, "----", [Inline::text(code)]);
+        match language {
+            Some(language) => block.with_attribute("language", language),
+            None => block,
+        }
+    }
+
+    /// A poem, or other text that keeps its lines and the spaces they start with. A blank line is
+    /// between stanzas
+    pub fn verse(inlines: impl IntoIterator<Item = Inline>) -> Self {
+        Self::delimited(LeafBlockName::Verse, "____", inlines)
+    }
+
+    fn delimited(
+        name: LeafBlockName,
+        delimiter: &str,
+        inlines: impl IntoIterator<Item = Inline>,
+    ) -> Self {
+        Block(Node::LeafBlock(LeafBlock::new(
+            name,
+            LeafBlockForm::Delimited,
+            Some(delimiter.to_string()),
+            vec![],
+            joined(inlines),
+        )))
+    }
+
+    /// A quotation, of blocks that aren't sections
+    pub fn quote(blocks: impl IntoIterator<Item = Block>) -> Self {
+        Self::parent(
+            ParentBlockName::Quote,
+            "____",
+            blocks.into_iter().map(|block| block.0).collect(),
+        )
+    }
+
+    fn parent(name: ParentBlockName, delimiter: &str, blocks: Vec<Node>) -> Self {
+        let delimiter = delimiter.to_string();
+        Block(Node::ParentBlock(ParentBlock::new(
+            name,
+            None,
+            delimiter,
+            blocks,
+            vec![],
+        )))
+    }
+
+    /// A rule across the page, which is a scene break in DOCX
+    pub fn thematic_break() -> Self {
+        Block(Node::Break(Break::new(BreakVariant::Thematic, vec![])))
+    }
+
+    /// A page break
+    pub fn page_break() -> Self {
+        Block(Node::Break(Break::new(BreakVariant::Page, vec![])))
+    }
+
+    /// An image. The path is from the document's [base directory](DocumentBuilder::base_directory),
+    /// or it is a URL (which DOCX can't have). Without alt text, it has its file's name
+    pub fn image(path: &str, alt: Option<&str>) -> Self {
+        let image = BlockMacro::new_image_block(encoded(path), alt_text(alt), vec![]);
+        Block(Node::BlockMacro(image))
+    }
+
+    /// A table: where the text in each of its columns is, a header row, if it has one, and the
+    /// other rows. Each row has to have a cell for each column
+    pub fn table(
+        columns: impl IntoIterator<Item = HorizontalAlignment>,
+        header: Option<TableRow>,
+        rows: impl IntoIterator<Item = TableRow>,
+    ) -> Result<Self, BuildError> {
+        let columns: Vec<HorizontalAlignment> = columns.into_iter().collect();
+        if !(1..=MAX_COLUMNS).contains(&columns.len()) {
+            return Err(BuildError::TableColumns(columns.len()));
+        }
+        let has_header = header.is_some();
+        let mut cells = vec![];
+        for TableRow { cells: row, line } in header.into_iter().chain(rows) {
+            if row.len() != columns.len() {
+                return Err(BuildError::TableRow {
+                    line,
+                    cells: row.len(),
+                    columns: columns.len(),
+                });
+            }
+            for (inlines, alignment) in row.into_iter().zip(&columns) {
+                let location = line.map(|line| Location::new(line, 1, vec![]));
+                let location = location.into_iter().collect();
+                cells.push(Node::TableCell(TableCell::new(
+                    inlines, *alignment, location,
+                )));
+            }
+        }
+        let table = Self::parent(ParentBlockName::Table, "|===", cells)
+            .with_attribute("cols", &columns.len().to_string());
+        Ok(if has_header {
+            table.with_metadata(|metadata| metadata.options.push("header".to_string()))
+        } else {
+            table
+        })
+    }
+
     fn list_of(variant: ListVariant, items: impl IntoIterator<Item = ListItem>) -> Self {
         // (its marker depends on what it is in, see `mark_lists`)
         let mut list = List::new(variant, String::new(), vec![]);
@@ -294,8 +420,35 @@ impl Block {
         Block(Node::List(list))
     }
 
+    /// Gives the block a title, which is an image's caption. Sections, headings, paragraphs and
+    /// breaks can't have one: it is left out, with a warning
+    pub fn with_title(mut self, title: impl IntoIterator<Item = Inline>) -> Self {
+        let title = joined(title);
+        match &mut self.0 {
+            Node::List(block) => block.title = title,
+            Node::ParentBlock(block) => block.title = title,
+            Node::BlockMacro(block) => block.caption = title,
+            Node::LeafBlock(block) if block.name != LeafBlockName::Paragraph => block.title = title,
+            block => {
+                let line = block.line().unwrap_or_default();
+                warn!("Line {line}: This block can't have a title; leaving it out");
+            }
+        }
+        self
+    }
+
+    /// Says who a quotation or a poem is by, and what it is from
+    pub fn with_attribution(self, author: Option<&str>, source: Option<&str>) -> Self {
+        [("attribution", author), ("citation", source)]
+            .into_iter()
+            .filter_map(|(name, value)| Some((name, value?)))
+            .fold(self, |block, (name, value)| {
+                block.with_attribute(name, value)
+            })
+    }
+
     /// Gives the block an ID, for cross references. A section without one gets one made from its
-    /// title
+    /// title. (A break can't have one, or a role)
     pub fn with_id(self, id: &str) -> Self {
         self.with_metadata(|metadata| {
             metadata.attributes.insert("id".into(), id.to_string());
@@ -316,9 +469,16 @@ impl Block {
     fn with_metadata(mut self, change: impl FnOnce(&mut ElementMetadata)) -> Self {
         let mut metadata = self.0.metadata().cloned().unwrap_or_default();
         change(&mut metadata);
-        // (every block there is here can have it)
+        // (only a break can't have it)
         let _ = self.0.add_metadata(metadata);
         self
+    }
+
+    fn with_attribute(self, name: &str, value: &str) -> Self {
+        self.with_metadata(|metadata| {
+            let attribute = (name.to_string(), encoded(value));
+            metadata.attributes.extend([attribute]);
+        })
     }
 }
 
@@ -348,6 +508,29 @@ impl ListItem {
     /// Says what line of its source the item starts on
     pub fn at_line(mut self, line: usize) -> Self {
         self.0.location = vec![Location::new(line, 1, vec![])];
+        self
+    }
+}
+
+/// A row of a table
+#[derive(Clone, Debug)]
+pub struct TableRow {
+    cells: Vec<Vec<InlineNode>>,
+    line: Option<usize>,
+}
+
+impl TableRow {
+    /// A row of cells, each with this text
+    pub fn new<Cell: IntoIterator<Item = Inline>>(cells: impl IntoIterator<Item = Cell>) -> Self {
+        TableRow {
+            cells: cells.into_iter().map(joined).collect(),
+            line: None,
+        }
+    }
+
+    /// Says what line of its source the row is on
+    pub fn at_line(mut self, line: usize) -> Self {
+        self.line = Some(line);
         self
     }
 }

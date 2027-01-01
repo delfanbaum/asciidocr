@@ -1735,6 +1735,32 @@ impl TableCell {
         }
     }
 
+    /// An ordinary cell, with one paragraph (see [`build`](super::build))
+    pub(super) fn new(
+        inlines: Vec<Inline>,
+        halign: HorizontalAlignment,
+        location: Vec<Location>,
+    ) -> Self {
+        TableCell {
+            name: "tableCell".to_string(),
+            node_type: NodeTypes::Block,
+            inlines,
+            blocks: vec![],
+            source: None,
+            paragraph_starts: vec![],
+            paragraph_ended: false,
+            before_blank_line: false,
+            specifier: CellSpecifier::new(""),
+            colspan: 1,
+            rowspan: 1,
+            halign,
+            valign: VerticalAlignment::default(),
+            style: None,
+            metadata: None,
+            location,
+        }
+    }
+
     /// The cell's text, a paragraph at a time; an empty cell has none
     pub fn paragraphs(&self) -> Vec<&[Inline]> {
         let starts = std::iter::once(0).chain(self.paragraph_starts.iter().copied());

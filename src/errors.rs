@@ -162,6 +162,19 @@ pub enum BuildError {
         /// Where it is
         line: Option<usize>,
     },
+    /// A table has no columns, or too many
+    #[error("A table can't have {0} columns")]
+    TableColumns(usize),
+    /// A table's row doesn't have a cell for each column
+    #[error("{}A row has {cells} cells, but its table has {columns} columns", at_line(.line))]
+    TableRow {
+        /// Where it is
+        line: Option<usize>,
+        /// How many cells it has
+        cells: usize,
+        /// How many it should have
+        columns: usize,
+    },
     /// The blocks couldn't be put together
     #[error(transparent)]
     Asg(#[from] AsgError),

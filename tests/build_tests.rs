@@ -12,7 +12,9 @@ use asciidocr::backends::htmlbook::{render_htmlbook, render_htmlbook_embedded};
 use asciidocr::backends::term::{TermOptions, render_term};
 use asciidocr::errors::BuildError;
 use asciidocr::graph::asg::Asg;
-use asciidocr::graph::build::{Block, DocumentBuilder, Inline, ListItem};
+use asciidocr::graph::build::{
+    Block, DocumentBuilder, HorizontalAlignment, Inline, ListItem, TableRow,
+};
 use asciidocr::parser::Parser;
 use asciidocr::scanner::Scanner;
 use pretty_assertions::assert_eq;
@@ -249,6 +251,201 @@ fn test_lists() {
         "* a _b_\n+\nmore\n** c\n. d\n** e\n*** f\n* [x] g\n* [ ] h\n\nbetween\n\n\
          [start=3]\n. i\n.. j\n... k\n",
     );
+}
+
+#[test]
+fn test_code_quotes_and_breaks() {
+    let list = Block::list([ListItem::new(
+        text("a"),
+        [
+            Block::quote([
+                Block::paragraph(text("b")),
+                Block::list([ListItem::new(text("c"), [])]),
+            ]),
+            Block::code(None, "d"),
+        ],
+    )]);
+    let built = document([
+        Block::code(Some("rust"), "x <y>\n\n  *z*\n").with_title(text("T")),
+        Block::quote([Block::paragraph(text("q"))]).with_attribution(Some("Me"), Some("Book")),
+        Block::verse([
+            Inline::text("a "),
+            Inline::emphasis(text("b")),
+            Inline::text("\n  c\n\nd"),
+        ])
+        .with_attribution(Some("Me"), None),
+        Block::thematic_break(),
+        list,
+        Block::page_break(),
+        Block::paragraph(text("e")),
+    ]);
+    assert_same_as_parsed(
+        &built.finish().unwrap(),
+        "\
+.T
+[source,rust]
+----
+x <y>
+
+  *z*
+----
+
+[quote,Me,Book]
+____
+q
+____
+
+[verse,Me]
+____
+a _b_
+  c
+
+d
+____
+
+'''
+
+* a
++
+____
+b
+
+* c
+____
++
+----
+d
+----
+
+<<<
+
+e
+",
+    );
+}
+
+#[test]
+fn test_images() {
+    let built = document([
+        Block::image("p/q r.png", Some("A \"b\""))
+            .with_title([Inline::text("Cap "), Inline::emphasis(text("c"))]),
+        Block::image("q.png", None),
+        Block::paragraph([
+            Inline::text("c "),
+            Inline::image("i.png", Some("alt")),
+            Inline::text(" d"),
+        ]),
+    ]);
+    // (the DOCX files have no images: a parsed document has a directory, and these aren't there)
+    let built = built.finish().unwrap();
+    let adoc = ".Cap _c_\nimage::p/q r.png[A \"b\"]\n\nimage::q.png[]\n\nc image:i.png[alt] d\n";
+    let parsed = parsed(adoc);
+    assert_eq!(
+        without_locations(json!(built)),
+        without_locations(json!(parsed))
+    );
+    assert_eq!(
+        render_htmlbook(&built).unwrap(),
+        render_htmlbook(&parsed).unwrap()
+    );
+    assert_eq!(
+        render_asciidoctor_html_embedded(&built).unwrap(),
+        render_asciidoctor_html_embedded(&parsed).unwrap()
+    );
+}
+
+#[test]
+fn test_tables() {
+    use HorizontalAlignment::{Center, Left, Right};
+    let row = |cells: [&str; 3]| TableRow::new(cells.map(text));
+    let built = document([
+        Block::table(
+            [Left, Center, Right],
+            Some(row(["a", "b", "c"])),
+            [
+                TableRow::new([
+                    vec![Inline::text("d "), Inline::emphasis(text("e"))],
+                    vec![],
+                    vec![Inline::text("f")],
+                ]),
+                row(["g", "h", "i"]),
+            ],
+        )
+        .unwrap()
+        .with_title(text("T")),
+        Block::table([Left], None, [TableRow::new([text("x")])]).unwrap(),
+    ]);
+    assert_same_as_parsed(
+        &built.finish().unwrap(),
+        "\
+.T
+[cols=\"<,^,>\"]
+|===
+|a|b|c
+
+|d _e_
+|
+|f
+
+|g
+|h
+|i
+|===
+
+|===
+|x
+|===
+",
+    );
+}
+
+#[test]
+fn test_table_errors() {
+    let table = |columns: usize, rows: Vec<TableRow>| {
+        let columns = vec![HorizontalAlignment::Left; columns];
+        Block::table(columns, None, rows).unwrap_err().to_string()
+    };
+    assert_eq!(table(0, vec![]), "A table can't have 0 columns");
+    assert_eq!(
+        table(2, vec![TableRow::new([text("a")]).at_line(3)]),
+        "Line 3: A row has 1 cells, but its table has 2 columns"
+    );
+}
+
+/// What looks like markup is text in every backend, in code and attributes too
+#[test]
+fn test_text_in_blocks_is_not_markup() {
+    let row = TableRow::new([text("t&copy;")]);
+    let built = document([
+        Block::code(None, "c&copy; <b>"),
+        Block::verse(text("v&copy;")),
+        Block::quote([]).with_attribution(Some("q&copy;"), None),
+        Block::table([HorizontalAlignment::Left], None, [row]).unwrap(),
+    ])
+    .finish()
+    .unwrap();
+    let image = document([Block::image("a.png", Some("i&copy;"))]);
+    let image = render_htmlbook_embedded(&image.finish().unwrap()).unwrap();
+    assert!(image.contains("alt=\"i&amp;copy;\""), "{image}");
+    for html in [
+        render_htmlbook_embedded(&built).unwrap(),
+        render_asciidoctor_html_embedded(&built).unwrap(),
+    ] {
+        for shown in [
+            "c&amp;copy; &lt;b&gt;",
+            "v&amp;copy;",
+            "q&amp;copy;",
+            "t&amp;copy;",
+        ] {
+            assert!(html.contains(shown), "{shown}: {html}");
+        }
+    }
+    let term = render_term(&built, &TermOptions::default()).unwrap();
+    for (backend, output) in [("docx", docx_text(&built)), ("term", term)] {
+        for shown in ["c&copy; <b>", "v&copy;", "q&copy;", "t&copy;"] {
+            assert!(output.contains(shown), "{backend} {shown}: {output}");
+        }
+    }
 }
 
 /// The HTML backends find headings' IDs by where they are too

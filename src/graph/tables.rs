@@ -15,7 +15,7 @@ static RE_COLUMN_SPEC: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"^(?:(\d+)\*)?([<^>]?(?:\.[<^>])?)(\d+(?:\.\d+)?%?|~)?([adehlms]?)$").unwrap()
 });
 /// More columns than this are taken for a mistake
-const MAX_COLUMNS: usize = 1000;
+pub(super) const MAX_COLUMNS: usize = 1000;
 /// The most rows that HTML lets a cell span
 const MAX_ROWSPAN: usize = 65534;
 
