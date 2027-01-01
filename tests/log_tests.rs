@@ -264,6 +264,21 @@ fn test_missing_inline_image_target_warns_and_renders() {
     );
 }
 
+#[cfg(feature = "docx")]
+#[test]
+fn test_docx_image_in_text_warns() {
+    let mut logger = logger();
+    common::rendered_docx_runs("a\n\nb image:c.png[d] e\n");
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .filter(|record| record.level() == log::Level::Warn)
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert_eq!(
+        warnings,
+        ["Line 3: Images in text can't be in DOCX files yet; leaving out c.png"]
+    );
+}
+
 /// The docx backend writes footnotes as footnotes, so there's nothing to warn about
 #[cfg(feature = "docx")]
 #[test]

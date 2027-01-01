@@ -255,7 +255,7 @@ moment, we're targeting document creation.
 * A table or sidebar inside an admonition is not indented with it
 * Footnotes are numbered continuously through the document, books included. A
   flag to number them by chapter may be added later
-* Inline images are left out
+* Inline images are left out, with a warning
 * Only a few named character references (`&copy;`, `&mdash;`, `&lsquo;`, etc.) are
   written as characters; others you type (`&eacute;`) appear as written. Numbered
   ones (`&#233;`) all work

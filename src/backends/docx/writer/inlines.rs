@@ -309,6 +309,15 @@ impl DocxWriter {
                 self.text.after_line_break = true;
                 vec![Piece::run(Run::new().add_break(BreakType::TextWrapping))]
             }
+            // (not written yet)
+            Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Image => {
+                let line = inline.locations().first().map_or(0, |start| start.line);
+                log::warn!(
+                    "Line {line}: Images in text can't be in DOCX files yet; leaving out {}",
+                    iref.target
+                );
+                vec![]
+            }
             Inline::InlineRef(iref) if iref.variant == InlineRefVariant::Anchor => {
                 self.bookmark(&iref.target).into_iter().collect()
             }
@@ -333,7 +342,7 @@ impl DocxWriter {
         Some(Piece::Bookmark(number, name))
     }
 
-    /// A link or a cross reference. (Inline images aren't written yet.)
+    /// A link or a cross reference
     fn pieces_from_reference<'a>(
         &mut self,
         iref: &'a InlineRef,

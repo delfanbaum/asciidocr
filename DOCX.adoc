@@ -124,7 +124,7 @@ warning.
 
 == What Isn't Written
 
-Inline images are left out. Audio, video, equations and the UI macros (`kbd:[]`
+Inline images are left out, with a warning. Audio, video, equations and the UI macros (`kbd:[]`
 and the like) aren't supported, and come out as they were written.
 
 == Styles
