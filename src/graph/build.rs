@@ -64,7 +64,7 @@ static REFERENCE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#[xX][0-9A-Fa-f]+);").expect("a valid pattern")
 });
 
-/// Text, or something in it: formatting, a link, a line break
+/// Text, or something in it: formatting, a link, a footnote, a line break
 ///
 /// (This isn't the [graph's own](super::inlines::Inline), of which there can be several in it.)
 #[derive(Clone, Debug)]
@@ -117,6 +117,12 @@ impl Inline {
             });
         }
         span
+    }
+
+    /// A footnote, where its mark goes. It holds only text: one inside another stays in the other's
+    /// text in DOCX
+    pub fn footnote(inlines: impl IntoIterator<Item = Inline>) -> Self {
+        Self::span(InlineSpanVariant::Footnote, inlines)
     }
 
     /// A link to an address. Without text, it shows the address

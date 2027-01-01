@@ -181,6 +181,37 @@ fn test_links_and_cross_references() {
 }
 
 #[test]
+fn test_footnotes() {
+    let built = document([
+        Block::section(
+            1,
+            [
+                Inline::text("Lights"),
+                Inline::footnote(text("In a title.")),
+            ],
+            [Block::paragraph([
+                Inline::text("Every light"),
+                Inline::footnote([
+                    Inline::text("A "),
+                    Inline::emphasis(text("small")),
+                    Inline::text(" note, with "),
+                    Inline::link("https://x.com", text("a link")),
+                    Inline::text("."),
+                ]),
+                Inline::text(" shines."),
+            ])],
+        ),
+        Block::paragraph([Inline::text("Another"), Inline::footnote(text("Two."))]),
+    ]);
+    assert_same_as_parsed(
+        &built.finish().unwrap(),
+        "== Lightsfootnote:[In a title.]\n\n\
+         Every lightfootnote:[A _small_ note, with https://x.com[a link].] shines.\n\n\
+         Anotherfootnote:[Two.]\n",
+    );
+}
+
+#[test]
 fn test_header() {
     let mut built = document([Block::paragraph(text("a")).with_role("lead")]);
     built
@@ -310,6 +341,35 @@ fn test_text_is_not_markup(#[case] pieces: &[&str]) {
         // (which shows no-break spaces as they are)
         assert!(term.contains(&expected), "{place}, term: {term}");
     }
+}
+
+/// In a footnote too, which backends write apart from the text it is in
+#[test]
+fn test_footnote_text_is_not_markup() {
+    let note = Inline::footnote(text("a &copy; b"));
+    let graph = document([Block::paragraph([Inline::text("x"), note])])
+        .finish()
+        .unwrap();
+    for html in [
+        render_htmlbook_embedded(&graph).unwrap(),
+        render_asciidoctor_html_embedded(&graph).unwrap(),
+    ] {
+        assert!(html.contains("a &amp;copy; b"), "{html}");
+    }
+    let docx = docx_parts(&graph, &DocxOptions::default());
+    let (_, notes) = docx
+        .iter()
+        .find(|(name, _)| name == "word/footnotes.xml")
+        .unwrap();
+    let notes = roxmltree::Document::parse(notes).unwrap();
+    let shown: String = notes
+        .descendants()
+        .filter(|node| node.is_text())
+        .filter_map(|node| node.text())
+        .collect();
+    assert!(shown.contains("a &copy; b"), "{shown}");
+    let term = render_term(&graph, &TermOptions::default()).unwrap();
+    assert!(term.contains("a &copy; b"), "{term}");
 }
 
 /// The same goes for addresses and names, which aren't made of inlines
