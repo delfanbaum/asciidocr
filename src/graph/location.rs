@@ -9,7 +9,7 @@ pub struct Location {
     /// The line, counting from 1
     pub line: usize, // 1-indexed
     /// The column, counting from 1. (In a document that was [built](super::build) rather than
-    /// parsed, a section's is made up: its number in the document.)
+    /// parsed, a section's or heading's is made up: its number in the document.)
     pub col: usize, // 1-indexed
     /// The files that were included to get here, outermost first; empty for the document itself
     #[serde(skip_serializing_if = "Vec::is_empty")]

@@ -12,7 +12,7 @@ use asciidocr::backends::htmlbook::{render_htmlbook, render_htmlbook_embedded};
 use asciidocr::backends::term::{TermOptions, render_term};
 use asciidocr::errors::BuildError;
 use asciidocr::graph::asg::Asg;
-use asciidocr::graph::build::{Block, DocumentBuilder, Inline};
+use asciidocr::graph::build::{Block, DocumentBuilder, Inline, ListItem};
 use asciidocr::parser::Parser;
 use asciidocr::scanner::Scanner;
 use pretty_assertions::assert_eq;
@@ -208,6 +208,61 @@ fn test_footnotes() {
         "== Lightsfootnote:[In a title.]\n\n\
          Every lightfootnote:[A _small_ note, with https://x.com[a link].] shines.\n\n\
          Anotherfootnote:[Two.]\n",
+    );
+}
+
+#[test]
+fn test_lists() {
+    let item = |words| ListItem::new(text(words), []);
+    let built = document([
+        Block::list([
+            ListItem::new(
+                [Inline::text("a "), Inline::emphasis(text("b"))],
+                [
+                    Block::paragraph(text("more")),
+                    Block::list([
+                        ListItem::new(text("c"), [Block::numbered_list(1, [item("d")])]),
+                        ListItem::new(text("e"), [Block::list([item("f")])]),
+                    ]),
+                ],
+            ),
+            item("g").with_checkbox(true),
+            item("h").with_checkbox(false),
+        ]),
+        Block::paragraph(text("between")),
+        Block::numbered_list(
+            3,
+            [ListItem::new(
+                text("i"),
+                [Block::numbered_list(
+                    1,
+                    [ListItem::new(
+                        text("j"),
+                        [Block::numbered_list(1, [item("k")])],
+                    )],
+                )],
+            )],
+        ),
+    ]);
+    assert_same_as_parsed(
+        &built.finish().unwrap(),
+        "* a _b_\n+\nmore\n** c\n. d\n** e\n*** f\n* [x] g\n* [ ] h\n\nbetween\n\n\
+         [start=3]\n. i\n.. j\n... k\n",
+    );
+}
+
+/// The HTML backends find headings' IDs by where they are too
+#[test]
+fn test_headings_that_are_not_sections() {
+    let built = document([
+        section(1, "A"),
+        Block::heading(2, text("B")),
+        Block::list([ListItem::new(text("c"), [Block::heading(1, text("D"))])]),
+        section(1, "E"),
+    ]);
+    assert_same_as_parsed(
+        &built.finish().unwrap(),
+        "== A\n\n[discrete]\n=== B\n\n* c\n+\n[discrete]\n== D\n\n== E\n",
     );
 }
 
@@ -430,11 +485,16 @@ fn test_sections_have_made_up_columns() {
 }
 
 #[rstest]
-#[case::too_deep(vec![section(6, "A").at_line(3)], "Line 3: A section can't have level 6: the deepest is 5")]
+#[case::too_deep(vec![section(6, "A").at_line(3)], "Line 3: A heading can't have level 6")]
 #[case::part_of_an_article(vec![section(0, "A")], "Only a book can have sections with level 0")]
 #[case::not_deeper(
     vec![Block::section(2, text("A"), [section(1, "B").at_line(9)])],
     "Line 9: A section with level 1 can't be in one with level 2"
+)]
+#[case::heading_too_high(vec![Block::heading(0, text("A"))], "A heading can't have level 0")]
+#[case::section_in_a_list(
+    vec![Block::list([ListItem::new(text("a"), [section(1, "B").at_line(2)])])],
+    "Line 2: A section can only be in another section, or in none"
 )]
 fn test_section_level_errors(#[case] blocks: Vec<Block>, #[case] expected: &str) {
     let error = document(blocks).finish().expect_err("bad levels");

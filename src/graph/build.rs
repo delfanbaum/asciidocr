@@ -34,7 +34,7 @@
 //! Blocks and inlines can say what line of their source they are on, with `at_line`, for the
 //! warnings that backends log. Without one, a warning can say "Line 0".
 //!
-//! The sections of a built document have **made-up columns**: the backends tell sections apart by
+//! The sections (and other headings) of a built document have **made-up columns**: the backends tell sections apart by
 //! where they start, and sections from several files, say, can all start on line 1. So each one's
 //! [`Location::col`](super::location::Location::col) is its number in the document. This shows in
 //! the document's JSON.
@@ -46,12 +46,14 @@ use regex::Regex;
 
 use super::asg::{Asg, Doctype};
 use super::attributes::Attributes;
-use super::blocks::{Block as Node, LeafBlock, LeafBlockForm, LeafBlockName, Section};
+use super::blocks::{Block as Node, Heading, LeafBlock, LeafBlockForm, LeafBlockName, Section};
 use super::header::{Author, Header};
 use super::inlines::{
     Inline as InlineNode, InlineLiteral, InlineLiteralName, InlineRef, InlineRefVariant,
     InlineSpan, InlineSpanForm, InlineSpanVariant, LineBreak,
 };
+use super::lists::{List, ListItem as ItemNode, ListVariant};
+use super::location::Location;
 use super::metadata::ElementMetadata;
 use super::sections::Numbering;
 use crate::errors::BuildError;
@@ -219,7 +221,7 @@ fn joined(inlines: impl IntoIterator<Item = Inline>) -> Vec<InlineNode> {
     nodes
 }
 
-/// A block: a section or a paragraph
+/// A block: a section, a paragraph, a list
 ///
 /// (This isn't the [graph's own](super::blocks::Block), which is in it.)
 #[derive(Clone, Debug)]
@@ -254,6 +256,44 @@ impl Block {
         )))
     }
 
+    /// A heading that isn't a section's, for places that can't have a section, such as a list item.
+    /// Its level is from 1 to 5, as a section's is
+    pub fn heading(level: usize, title: impl IntoIterator<Item = Inline>) -> Self {
+        let heading = Heading::new_with_title(level, joined(title));
+        Block(Node::Heading(heading)).with_metadata(|metadata| {
+            // (what makes it one in AsciiDoc)
+            let style = ("positional_1".to_string(), "discrete".to_string());
+            metadata.attributes.extend([style]);
+        })
+    }
+
+    /// A list with bullets
+    pub fn list(items: impl IntoIterator<Item = ListItem>) -> Self {
+        Self::list_of(ListVariant::Unordered, items)
+    }
+
+    /// A list with numbers, from this one on. As in AsciiDoc, one that is in another has letters
+    /// instead (a, b, c), and one in that has Roman numerals
+    pub fn numbered_list(start: i32, items: impl IntoIterator<Item = ListItem>) -> Self {
+        let list = Self::list_of(ListVariant::Ordered, items);
+        if start == 1 {
+            return list;
+        }
+        list.with_metadata(|metadata| {
+            let start = ("start".to_string(), start.to_string());
+            metadata.attributes.extend([start]);
+        })
+    }
+
+    fn list_of(variant: ListVariant, items: impl IntoIterator<Item = ListItem>) -> Self {
+        // (its marker depends on what it is in, see `mark_lists`)
+        let mut list = List::new(variant, String::new(), vec![]);
+        for item in items {
+            list.add_item(Node::ListItem(item.0));
+        }
+        Block(Node::List(list))
+    }
+
     /// Gives the block an ID, for cross references. A section without one gets one made from its
     /// title
     pub fn with_id(self, id: &str) -> Self {
@@ -276,8 +316,38 @@ impl Block {
     fn with_metadata(mut self, change: impl FnOnce(&mut ElementMetadata)) -> Self {
         let mut metadata = self.0.metadata().cloned().unwrap_or_default();
         change(&mut metadata);
-        // (sections and paragraphs can both have it)
+        // (every block there is here can have it)
         let _ = self.0.add_metadata(metadata);
+        self
+    }
+}
+
+/// An item of a list
+#[derive(Clone, Debug)]
+pub struct ListItem(ItemNode);
+
+impl ListItem {
+    /// An item with this text, and then these blocks: more paragraphs, or a list in this one. They
+    /// can't be sections
+    pub fn new(
+        inlines: impl IntoIterator<Item = Inline>,
+        blocks: impl IntoIterator<Item = Block>,
+    ) -> Self {
+        let mut item = ItemNode::new(String::new(), vec![]);
+        item.principal = joined(inlines);
+        item.blocks = blocks.into_iter().map(|block| block.0).collect();
+        ListItem(item)
+    }
+
+    /// Gives the item a checkbox
+    pub fn with_checkbox(mut self, is_checked: bool) -> Self {
+        self.0.set_checkbox(is_checked, ElementMetadata::default());
+        self
+    }
+
+    /// Says what line of its source the item starts on
+    pub fn at_line(mut self, line: usize) -> Self {
+        self.0.location = vec![Location::new(line, 1, vec![])];
         self
     }
 }
@@ -354,11 +424,12 @@ impl DocumentBuilder {
     }
 
     /// Makes the graph
-    pub fn finish(self) -> Result<Asg, BuildError> {
+    pub fn finish(mut self) -> Result<Asg, BuildError> {
         let doctype = self.attributes.get("doctype").unwrap_or_default();
         let doctype = Doctype::from_attribute(doctype)
             .ok_or_else(|| BuildError::Doctype(doctype.to_string()))?;
-        check_sections(&self.blocks, None, doctype)?;
+        check_headings(&self.blocks, Place::Document, doctype)?;
+        mark_lists(&mut self.blocks, 0, 0);
 
         let mut asg = Asg::new();
         asg.doctype = doctype;
@@ -379,7 +450,7 @@ impl DocumentBuilder {
         let numbering = Numbering::from_attributes(&self.attributes);
         let (mut line, mut count) = (0, 0);
         for block in &mut asg.blocks {
-            block.place_sections(&numbering, &mut line, &mut count);
+            block.place_headings(&numbering, &mut line, &mut count);
         }
         // (the parser has references to work out here)
         asg.finish(&self.attributes, |_, _| Ok::<(), BuildError>(()))?;
@@ -387,32 +458,73 @@ impl DocumentBuilder {
     }
 }
 
-/// Checks that sections have levels that go together
-fn check_sections(
-    blocks: &[Node],
-    parent: Option<usize>,
-    doctype: Doctype,
-) -> Result<(), BuildError> {
+/// What some blocks are in
+#[derive(Clone, Copy)]
+enum Place {
+    Document,
+    /// A section, with its level
+    Section(usize),
+    /// Another block, which can't have sections
+    Block,
+}
+
+/// Checks that sections and headings have levels that go together, and are where they can be
+fn check_headings(blocks: &[Node], place: Place, doctype: Doctype) -> Result<(), BuildError> {
     for block in blocks {
-        let Node::Section(section) = block else {
-            continue;
+        let line = block.line().ok();
+        let inside = match block {
+            Node::Section(section) => {
+                let level = section.level;
+                if level > MAX_LEVEL {
+                    return Err(BuildError::HeadingLevel { line, level });
+                }
+                if level == 0 && doctype != Doctype::Book {
+                    return Err(BuildError::PartOutsideBook { line });
+                }
+                match place {
+                    Place::Section(parent) if level <= parent => {
+                        return Err(BuildError::SubsectionLevel {
+                            line,
+                            level,
+                            parent,
+                        });
+                    }
+                    Place::Block => return Err(BuildError::SectionInBlock { line }),
+                    _ => {}
+                }
+                Place::Section(level)
+            }
+            Node::Heading(heading) if !(1..=MAX_LEVEL).contains(&heading.level) => {
+                return Err(BuildError::HeadingLevel {
+                    line,
+                    level: heading.level,
+                });
+            }
+            _ => Place::Block,
         };
-        let level = section.level;
-        let line = Some(section.line()).filter(|line| *line > 0);
-        if level > MAX_LEVEL {
-            return Err(BuildError::SectionLevel { line, level });
-        }
-        if level == 0 && doctype != Doctype::Book {
-            return Err(BuildError::PartOutsideBook { line });
-        }
-        if let Some(parent) = parent.filter(|parent| level <= *parent) {
-            return Err(BuildError::SubsectionLevel {
-                line,
-                level,
-                parent,
-            });
-        }
-        check_sections(&section.blocks, Some(level), doctype)?;
+        check_headings(block.child_blocks(), inside, doctype)?;
     }
     Ok(())
+}
+
+/// Gives lists the markers they would have in AsciiDoc, which numbered lists get their kind of
+/// number from: one more `*` or `.` for each list of the same kind that they are in
+fn mark_lists(blocks: &mut [Node], bullets: usize, numbers: usize) {
+    for block in blocks {
+        let (bullets, numbers) = match block {
+            Node::List(list) if list.variant == ListVariant::Ordered => {
+                list.set_marker(".".repeat(numbers + 1));
+                (bullets, numbers + 1)
+            }
+            Node::List(list) => {
+                list.set_marker("*".repeat(bullets + 1));
+                (bullets + 1, numbers)
+            }
+            Node::ListItem(_) => (bullets, numbers),
+            _ => (0, 0),
+        };
+        if let Some(blocks) = block.child_blocks_mut() {
+            mark_lists(blocks, bullets, numbers);
+        }
+    }
 }

@@ -537,28 +537,33 @@ impl Block {
         }
     }
 
-    /// Gives the sections of a document that wasn't parsed what the parser gives them as it goes:
-    /// how they are numbered, and a start of their own, which the HTML backends find them by. The
-    /// line is the one they were given, or else the last section's, and the column is the section's
-    /// number in the document (see [`build`](super::build))
-    pub(super) fn place_sections(
+    /// Gives the sections and headings of a document that wasn't parsed what the parser gives them
+    /// as it goes: how they are numbered, and a start of their own, which the HTML backends find
+    /// them by. The line is the one they were given, or else the last heading's, and the column is
+    /// the heading's number in the document (see [`build`](super::build))
+    pub(super) fn place_headings(
         &mut self,
         numbering: &Numbering,
         line: &mut usize,
         count: &mut usize,
     ) {
-        let Block::Section(section) = self else {
-            // (no other block has sections in it)
-            return;
+        let location = match self {
+            Block::Section(section) => {
+                section.numbering = numbering.clone();
+                Some(&mut section.location)
+            }
+            Block::Heading(heading) => Some(&mut heading.location),
+            _ => None,
         };
-        *count += 1;
-        if let Some(start) = section.location.first() {
-            *line = start.line;
+        if let Some(location) = location {
+            *count += 1;
+            if let Some(start) = location.first() {
+                *line = start.line;
+            }
+            *location = vec![Location::new(*line, *count, vec![])];
         }
-        section.location = vec![Location::new(*line, *count, vec![])];
-        section.numbering = numbering.clone();
-        for block in &mut section.blocks {
-            block.place_sections(numbering, line, count);
+        for block in self.child_blocks_mut().into_iter().flatten() {
+            block.place_headings(numbering, line, count);
         }
     }
 
@@ -1099,6 +1104,14 @@ impl Heading {
             location: vec![first_location],
             generated_id: None,
         }
+    }
+
+    /// A heading that isn't from a token, with its title but no place yet
+    pub(super) fn new_with_title(level: usize, title: Vec<Inline>) -> Self {
+        let mut heading = Self::new(level, Location::default());
+        heading.inlines = title;
+        heading.location.clear();
+        heading
     }
 
     /// The line the heading is on

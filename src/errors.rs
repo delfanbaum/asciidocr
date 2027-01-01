@@ -132,9 +132,9 @@ pub enum BuildError {
     /// The `doctype` attribute has a value that isn't supported
     #[error("The \"{0}\" document type isn't supported")]
     Doctype(String),
-    /// A section's level is more than 5
-    #[error("{}A section can't have level {level}: the deepest is 5", at_line(.line))]
-    SectionLevel {
+    /// A section or heading has a level there isn't: more than 5, or 0 for a heading
+    #[error("{}A heading can't have level {level}", at_line(.line))]
+    HeadingLevel {
         /// Where it is
         line: Option<usize>,
         /// The level it has
@@ -155,6 +155,12 @@ pub enum BuildError {
         level: usize,
         /// The level of the section it is in
         parent: usize,
+    },
+    /// A section is in a block that isn't one, such as a list item
+    #[error("{}A section can only be in another section, or in none", at_line(.line))]
+    SectionInBlock {
+        /// Where it is
+        line: Option<usize>,
     },
     /// The blocks couldn't be put together
     #[error(transparent)]
