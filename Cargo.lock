@@ -166,6 +166,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "asciidocr-markdown"
+version = "0.7.2"
+dependencies = [
+ "asciidocr",
+]
+
+[[package]]
 name = "asciidocr-python"
 version = "0.7.2"
 dependencies = [

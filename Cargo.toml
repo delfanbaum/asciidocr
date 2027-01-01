@@ -1,11 +1,16 @@
 # `python/` holds the Python bindings, a crate of their own so that they change nothing about this
-# one. `cargo build` and `cargo test` here build only this crate
+# one, and `markdown/` the Markdown converter. `cargo build` and `cargo test` here build only this
+# crate
 [workspace]
-members = ["python"]
+members = ["markdown", "python"]
 
-# shared by the crate and the Python package
+# shared by the crate, the Markdown converter and the Python package
 [workspace.package]
 version = "0.7.2"
+
+# for the Markdown converter, which needs a version to be published (the same one as above)
+[workspace.dependencies]
+asciidocr = { path = ".", version = "0.7.2", default-features = false }
 
 [package]
 name = "asciidocr"

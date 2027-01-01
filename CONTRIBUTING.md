@@ -55,6 +55,14 @@ see it here, with Node.js and a clone of the toolkit:
 scripts/tck-score.sh path/to/asciidoc-tck
 ```
 
+The Markdown converter, in `markdown/`, is a crate of its own, which those
+commands leave out:
+
+```console
+cargo test -p asciidocr-markdown --all-features
+cargo clippy -p asciidocr-markdown --all-features --all-targets
+```
+
 For the Python bindings, in a virtual environment with `maturin` and `pytest`:
 
 ```console

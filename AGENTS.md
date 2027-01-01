@@ -37,6 +37,9 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   `json` the answers to the AsciiDoc TCK's requests (`tck.rs`).
 - `templates/`: HTML templates, embedded at compile time with `include_str!`. Changing a
   template requires a rebuild.
+- `markdown/`: `asciidocr-markdown`, the Markdown converter, a workspace member of its own that is
+  published to crates.io. It uses only the public API. Nothing is in it yet; "Markdown converter"
+  in `ROADMAP.adoc` is the plan.
 - `python/`: the Python bindings (PyO3, built with maturin), a workspace member of its own that
   is published to PyPI as `asciidocr`. Text parsed from a string must read no files unless the
   caller passes `base_dir`. A change to the public Python API also goes in

@@ -1361,9 +1361,10 @@ The converter is a crate of its own on crates.io, kept in this repository: a
 change to the builder and the converter that needs it can be one pull request,
 tested together.
 
-* [ ] It depends on `asciidocr` by path and version, with the version in
-  `[workspace.dependencies]`, so that a version bump is in one file
-* [ ] CI tests only the root crate (`cargo test --all-features`), and has to test
+* [x] It depends on `asciidocr` by path and version, with the version in
+  `[workspace.dependencies]`, so that a version bump is in one file (in two
+  places)
+* [x] CI tests only the root crate (`cargo test --all-features`), and has to test
   the new one too
 * [ ] `crates-release.yaml` publishes only the root crate.
   `cargo publish --workspace` publishes both, the library first, and leaves out
@@ -1385,7 +1386,7 @@ real user, so that problems with the API show before it is finished.)
   references by title are resolved in the middle of it, so it is in two halves or
   has a step in the middle. `Asg::push_block` does some of the finishing as well,
   so the builder uses it too
-. `markdown/`, nearly empty, and its CI
+. (Done) `markdown/`, nearly empty, and its CI
 . The builder and the converter together, a slice at a time, each checked by
   comparing its output with what the same document in AsciiDoc gives:
 .. the header and attributes, "no base directory", sections, paragraphs, inlines

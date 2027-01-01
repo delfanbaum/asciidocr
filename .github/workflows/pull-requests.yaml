@@ -21,6 +21,23 @@ jobs:
     - name: Run tests
       run: cargo test --all-features --verbose
 
+  # The Markdown converter, a crate of its own, which the commands above leave out
+  markdown:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Run tests
+      run: cargo test -p asciidocr-markdown --all-features
+    - name: Lint
+      run: cargo clippy -p asciidocr-markdown --all-features --all-targets -- -D warnings
+    # (the `rust-version` in its Cargo.toml, which programs that use it rely on)
+    - name: Check that it builds with the oldest Rust it supports
+      run: |
+        rustup toolchain install 1.89 --profile minimal
+        cargo +1.89 check -p asciidocr-markdown --all-features --locked
+
   # The command-line tool has code of its own for Windows, which only a Windows build compiles
   build-windows:
 

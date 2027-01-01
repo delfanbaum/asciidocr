@@ -1,0 +1,18 @@
+[package]
+name = "asciidocr-markdown"
+version.workspace = true
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+readme = "README.md"
+description = "Converts Markdown with asciidocr's backends (DOCX, HTML and others); in development"
+documentation = "https://docs.rs/asciidocr-markdown"
+repository = "https://github.com/delfanbaum/asciidocr"
+keywords = ["markdown", "docx", "converter", "asciidocr"]
+categories = ["parser-implementations", "text-processing"]
+
+[dependencies]
+asciidocr.workspace = true
+
+[lints.rust]
+missing_docs = "warn"
