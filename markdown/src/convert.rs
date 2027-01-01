@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::iter::Peekable;
 use std::ops::Range;
 
-use asciidocr::graph::build::{Block, Inline, ListItem};
+use asciidocr::graph::build::{Block, HorizontalAlignment, Inline, ListItem, TableRow};
 use log::warn;
 use pulldown_cmark::{
-    Event, HeadingLevel, LinkType, OffsetIter, Options as Syntax, Parser, Tag, TagEnd,
+    Alignment, CodeBlockKind, Event, HeadingLevel, LinkType, OffsetIter, Options as Syntax, Parser,
+    Tag, TagEnd,
 };
 
 use crate::{Converted, Options};
@@ -15,9 +16,9 @@ use crate::{Converted, Options};
 /// The deepest level a section can have
 const MAX_LEVEL: usize = 5;
 
-/// How many lists can be inside each other. A deeper one is made a paragraph. The HTML backends'
-/// templates can only go so deep, and what is in the lists counts too
-const MAX_LISTS: usize = 8;
+/// How many lists and quotes can be inside each other. A deeper one is made a paragraph. The HTML
+/// backends' templates can only go so deep, and what is in them counts too
+const MAX_NESTED: usize = 8;
 
 /// How many spans can be inside each other, for the same reason. Any deeper ones are only their
 /// text. (A footnote's are counted apart, so there can be twice as many)
@@ -32,7 +33,7 @@ pub(crate) struct Converter<'a> {
     converted: Converted,
     /// The footnotes, by their label in lowercase (its case doesn't count)
     notes: HashMap<String, Note>,
-    /// How many lists are open
+    /// How many lists and quotes are open
     depth: usize,
     /// A footnote is being read, which can't have one of its own
     in_note: bool,
@@ -122,7 +123,7 @@ impl<'a> Converter<'a> {
     /// Reads the footnote that just started
     fn note(&mut self, label: &str, line: usize) {
         let in_note = std::mem::replace(&mut self.in_note, true);
-        let (inlines, is_one_paragraph) = self.text(Until::End);
+        let (inlines, is_one_paragraph) = self.text(vec![], Until::End);
         self.in_note = in_note;
         let key = label.to_lowercase();
         if self.notes.contains_key(&key) {
@@ -161,13 +162,12 @@ impl<'a> Converter<'a> {
     /// The block that this event starts, if there is one and it isn't left out
     fn block(&mut self, event: Event, line: usize) -> Option<Block> {
         let block = match event {
-            Event::Start(Tag::Paragraph) => {
-                let inlines = self.inlines();
-                // (all of it can have been left out)
-                (!inlines.is_empty()).then(|| Block::paragraph(inlines))
-            }
+            Event::Start(Tag::Paragraph) => self.content(Until::End).into_block(),
             Event::Start(Tag::Heading { level, .. }) => self.heading(level, line),
-            Event::Start(Tag::List(start)) => Some(self.list(start, line)),
+            Event::Start(Tag::List(start)) => self.list(start, line),
+            Event::Start(Tag::BlockQuote(_)) => self.quote(line),
+            Event::Start(Tag::CodeBlock(kind)) => Some(self.code_block(&kind)),
+            Event::Start(Tag::Table(columns)) => self.table(&columns, line),
             Event::Start(Tag::HtmlBlock) => {
                 self.html_block(line);
                 None
@@ -178,28 +178,161 @@ impl<'a> Converter<'a> {
                 None
             }
             Event::Start(tag) => {
-                warn!(
-                    "Line {line}: {} can't be converted yet; leaving it out",
-                    name_of(&tag)
-                );
+                warn!("Line {line}: Something here can't be converted; leaving it out");
                 self.skip(tag.to_end());
                 None
             }
-            Event::Rule => {
-                warn!("Line {line}: A rule can't be converted yet; leaving it out");
-                None
-            }
+            Event::Rule => Some(Block::thematic_break()),
             // (the rest only comes in something that started)
             _ => None,
         };
         block.map(|block| block.at_line(line))
     }
 
+    /// A list or quote that is in too many others, as a paragraph
+    fn flattened(&mut self) -> Option<Block> {
+        Content::Text(self.inlines()).into_block()
+    }
+
+    /// The quote that just started. None if there is nothing in it
+    fn quote(&mut self, line: usize) -> Option<Block> {
+        if self.depth == MAX_NESTED {
+            warn!("Line {line}: A quote in {MAX_NESTED} lists or quotes is made a paragraph");
+            return self.flattened();
+        }
+        self.depth += 1;
+        let mut blocks = vec![];
+        while let Some((event, place)) = self.events.next() {
+            if matches!(event, Event::End(_)) {
+                break;
+            }
+            let line = self.line(&place);
+            blocks.extend(self.block(event, line));
+        }
+        self.depth -= 1;
+        (!blocks.is_empty()).then(|| Block::quote(blocks))
+    }
+
+    /// The code block that just started
+    fn code_block(&mut self, kind: &CodeBlockKind) -> Block {
+        let mut code = String::new();
+        for (event, _) in self.events.by_ref() {
+            match event {
+                Event::Text(text) => code.push_str(&text),
+                _ => break,
+            }
+        }
+        let language = match kind {
+            CodeBlockKind::Fenced(info) => language(info),
+            CodeBlockKind::Indented => None,
+        };
+        Block::code(language, &code)
+    }
+
+    /// The table that just started. Markdown's always have a header row, so one with nothing in it
+    /// is taken for none
+    fn table(&mut self, columns: &[Alignment], line: usize) -> Option<Block> {
+        let columns = columns.iter().map(|column| match column {
+            Alignment::Center => HorizontalAlignment::Center,
+            Alignment::Right => HorizontalAlignment::Right,
+            Alignment::Left | Alignment::None => HorizontalAlignment::Left,
+        });
+        let mut header = None;
+        let mut rows = vec![];
+        while let Some((event, place)) = self.events.next() {
+            let line = self.line(&place);
+            match event {
+                Event::Start(Tag::TableHead) => {
+                    let cells = self.cells();
+                    if cells.iter().any(|cell| !cell.is_empty()) {
+                        header = Some(TableRow::new(cells).at_line(line));
+                    }
+                }
+                Event::Start(Tag::TableRow) => {
+                    rows.push(TableRow::new(self.cells()).at_line(line));
+                }
+                // the table's own
+                _ => break,
+            }
+        }
+        if header.is_none() && rows.is_empty() {
+            return None;
+        }
+        Block::table(columns, header, rows)
+            .inspect_err(|error| warn!("Line {line}: Leaving out a table: {error}"))
+            .ok()
+    }
+
+    /// The cells of the row that just started
+    fn cells(&mut self) -> Vec<Vec<Inline>> {
+        let mut cells = vec![];
+        while let Some((Event::Start(Tag::TableCell), _)) = self.events.next() {
+            cells.push(self.inlines());
+        }
+        cells
+    }
+
+    /// The image that just started, whose text is its alt text. None if it has no address
+    fn image(&mut self, path: &str, title: &str, line: usize) -> Option<Image> {
+        let mut alt = String::new();
+        let mut depth = 0;
+        for (event, _) in self.events.by_ref() {
+            match event {
+                Event::Start(_) => depth += 1,
+                Event::End(_) if depth == 0 => break,
+                Event::End(_) => depth -= 1,
+                Event::Text(text) | Event::Code(text) => alt.push_str(&text),
+                Event::SoftBreak | Event::HardBreak => alt.push(' '),
+                _ => {}
+            }
+        }
+        if path.is_empty() {
+            warn!("Line {line}: An image has no address; leaving it out");
+            return None;
+        }
+        Some(Image {
+            path: image_path(path),
+            alt: Some(alt).filter(|alt| !alt.is_empty()),
+            title: title.to_string(),
+            line,
+        })
+    }
+
+    /// The contents of a paragraph, or of a list item that has none
+    fn content(&mut self, until: Until) -> Content {
+        let mut before = vec![];
+        if let Some((Event::Start(Tag::Image { .. }), _)) = self.events.peek()
+            && let Some((
+                Event::Start(Tag::Image {
+                    dest_url, title, ..
+                }),
+                place,
+            )) = self.events.next()
+        {
+            let line = self.line(&place);
+            let image = self.image(&dest_url, &title, line);
+            let is_alone = match self.events.peek() {
+                Some((event, _)) => ends_text(event),
+                None => true,
+            };
+            match image {
+                Some(image) if is_alone => {
+                    if until == Until::End {
+                        self.events.next();
+                    }
+                    return Content::Image(Box::new(image.into_block()));
+                }
+                image => before.extend(image.map(Image::into_inline)),
+            }
+        }
+        Content::Text(self.text(before, until).0)
+    }
+
     /// The list that just started; a numbered one has the number it starts with
-    fn list(&mut self, start: Option<u64>, line: usize) -> Block {
-        if self.depth == MAX_LISTS {
-            warn!("Line {line}: A list in {MAX_LISTS} others is made a paragraph");
-            return Block::paragraph(self.inlines());
+    fn list(&mut self, start: Option<u64>, line: usize) -> Option<Block> {
+        if self.depth == MAX_NESTED {
+            warn!("Line {line}: A list in {MAX_NESTED} lists or quotes is made a paragraph");
+            return self.flattened();
         }
         self.depth += 1;
         let mut items = vec![];
@@ -214,11 +347,11 @@ impl<'a> Converter<'a> {
             }
         }
         self.depth -= 1;
-        match start {
+        Some(match start {
             // (Markdown's numbers have nine digits at most, so they fit)
             Some(start) => Block::numbered_list(i32::try_from(start).unwrap_or(1), items),
             None => Block::list(items),
-        }
+        })
     }
 
     /// The list item that just started. Its text is its first paragraph, which isn't in one if
@@ -228,22 +361,23 @@ impl<'a> Converter<'a> {
         let mut text = vec![];
         let mut blocks = vec![];
         loop {
-            let inlines = self.text(Until::Block).0;
-            if !inlines.is_empty() {
-                if text.is_empty() && blocks.is_empty() {
-                    text = inlines;
-                } else {
-                    blocks.push(Block::paragraph(inlines));
-                }
+            let is_first = text.is_empty() && blocks.is_empty();
+            match self.content(Until::Block) {
+                Content::Text(inlines) if is_first => text = inlines,
+                content => blocks.extend(content.into_block()),
             }
+            let is_first = text.is_empty() && blocks.is_empty();
             let Some((event, place)) = self.events.next() else {
                 break;
             };
             match event {
                 Event::End(_) => break,
-                Event::Start(Tag::Paragraph) if text.is_empty() && blocks.is_empty() => {
+                Event::Start(Tag::Paragraph) if is_first => {
                     is_checked = is_checked.or(self.checkbox());
-                    text = self.inlines();
+                    match self.content(Until::End) {
+                        Content::Text(inlines) => text = inlines,
+                        content => blocks.extend(content.into_block()),
+                    }
                 }
                 event => {
                     let line = self.line(&place);
@@ -275,7 +409,7 @@ impl<'a> Converter<'a> {
         self.lines.partition_point(|start| *start <= place.start)
     }
 
-    /// A section, or, in a list, which can't have those, only a heading. None if it's the title
+    /// A section, or, in a list or a quote, which can't have those, only a heading. None if it's the title
     fn heading(&mut self, level: HeadingLevel, line: usize) -> Option<Block> {
         let title = self.inlines();
         let written = level as usize;
@@ -336,16 +470,15 @@ impl<'a> Converter<'a> {
 
     /// The text of the paragraph or heading that just started, up to its end
     fn inlines(&mut self) -> Vec<Inline> {
-        self.text(Until::End).0
+        self.text(vec![], Until::End).0
     }
 
-    /// The text of what just started, with a space between blocks if there are any in it, and
-    /// whether it is no more than a paragraph
-    fn text(&mut self, until: Until) -> (Vec<Inline>, bool) {
+    /// The text of what just started, after what has been read of it, with a space between blocks if
+    /// there are any in it, and whether it is no more than a paragraph
+    fn text(&mut self, mut inlines: Vec<Inline>, until: Until) -> (Vec<Inline>, bool) {
         let mut is_one_paragraph = true;
         // what is open, each with what came before it
         let mut open: Vec<(Open, Vec<Inline>)> = vec![];
-        let mut inlines = vec![];
         // how many of those that are open aren't blocks
         let mut spans = 0;
         loop {
@@ -365,6 +498,12 @@ impl<'a> Converter<'a> {
             match event {
                 Event::Start(Tag::HtmlBlock) => self.html_block(line),
                 Event::Start(Tag::FootnoteDefinition(label)) => self.note(&label, line),
+                Event::Start(Tag::Image {
+                    dest_url, title, ..
+                }) => {
+                    let image = self.image(&dest_url, &title, line);
+                    inlines.extend(image.map(Image::into_inline));
+                }
                 Event::Start(tag) => {
                     if is_block(&tag) && (tag != Tag::Paragraph || !inlines.is_empty()) {
                         is_one_paragraph = false;
@@ -480,11 +619,8 @@ fn start(tag: Tag, line: usize) -> Open {
             line,
         },
         tag if is_block(&tag) => Open::Block,
-        tag => {
-            warn!(
-                "Line {line}: {} can't be converted yet; leaving it out",
-                name_of(&tag)
-            );
+        _ => {
+            warn!("Line {line}: Something here can't be converted; leaving it out");
             Open::LeftOut
         }
     }
@@ -511,15 +647,92 @@ impl Open {
     }
 }
 
-/// What to call something in a warning
-fn name_of(tag: &Tag) -> &'static str {
-    match tag {
-        Tag::BlockQuote(_) => "A block quote",
-        Tag::CodeBlock(_) => "A code block",
-        Tag::Table(_) => "A table",
-        Tag::Image { .. } => "An image",
-        _ => "Something",
+/// What is in a paragraph: an image by itself is a block
+enum Content {
+    Text(Vec<Inline>),
+    Image(Box<Block>),
+}
+
+impl Content {
+    /// None if there is no text (all of it can have been left out)
+    fn into_block(self) -> Option<Block> {
+        match self {
+            Content::Text(inlines) => (!inlines.is_empty()).then(|| Block::paragraph(inlines)),
+            Content::Image(image) => Some(*image),
+        }
     }
+}
+
+/// An image, before it is known whether it is by itself
+struct Image {
+    path: String,
+    alt: Option<String>,
+    title: String,
+    line: usize,
+}
+
+impl Image {
+    fn into_block(self) -> Block {
+        let image = Block::image(&self.path, self.alt.as_deref()).at_line(self.line);
+        if self.title.is_empty() {
+            image
+        } else {
+            image.with_title([Inline::text(&self.title)])
+        }
+    }
+
+    /// (A title needs a caption to be in, which text has no place for)
+    fn into_inline(self) -> Inline {
+        Inline::image(&self.path, self.alt.as_deref()).at_line(self.line)
+    }
+}
+
+/// The language that a code block's first line says it is in: its first word, without what can come
+/// after a comma (`rust,no_run`)
+fn language(info: &str) -> Option<&str> {
+    info.split(|c: char| c.is_whitespace() || c == ',')
+        .next()
+        .filter(|language| !language.is_empty())
+}
+
+/// An image's path. In Markdown it is written as in a URL (`my%20boat.png`), and we need the file's
+/// name; an address on the web stays as it is
+fn image_path(address: &str) -> String {
+    if is_url(address) {
+        return address.to_string();
+    }
+    let mut bytes = Vec::with_capacity(address.len());
+    let mut rest = address.as_bytes();
+    while let Some((&byte, after)) = rest.split_first() {
+        let digits = after
+            .get(..2)
+            .filter(|digits| byte == b'%' && digits.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|digits| std::str::from_utf8(digits).ok());
+        match digits.and_then(|digits| u8::from_str_radix(digits, 16).ok()) {
+            Some(decoded) => {
+                bytes.push(decoded);
+                rest = &after[2..];
+            }
+            None => {
+                bytes.push(byte);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8(bytes).unwrap_or_else(|_| address.to_string())
+}
+
+/// Whether this is a URL (`https://...`, `//...`, `data:...`), and not a path. (One letter and a
+/// colon is a drive)
+fn is_url(address: &str) -> bool {
+    address.starts_with("//")
+        || address.split_once(':').is_some_and(|(scheme, _)| {
+            scheme.len() > 1
+                && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+        })
 }
 
 /// What is left of some HTML without its comments. One that doesn't end goes on to the end
@@ -545,5 +758,16 @@ mod tests {
     #[case::none("<br>", "<br>")]
     fn test_without_comments(#[case] html: &str, #[case] expected: &str) {
         assert_eq!(without_comments(html), expected);
+    }
+
+    #[rstest]
+    #[case::space("a/my%20boat.png", "a/my boat.png")]
+    #[case::two_bytes("caf%C3%A9.png", "caf\u{e9}.png")]
+    #[case::not_digits("100%.png", "100%.png")]
+    #[case::not_text("%ff.png", "%ff.png")]
+    #[case::url("https://e.org/a%20b.png", "https://e.org/a%20b.png")]
+    #[case::drive("c:/a%20b.png", "c:/a b.png")]
+    fn test_image_path(#[case] address: &str, #[case] expected: &str) {
+        assert_eq!(image_path(address), expected);
     }
 }

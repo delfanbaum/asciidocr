@@ -21,10 +21,7 @@ fn test_warnings() {
         ("a <!-- b -->\n\n<!-- c -->\n", vec![]),
         (
             "a\n\n> b\n> c\n\nd [e](#f)\n",
-            vec![
-                "Line 3: A block quote can't be converted yet; leaving it out",
-                "Line 6: Unable to find xref: f",
-            ],
+            vec!["Line 6: Unable to find xref: f"],
         ),
         ("a[^1] b[^1]\n\n[^1]: c\n", vec![]),
         (
@@ -51,11 +48,15 @@ fn test_warnings() {
         ),
         (
             "* * * * * * * * 1. a\n",
-            vec!["Line 1: A list in 8 others is made a paragraph"],
+            vec!["Line 1: A list in 8 lists or quotes is made a paragraph"],
         ),
         (
-            "![a](b.png)\n",
-            vec!["Line 1: An image can't be converted yet; leaving it out"],
+            "> > > > > > > > > a\n",
+            vec!["Line 1: A quote in 8 lists or quotes is made a paragraph"],
+        ),
+        (
+            "a\n![b]() c\n",
+            vec!["Line 2: An image has no address; leaving it out"],
         ),
     ] {
         to_graph(markdown, &Options::default()).unwrap();

@@ -131,6 +131,62 @@ fn test_lists(#[case] markdown: &str, #[case] adoc: &str) {
     assert_converts_to(markdown, adoc);
 }
 
+#[rstest]
+#[case::quote("> a\n> b\n>\n> * c\n", "____\na\nb\n\n* c\n____\n")]
+#[case::quote_in_list("* a\n\n  > b\n", "* a\n+\n____\nb\n____\n")]
+#[case::heading_in_quote("> ## a\n", "____\n[discrete]\n== a\n____\n")]
+#[case::empty_quote("a\n\n>\n", "a\n")]
+#[case::code(
+    "```rust,no_run\nx\n\n  *y*\n```\n",
+    "[source,rust]\n----\nx\n\n  *y*\n----\n"
+)]
+#[case::code_without_language("```\nx\n```\n", "----\nx\n----\n")]
+#[case::indented_code("    x\n      y\n", "----\nx\n  y\n----\n")]
+#[case::code_in_list("* a\n\n  ```\n  x\n  ```\n", "* a\n+\n----\nx\n----\n")]
+#[case::rule("a\n\n***\n\nb\n", "a\n\n'''\n\nb\n")]
+fn test_quotes_code_and_rules(#[case] markdown: &str, #[case] adoc: &str) {
+    assert_converts_to(markdown, adoc);
+}
+
+/// (The graph has the delimiters as written, which have to differ in AsciiDoc)
+#[test]
+fn test_quote_in_a_quote() {
+    use asciidocr::backends::htmlbook::render_htmlbook_embedded;
+    let graph = to_graph("> a\n>\n> > b\n", &Options::default()).unwrap();
+    let parsed = Parser::new_no_target_resolution(PathBuf::new())
+        .parse(Scanner::new("____\na\n\n_____\nb\n_____\n____\n"))
+        .unwrap();
+    assert_eq!(
+        render_htmlbook_embedded(&graph).unwrap(),
+        render_htmlbook_embedded(&parsed).unwrap()
+    );
+}
+
+#[rstest]
+#[case::alone("![a *b*](c/d%20e.png)\n", "image::c/d e.png[a b]\n")]
+#[case::title("![a](b.png \"C\")\n", ".C\nimage::b.png[a]\n")]
+#[case::no_alt("![](b.png)\n", "image::b.png[]\n")]
+#[case::in_text("a ![b](c.png) d\n", "a image:c.png[b] d\n")]
+#[case::first_in_text("![b](c.png) d\n", "image:c.png[b] d\n")]
+#[case::two("![a](b.png)\n![c](d.png)\n", "image:b.png[a]\nimage:d.png[c]\n")]
+#[case::in_a_list("* ![a](b.png)\n* c\n", "* {empty}\n+\nimage::b.png[a]\n* c\n")]
+#[case::in_a_loose_list("* ![a](b.png)\n\n  c\n", "* {empty}\n+\nimage::b.png[a]\n+\nc\n")]
+fn test_images(#[case] markdown: &str, #[case] adoc: &str) {
+    assert_converts_to(markdown, adoc);
+}
+
+#[rstest]
+#[case::aligned(
+    "|a|b|c|\n|---|:-:|--:|\n|d *e*||f|\n|g \\| h|i|\n",
+    "[cols=\"<,^,>\"]\n|===\n|a|b|c\n\n|d _e_\n|\n|f\n\n|g \\| h\n|i\n|\n|===\n"
+)]
+#[case::no_header("| | |\n|-|-|\n|a|b|\n", "|===\n|a|b\n|===\n")]
+#[case::only_a_header("|a|b|\n|-|-|\n", "|===\n|a|b\n\n|===\n")]
+#[case::empty("a\n\n| |\n|-|\n", "a\n")]
+fn test_tables(#[case] markdown: &str, #[case] adoc: &str) {
+    assert_converts_to(markdown, adoc);
+}
+
 /// Each file's footnotes are its own
 #[test]
 fn test_footnotes_of_several_files() {
@@ -191,6 +247,16 @@ fn test_deep_nesting() {
         (nested("x"), "x"),
         (format!("{}x", "* ".repeat(2_000)), "x"),
         (format!("{}x", "1. ".repeat(2_000)), "x"),
+        (format!("{}x", "> ".repeat(2_000)), "x"),
+        (format!("{}x", "> 1. ".repeat(2_000)), "x"),
+        (
+            format!(
+                "{headings}{0}|a|\n{0}|-|\n{0}|{1}|\n",
+                "> ".repeat(8),
+                nested("x")
+            ),
+            "x",
+        ),
         (
             format!(
                 "{headings}{}{}\n\n[^1]: {}\n",

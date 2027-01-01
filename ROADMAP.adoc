@@ -1289,12 +1289,11 @@ let asg = document.finish()?;
   differ from the current directory, which an empty path means today
 * [x] `finish()` also sets how sections are numbered (`sectnums`), which the
   parser does as it makes each one
-* [ ] Tables: the builder writes the columns' alignments as `cols`, and uses the
-  second half of `consolidate_table_info`, which doesn't look at the source's
-  lines. Rows that don't have a cell for each column are an error, as their cells
-  would end up in other rows
-* [ ] Constructors for source blocks (their language), quotes, breaks and block
-  images (footnotes and lists are done)
+* [x] Tables: each cell is given its column's alignment as it is made. Rows that
+  don't have a cell for each column are an error, as their cells would end up in
+  other rows. `Block::table` returns it, so that `finish()` needn't know of rows
+* [x] Constructors for lists, source blocks (their language), quotes, verses,
+  breaks, images and footnotes
 * [x] An error type in `errors.rs`
 * [x] Document the module in `lib.rs`, and say that it is experimental
 * [x] Say in the module's documentation, and in `Location`'s, that a built
@@ -1329,7 +1328,7 @@ footnote numbers are settled across all of them.
 |rules |thematic breaks
 |footnotes |footnote spans, holding the definition's text where the mark is
 |an image alone in a paragraph |a block image
-|any other image |an inline image, which DOCX leaves out: warn
+|any other image |an inline image, which DOCX leaves out, with a warning
 |raw HTML |dropped, with a warning; comments are dropped silently
 |===
 
@@ -1342,7 +1341,7 @@ footnote numbers are settled across all of them.
   discrete one, as sections can't be in lists
 * Lists more than 8 deep, and formatting more than 6 deep, are only their text: the
   HTMLBook templates reach minijinja's recursion limit at about 16 lists. Block
-  quotes will count as lists do
+  quotes count as lists do
 * Fragments in Markdown are usually written as GitHub makes them
   (`#leading-lights`), so the converter sets `idprefix` and `idseparator` to
   match. Titles with punctuation between spaces differ (`Bells & Horns` is
@@ -1402,9 +1401,8 @@ real user, so that problems with the API show before it is finished.)
   inlines and links
 .. (Done) footnotes
 .. (Done) lists and task lists
-.. code blocks, quotes, breaks and images
-.. tables. If 0.8 is too big, these can wait for 0.8.1, with a warning when one is
-  dropped
+.. (Done) code blocks, quotes, breaks and images
+.. (Done) tables
 . The converter's options (shifted headings, smart punctuation, images'
   directories, the hook for code blocks), then a book made from several files
 . A trial in `bart`, with a path dependency, before the API is released
@@ -1421,7 +1419,6 @@ change while the converter and `bart` are its first users.
 * [ ] An example that makes a DOCX file from Markdown, with a Python Markdown
   parser and the builder. There is no Python package for the Markdown converter,
   and it isn't in the bindings
-* [ ] If tables waited for 0.8.1, they come before this
 
 === Decided (2026-12-31)
 

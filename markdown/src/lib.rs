@@ -2,8 +2,7 @@
 //! and others) can write it.
 //!
 //! **This is in development, and experimental**: it can change in any release, and will until at
-//! least 1.0. So far it converts headings, paragraphs, formatting, links, footnotes and lists.
-//! Anything else is left out, and reported with [`log::warn!`].
+//! least 1.0. What can't be converted is left out, and reported with [`log::warn!`].
 //!
 //! ```
 //! use asciidocr::backends::htmlbook::render_htmlbook_embedded;
@@ -47,12 +46,22 @@
 //!   gives headings, as long as the title only has letters, numbers, hyphens and spaces or
 //!   punctuation next to a letter: `Bells & Horns` is `bells-horns` here and `bells--horns` there.
 //! - **Lists** keep the number they start with, and their checkboxes. As in AsciiDoc, a numbered list
-//!   in another has letters, and one in that has Roman numerals. A heading in a list is only a
-//!   heading, not a section.
+//!   in another has letters, and one in that has Roman numerals. A heading in a list or a block
+//!   quote is only a heading, not a section.
+//! - **Code blocks** keep their language, the first word after the fence.
+//! - **Rules** are thematic breaks, which are scene breaks in DOCX.
+//! - **Images** that are alone in a paragraph are blocks, and a title (`![alt](a.png "Title")`) is
+//!   their caption. Any other is in the text, without its title, and DOCX leaves it out, with a
+//!   warning. Their files are only read if the document has a
+//!   [base directory](DocumentBuilder::base_directory), which [`to_graph`]'s doesn't: to have
+//!   images in DOCX, use [`convert`] and a [`DocumentBuilder`].
+//! - **Tables** keep their columns' alignment. If nothing is in the header row, there is none.
 //! - **Footnotes** go where their marks are. They hold only text, so one with several paragraphs, or
 //!   a list, is made one paragraph, with a warning, and a footnote in a footnote is left out. If two
 //!   marks are for one footnote, it is there twice. Each call to [`convert`] has footnotes of its
 //!   own, so several files can use the same labels.
+//! - **Nesting** has a limit, as the backends do. A list or a quote that is in eight others is made a
+//!   paragraph, with a warning, and formatting more than six deep is only its text.
 //! - **HTML** is left out, with a warning, except for comments, which are just left out.
 //! - **Front matter** isn't read. Take it off first.
 
