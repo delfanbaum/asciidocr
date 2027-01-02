@@ -71,6 +71,28 @@ fn test_docx_skipped_image_warns() {
     );
 }
 
+/// A missing image doesn't stop the document: it is reported, and keeps its caption
+#[cfg(feature = "docx")]
+#[test]
+fn test_docx_missing_image_warns() {
+    use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
+    let mut logger = logger();
+    let graph = Parser::new(std::path::PathBuf::from("doc.adoc"))
+        .parse(Scanner::new("\n.A chart\nimage::no-such-picture.png[]\n"))
+        .expect("Failed to parse");
+    render_docx_to_bytes(&graph, &DocxOptions::default()).expect("Failed to render");
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert!(
+        warnings.iter().any(|w| {
+            w.starts_with("Line 3: Unable to read image \"no-such-picture.png\": ")
+                && w.ends_with("; leaving it out")
+        }),
+        "{warnings:?}"
+    );
+}
+
 /// An xref to a generated section id finds it
 #[test]
 fn test_xref_to_generated_id_does_not_warn() {
@@ -261,6 +283,21 @@ fn test_missing_inline_image_target_warns_and_renders() {
             .iter()
             .any(|w| w.contains("Line 1") && w.contains("Unable to resolve target")),
         "expected a missing target warning, got: {warnings:?}"
+    );
+}
+
+#[cfg(feature = "docx")]
+#[test]
+fn test_docx_image_in_text_warns() {
+    let mut logger = logger();
+    common::rendered_docx_runs("a\n\nb image:c.png[d] e\n");
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .filter(|record| record.level() == log::Level::Warn)
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert_eq!(
+        warnings,
+        ["Line 3: Images in text can't be in DOCX files yet; leaving out c.png"]
     );
 }
 

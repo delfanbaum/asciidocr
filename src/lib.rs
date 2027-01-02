@@ -30,6 +30,9 @@
 //! directory. The command-line tool's dependencies come with the default `cli` feature, and the DOCX backend's with the default `docx` feature, so a
 //! library user can leave them out with `default-features = false`.
 //!
+//! Programs that don't start from AsciiDoc can make a graph themselves, and use the same backends:
+//! see [`graph::build`], which is experimental. For Markdown, the `asciidocr-markdown` crate does.
+//!
 //! NOTE: This crate is still in progress and nothing, including library elements, should be
 //! considered stable. If something disappears that you're interested in, please open an [`issue`].
 //!

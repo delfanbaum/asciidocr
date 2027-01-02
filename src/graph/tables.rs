@@ -15,7 +15,7 @@ static RE_COLUMN_SPEC: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"^(?:(\d+)\*)?([<^>]?(?:\.[<^>])?)(\d+(?:\.\d+)?%?|~)?([adehlms]?)$").unwrap()
 });
 /// More columns than this are taken for a mistake
-const MAX_COLUMNS: usize = 1000;
+pub(super) const MAX_COLUMNS: usize = 1000;
 /// The most rows that HTML lets a cell span
 const MAX_ROWSPAN: usize = 65534;
 
@@ -340,6 +340,7 @@ pub(crate) fn rows(places: &[Place]) -> Vec<Range<usize>> {
 }
 
 /// For each row, the cell that is in each column, if there is one
+#[cfg_attr(not(any(feature = "docx", feature = "term")), allow(dead_code))]
 pub(crate) fn grid(places: &[Place], columns: usize) -> Vec<Vec<Option<usize>>> {
     let rows = places.last().map_or(0, |place| place.row + 1);
     let mut grid = vec![vec![None; columns]; rows];

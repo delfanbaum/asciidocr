@@ -519,6 +519,54 @@ impl Block {
         }
     }
 
+    /// Says what line this starts on, if it has no better place (see [`build`](super::build))
+    pub(super) fn set_line(&mut self, line: usize) {
+        let location = vec![Location::new(line, 1, vec![])];
+        match self {
+            Block::Section(block) => block.location = location,
+            Block::Heading(block) => block.location = location,
+            Block::List(block) => block.location = location,
+            Block::ListItem(block) => block.location = location,
+            Block::DList(block) => block.location = location,
+            Block::DListItem(block) => block.location = location,
+            Block::Break(block) => block.location = location,
+            Block::BlockMacro(block) => block.location = location,
+            Block::LeafBlock(block) => block.location = location,
+            Block::ParentBlock(block) => block.location = location,
+            Block::TableCell(block) => block.location = location,
+        }
+    }
+
+    /// Gives the sections and headings of a document that wasn't parsed what the parser gives them
+    /// as it goes: how they are numbered, and a start of their own, which the HTML backends find
+    /// them by. The line is the one they were given, or else the last heading's, and the column is
+    /// the heading's number in the document (see [`build`](super::build))
+    pub(super) fn place_headings(
+        &mut self,
+        numbering: &Numbering,
+        line: &mut usize,
+        count: &mut usize,
+    ) {
+        let location = match self {
+            Block::Section(section) => {
+                section.numbering = numbering.clone();
+                Some(&mut section.location)
+            }
+            Block::Heading(heading) => Some(&mut heading.location),
+            _ => None,
+        };
+        if let Some(location) = location {
+            *count += 1;
+            if let Some(start) = location.first() {
+                *line = start.line;
+            }
+            *location = vec![Location::new(*line, *count, vec![])];
+        }
+        for block in self.child_blocks_mut().into_iter().flatten() {
+            block.place_headings(numbering, line, count);
+        }
+    }
+
     /// An anchor that ends a section's title (`== Title [[id]]`) gives the section its ID, unless
     /// it has one, as in Asciidoctor. Does the same for the sections and headings inside
     pub(crate) fn take_title_anchors(&mut self) {
@@ -988,6 +1036,14 @@ impl Section {
         }
     }
 
+    /// A section that isn't from a token, with its title but no place yet
+    pub(super) fn new_with_title(level: usize, title: Vec<Inline>) -> Self {
+        let mut section = Self::new(String::new(), level, Location::default());
+        section.inlines = title;
+        section.location.clear();
+        section
+    }
+
     /// The label that goes before the title, such as an appendix's `Appendix A: ` or the `1.2. `
     /// that `:sectnums:` asks for, if the section has one
     pub fn caption(&self) -> Option<&str> {
@@ -1048,6 +1104,14 @@ impl Heading {
             location: vec![first_location],
             generated_id: None,
         }
+    }
+
+    /// A heading that isn't from a token, with its title but no place yet
+    pub(super) fn new_with_title(level: usize, title: Vec<Inline>) -> Self {
+        let mut heading = Self::new(level, Location::default());
+        heading.inlines = title;
+        heading.location.clear();
+        heading
     }
 
     /// The line the heading is on
@@ -1668,6 +1732,32 @@ impl TableCell {
             last.combine_literals(literal.clone());
         } else {
             self.inlines.push(inline)
+        }
+    }
+
+    /// An ordinary cell, with one paragraph (see [`build`](super::build))
+    pub(super) fn new(
+        inlines: Vec<Inline>,
+        halign: HorizontalAlignment,
+        location: Vec<Location>,
+    ) -> Self {
+        TableCell {
+            name: "tableCell".to_string(),
+            node_type: NodeTypes::Block,
+            inlines,
+            blocks: vec![],
+            source: None,
+            paragraph_starts: vec![],
+            paragraph_ended: false,
+            before_blank_line: false,
+            specifier: CellSpecifier::new(""),
+            colspan: 1,
+            rowspan: 1,
+            halign,
+            valign: VerticalAlignment::default(),
+            style: None,
+            metadata: None,
+            location,
         }
     }
 

@@ -21,7 +21,8 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   scopes. Table cells that can be literal or AsciiDoc (`l|`, `a|`) keep their source until the
   table closes, and then have a parser of their own (`src/parser/cells.rs`).
 - `src/graph/`: the ASG types (`asg`, `blocks`, `header`, `inlines`, `lists`, `location`,
-  `metadata`, `substitutions`). They roughly follow the official Asciidoc ASG schema and are all
+  `metadata`, `substitutions`), and `build`, which makes a graph without the parser (experimental,
+  public; what both do to a finished tree is `Asg::finish`). They roughly follow the official Asciidoc ASG schema and are all
   `serde`-serializable. That serialization is how the JSON/TCK output and the templates work.
 - `src/backends/`: `htmlbook.rs` and `asciidoctor.rs` (the HTML backends, rendered with minijinja,
   with what they share in `html.rs`) and `docx/` (behind the `docx` feature: `writer/` turns blocks
@@ -37,6 +38,11 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
   `json` the answers to the AsciiDoc TCK's requests (`tck.rs`).
 - `templates/`: HTML templates, embedded at compile time with `include_str!`. Changing a
   template requires a rebuild.
+- `markdown/`: `asciidocr-markdown`, the Markdown converter, a workspace member of its own that is
+  published to crates.io. It uses only the public API. `convert.rs` goes from
+  `pulldown-cmark`'s events to `graph::build`'s blocks, and reports what it leaves out (how deep
+  things can nest is limited by minijinja's recursion limit: see `MAX_NESTED`); "Markdown
+  converter" in `ROADMAP.adoc` is the plan. Its tests compare with the same document in AsciiDoc.
 - `python/`: the Python bindings (PyO3, built with maturin), a workspace member of its own that
   is published to PyPI as `asciidocr`. Text parsed from a string must read no files unless the
   caller passes `base_dir`. A change to the public Python API also goes in
@@ -46,7 +52,7 @@ The pipeline is `Scanner` → `Parser` → `Asg` → backend.
 
 - Unit tests use small local helpers (for example `scan_and_assert_eq`, `newline_token_at`).
 - **Integration tests** live in `tests/*_tests.rs`, named by area: `block_tests`, `list_tests`,
-  `inline_tests`, `document_tests`, `htmlbook_tests`, `asciidoctor_html_tests`, `docx_tests`, `log_tests`,
+  `inline_tests`, `document_tests`, `build_tests` (built graphs against the same document parsed), `htmlbook_tests`, `asciidoctor_html_tests`, `docx_tests`, `log_tests`,
   `offset_tests`, `html_compare_tests` (tests of the HTML comparison itself), `fuzz_tests` (every
   fixture cut off and mutated, checked for panics and hangs; the full run is
   `cargo test --all-features --test fuzz_tests -- --ignored`, which CI runs for PRs into `main`, and

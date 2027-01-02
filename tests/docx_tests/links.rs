@@ -18,6 +18,8 @@ fn links_are_written(#[case] adoc: &str, #[case] expected: &str) {
 #[case::with_text("See http://x.com[*the* site].\n", &[("http://x.com", "the site")])]
 #[case::macro_link("See link:a.html[].\n", &[("a.html", "a.html")])]
 #[case::query("See http://x.com/?a=1&b=2[q].\n", &[("http://x.com/?a=1&b=2", "q")])]
+#[case::reference("See http://x.com/?a=1&amp;b=2[q].\n", &[("http://x.com/?a=1&b=2", "q")])]
+#[case::bare_reference("http://x.com/?a=1&amp;b=2\n", &[("http://x.com/?a=1&b=2", "http://x.com/?a=1&b=2")])]
 #[case::in_a_table("|===\n|http://x.com[t]\n|===\n", &[("http://x.com", "t")])]
 #[case::in_a_sidebar("****\nhttp://x.com[s]\n****\n", &[("http://x.com", "s")])]
 #[case::in_a_title("= http://x.com[T]\n\na\n", &[("http://x.com", "T")])]

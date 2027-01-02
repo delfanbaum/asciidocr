@@ -88,7 +88,7 @@ fn plain_path(path: &Path) -> PathBuf {
 fn conversion_error(error: RenderError) -> PyErr {
     match error {
         RenderError::OutputFile(path, error) => os_error(&error, path),
-        // (the reason an image can't be read is in the error's source)
+        // (the reason for an error can be in its source)
         error => {
             let mut message = error.to_string();
             let mut source = std::error::Error::source(&error);

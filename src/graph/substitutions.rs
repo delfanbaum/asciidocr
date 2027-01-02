@@ -90,6 +90,28 @@ pub(crate) fn built_in_attribute(name: &str) -> Option<&'static str> {
     })
 }
 
+/// Text with its `%20`s and the like as the characters they stand for, or as it is if that isn't
+/// text
+#[cfg(feature = "docx")]
+pub(crate) fn percent_decode(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&byte, after)) = rest.split_first() {
+        let digit = |at: usize| after.get(at).and_then(|d| (*d as char).to_digit(16));
+        match (byte, digit(0), digit(1)) {
+            (b'%', Some(high), Some(low)) => {
+                bytes.push((high * 16 + low) as u8);
+                rest = &after[2..];
+            }
+            _ => {
+                bytes.push(byte);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8(bytes).unwrap_or_else(|_| text.to_string())
+}
+
 /// Replaces character references with their characters, where they are known
 pub(crate) fn decode_references(text: &str) -> String {
     static REFERENCE: Lazy<Regex> = Lazy::new(|| {

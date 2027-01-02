@@ -340,6 +340,17 @@ impl Inline {
         children
     }
 
+    /// Says what line this is on, if it has no better place (see [`build`](super::build))
+    pub(super) fn set_line(&mut self, line: usize) {
+        let location = vec![Location::new(line, 1, vec![])];
+        match self {
+            Inline::InlineSpan(span) => span.location = location,
+            Inline::InlineRef(iref) => iref.location = location,
+            Inline::InlineLiteral(literal) => literal.location = location,
+            Inline::InlineBreak(line_break) => line_break.location = location,
+        }
+    }
+
     pub(crate) fn add_metadata(&mut self, metadata: ElementMetadata) {
         match self {
             Inline::InlineSpan(span) => span.metadata = Some(metadata),
@@ -774,7 +785,7 @@ pub struct InlineRef {
 }
 
 impl InlineRef {
-    fn new(variant: InlineRefVariant, target: String, location: Vec<Location>) -> Self {
+    pub(super) fn new(variant: InlineRefVariant, target: String, location: Vec<Location>) -> Self {
         InlineRef {
             name: "ref".to_string(),
             node_type: NodeTypes::Inline,
@@ -1230,7 +1241,7 @@ impl LineBreak {
         LineBreak::new(token.locations())
     }
 
-    fn new(location: Vec<Location>) -> Self {
+    pub(super) fn new(location: Vec<Location>) -> Self {
         LineBreak {
             name: "linebreak".to_string(),
             node_type: NodeTypes::Inline,

@@ -29,6 +29,17 @@ pub enum Doctype {
     Book,
 }
 
+impl Doctype {
+    /// The one that a value of the `doctype` attribute asks for, if it is supported
+    pub(crate) fn from_attribute(value: &str) -> Option<Self> {
+        match value {
+            "" | "article" => Some(Doctype::Article),
+            "book" => Some(Doctype::Book),
+            _ => None,
+        }
+    }
+}
+
 /// Abstract Syntax Graph used to represent an asciidoc document
 /// roughly meaning to follow the "official" schema:
 /// <https://gitlab.eclipse.org/eclipse/asciidoc-lang/asciidoc-lang/-/blob/main/asg/schema.json>
@@ -68,8 +79,9 @@ pub struct Asg {
     pub(crate) inline_ids: HashSet<String>,
     #[serde(skip)]
     /// The directory the document is in, from which backends that read its targets (images)
-    /// find them; empty, for the current directory, if the document isn't a file
-    pub(crate) base_directory: PathBuf,
+    /// find them; empty, for the current directory, if the document isn't a file. With none, no
+    /// files are read
+    pub(crate) base_directory: Option<PathBuf>,
     #[serde(skip)]
     /// The files this document is made of, for cross references to them
     pub(crate) documents: Documents,
@@ -115,19 +127,46 @@ impl Asg {
             document_id: "".to_string(),
             document_id_hash: HashMap::new(),
             inline_ids: HashSet::new(),
-            base_directory: PathBuf::new(),
+            base_directory: None,
             documents: Documents::default(),
             blocks: vec![],
             location: vec![Location::default()],
         }
     }
 
+    /// Does what can only be done once all the blocks are in the graph: section IDs and kinds, and
+    /// then cross references and locations. `resolve_references` is for what has to be parsed for
+    /// that (reference text, and cross references by title). It is given the reference text in
+    /// inline anchors, and comes after the IDs are known, but before cross references take their
+    /// text from them
+    pub(crate) fn finish<E>(
+        &mut self,
+        attributes: &Attributes,
+        resolve_references: impl FnOnce(&mut Self, Vec<ReferenceText>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.generate_section_ids(attributes);
+        self.classify_sections(attributes);
+        let inline_texts = self.collect_inline_ids();
+        resolve_references(self, inline_texts)?;
+        self.consolidate();
+        Ok(())
+    }
+
     /// Standardizes the graph into the "official" ASG format. Since we keep an intermediate
     /// representation that differs slightly (e.g., see footnotes), we need to do this ahead of
     /// JSON or (eventually) "asciidoctor-style" HTML output.
-    pub(crate) fn consolidate(&mut self) {
+    fn consolidate(&mut self) {
         self.consolidate_locations();
         self.consolidate_xrefs();
+    }
+
+    /// Notes an attribute from the header that the document has a place of its own for: its
+    /// language, and what its table of contents is like. With no value, it is unset
+    pub(crate) fn note_header_attribute(&mut self, name: &str, value: Option<&str>) {
+        match name {
+            "lang" => self.language = value.map(str::to_string),
+            _ => self.toc.note(name, value),
+        }
     }
 
     pub(crate) fn add_header(&mut self, header: Header, attributes: &Attributes) {
@@ -164,14 +203,14 @@ impl Asg {
     }
 
     /// Says what each section is in the document (see [`sections`])
-    pub(crate) fn classify_sections(&mut self, attributes: &Attributes) {
+    fn classify_sections(&mut self, attributes: &Attributes) {
         sections::classify(&mut self.blocks, self.doctype, attributes);
     }
 
     /// Generates IDs for the sections that weren't given one, as the document's attributes
     /// (`sectids`, `idprefix`, `idseparator`) ask, so that the backends can use them, and cross
     /// references to them find the section's title. They aren't part of the JSON (TCK) output.
-    pub(crate) fn generate_section_ids(&mut self, attributes: &Attributes) {
+    fn generate_section_ids(&mut self, attributes: &Attributes) {
         let settings = IdSettings::from_attributes(attributes);
         let mut taken = TakenIds::default();
         let mut titles = HashMap::new();
@@ -186,7 +225,7 @@ impl Asg {
 
     /// Notes the IDs in inline text, for cross references to them. Returns the reference text of
     /// those that have it
-    pub(crate) fn collect_inline_ids(&mut self) -> Vec<ReferenceText> {
+    fn collect_inline_ids(&mut self) -> Vec<ReferenceText> {
         fn collect(inline: &mut Inline, found: &mut Vec<(String, Option<ReferenceText>)>) {
             if let Some(id) = inline.id() {
                 found.push((id.to_string(), inline.reference_text()));

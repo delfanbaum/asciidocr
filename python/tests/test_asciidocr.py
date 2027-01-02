@@ -203,12 +203,16 @@ def test_missing_include(tmp_path):
     ]
 
 
-def test_unreadable_image(tmp_path):
-    """An image that can't be read stops a DOCX conversion, since the file
-    can't be written without it."""
+def test_unreadable_image(tmp_path, caplog):
+    """An image that can't be read is left out of a DOCX file, with a
+    warning."""
     document = asciidocr.parse("image::missing.png[]\n", base_dir=tmp_path)
-    with pytest.raises(asciidocr.ConversionError, match="missing.png"):
-        document.to_docx_bytes()
+    with caplog.at_level(logging.WARNING, logger="asciidocr"):
+        assert document.to_docx_bytes().startswith(b"PK")
+    assert any(
+        'Unable to read image "missing.png"' in record.message
+        for record in caplog.records
+    )
 
 
 def test_warnings_go_to_logging(caplog):

@@ -54,6 +54,16 @@ impl List {
         self.items.push(item)
     }
 
+    /// Gives the list and its items this marker (see [`build`](super::build))
+    pub(super) fn set_marker(&mut self, marker: String) {
+        for item in &mut self.items {
+            if let Block::ListItem(item) = item {
+                item.marker = marker.clone();
+            }
+        }
+        self.marker = marker;
+    }
+
     /// The marker of the list's first item, as written (`*`, `..`, `1.`, ...)
     pub fn marker(&self) -> &str {
         &self.marker
@@ -258,11 +268,16 @@ impl ListItem {
     /// Gives the item a checkbox. Like Asciidoctor, it's kept as attributes: `checkbox`, and
     /// `checked` if it is
     pub(crate) fn add_checkbox(&mut self, checked: bool, token: &Token) {
-        let mut metadata = ElementMetadata {
+        let metadata = ElementMetadata {
             line: token.line,
             location: token.locations(),
             ..Default::default()
         };
+        self.set_checkbox(checked, metadata);
+    }
+
+    /// Gives the item a checkbox, and this metadata with it
+    pub(super) fn set_checkbox(&mut self, checked: bool, mut metadata: ElementMetadata) {
         let mut set = |name: &str| metadata.attributes.insert(name.to_string(), String::new());
         set("checkbox");
         if checked {

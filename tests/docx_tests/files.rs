@@ -217,16 +217,3 @@ fn inline_code_fonts_cover_more_than_ascii() {
     let document = rendered_docx_part("`é`\n", "word/document.xml");
     assert!(document.contains(r#"w:hAnsi="Courier New""#), "{document}");
 }
-
-/// A conversion that fails leaves an existing output file alone, and says what was missing
-#[test]
-fn failed_conversion_keeps_the_output_file() {
-    let output = NamedTempFile::new().unwrap();
-    fs::write(output.path(), "earlier").unwrap();
-    let graph = Parser::new_no_target_resolution(PathBuf::from("a.adoc"))
-        .parse(Scanner::new("image::missing.png[]\n"))
-        .expect("Failed to parse document");
-    let error = render_docx(&graph, output.path()).expect_err("The image is missing");
-    assert!(error.to_string().contains("missing.png"), "{error}");
-    assert_eq!(fs::read_to_string(output.path()).unwrap(), "earlier");
-}

@@ -256,20 +256,16 @@ fn tables_in_sidebars_fit_the_box() {
     assert_eq!(number("tblW") + number("tblInd"), 9360 - 288);
 }
 
-/// An image that can't be read as one is an error, not a crash
+/// An image that can't be read as one is left out, not a crash or a failed document
 #[rstest]
 #[case::svg("x.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>".as_slice())]
 #[case::cut_off_png("x.png", b"\x89PNG\r\n\x1a\n".as_slice())]
 #[case::cut_off_jpeg("x.jpg", b"\xff\xd8\xff".as_slice())]
 #[case::text("x.gif", b"hello".as_slice())]
-fn unreadable_images_are_errors(#[case] name: &str, #[case] contents: &[u8]) {
+fn unreadable_images_are_left_out(#[case] name: &str, #[case] contents: &[u8]) {
     let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
     fs::write(dir.path().join(name), contents).unwrap();
-    let error = try_render(&format!("image::{name}[]\n"), dir.path()).unwrap_err();
-    assert!(
-        error.contains("unable to read image") && error.contains(name),
-        "{error}"
-    );
+    try_render(&format!("image::{name}[]\n\nAfter.\n"), dir.path()).expect("no document");
 }
 
 /// A page break before a box or a table comes before it, not inside or after it
@@ -308,6 +304,28 @@ fn images_are_found_from_the_document() {
         .expect("Failed to parse document");
     let output = NamedTempFile::new().unwrap();
     render_docx(&graph, output.path()).expect("Failed to render docx");
+}
+
+/// An image's path can be written as in a URL, or have a character reference in it. A file that
+/// has the name as it is written comes first
+#[rstest]
+#[case::as_written("a%23b.png", "a%23b.png")]
+#[case::url("a%23b%20c.png", "a#b c.png")]
+#[case::reference("a&amp;b.png", "a&b.png")]
+fn images_are_found_by_encoded_names(#[case] target: &str, #[case] name: &str) {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    fs::copy(generate_temp_image().path(), dir.path().join(name)).unwrap();
+    let graph = Parser::new(dir.path().join("doc.adoc"))
+        .parse(Scanner::new(&format!("image::{target}[]\n")))
+        .expect("Failed to parse document");
+    let file = render_docx_to_bytes(&graph, &DocxOptions::default()).unwrap();
+    let archive = zip::ZipArchive::new(Cursor::new(file)).unwrap();
+    assert!(
+        archive
+            .file_names()
+            .any(|name| name.unwrap().starts_with("word/media/")),
+        "the image was left out"
+    );
 }
 
 /// With images skipped, a file that is there isn't read; its caption stays

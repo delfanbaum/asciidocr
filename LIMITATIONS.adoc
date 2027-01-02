@@ -255,11 +255,12 @@ moment, we're targeting document creation.
 * A table or sidebar inside an admonition is not indented with it
 * Footnotes are numbered continuously through the document, books included. A
   flag to number them by chapter may be added later
-* Inline images are left out
+* Inline images are left out, with a warning
 * Only a few named character references (`&copy;`, `&mdash;`, `&lsquo;`, etc.) are
   written as characters; others you type (`&eacute;`) appear as written. Numbered
   ones (`&#233;`) all work
-* Images have to be BMP, GIF, JPEG, PNG or TIFF files (not SVG)
+* Images have to be BMP, GIF, JPEG, PNG or TIFF files (not SVG). Others, and
+  missing ones, are left out, with a warning
 * A link in a footnote is its text only, not clickable (the address is lost if
   the link has text of its own), until `docx-rs` can write links there
 * Only checked in LibreOffice, not in Word. If Word complains about a file,

@@ -189,8 +189,7 @@ impl Parser {
         if self.in_header(asg) {
             match name {
                 "doctype" => asg.doctype = self.parse_doctype(value.unwrap_or_default()),
-                "lang" => asg.language = value.map(str::to_string),
-                _ => asg.toc.note(name, value),
+                _ => asg.note_header_attribute(name, value),
             }
         }
         match (name, value) {
@@ -213,17 +212,13 @@ impl Parser {
 
     /// The kind of document a `:doctype:` entry asks for; an empty one is an article
     fn parse_doctype(&self, value: &str) -> Doctype {
-        match value {
-            "" | "article" => Doctype::Article,
-            "book" => Doctype::Book,
-            _ => {
-                warn!(
-                    "Line {}: The \"{value}\" document type isn't supported; treating the document as an article",
-                    self.line
-                );
-                Doctype::Article
-            }
-        }
+        Doctype::from_attribute(value).unwrap_or_else(|| {
+            warn!(
+                "Line {}: The \"{value}\" document type isn't supported; treating the document as an article",
+                self.line
+            );
+            Doctype::Article
+        })
     }
 
     /// Sets the heading level offset: a signed value is relative to the current one, and, as in
@@ -256,31 +251,8 @@ impl Parser {
         if let Some(header) = &mut self.document_header
             && !header.is_empty()
         {
-            // without an author line, `:author:` (and `:email:`) entries name the author (one set
-            // before the document was read does even if there is one)
-            if (header.authors.is_none() || author_is_locked)
-                && let Some(author) = self.document_attributes.get("author")
-            {
-                let line = match self.document_attributes.get("email") {
-                    Some(email) => format!("{author} <{email}>"),
-                    None => author.to_string(),
-                };
-                header.authors = Some(Author::from_line(&line));
-            }
-            // attributes (`:revnumber:`) win over what the revision line says
-            let mut revision = header.revision.clone().unwrap_or_default();
-            for (name, value) in [
-                ("revnumber", &mut revision.number),
-                ("revdate", &mut revision.date),
-                ("revremark", &mut revision.remark),
-            ] {
-                if let Some(set) = self.document_attributes.get(name) {
-                    *value = set.to_string();
-                } else if self.document_attributes.is_unset(name) {
-                    value.clear();
-                }
-            }
-            header.revision = Some(revision).filter(|revision| *revision != Revision::default());
+            // (an author set before the document was read wins over the author line)
+            header.fill_in_from(&self.document_attributes, author_is_locked);
             header.consolidate();
             asg.add_header(header.clone(), &self.document_attributes);
             implied_attributes = header.implied_attributes();

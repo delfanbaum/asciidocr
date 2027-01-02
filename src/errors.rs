@@ -13,6 +13,9 @@ pub enum AsciidocrError {
     /// Building the graph failed
     #[error(transparent)]
     Asg(#[from] AsgError),
+    /// Building the graph without the parser failed
+    #[error(transparent)]
+    Build(#[from] BuildError),
     /// Rendering the graph failed
     #[error(transparent)]
     Conversion(#[from] ConversionError),
@@ -81,7 +84,8 @@ pub enum ParserError {
 #[non_exhaustive]
 pub enum DocxRenderError {
     /// An image couldn't be read, or isn't in a format the backend reads (BMP, GIF, JPEG, PNG
-    /// or TIFF); holds its path and the reason
+    /// or TIFF); holds its path and the reason. Rendering warns and leaves the image out, so it
+    /// doesn't return this
     #[error("Docx error: unable to read image {0:?}: {1}")]
     ImageError(String, std::io::Error),
     /// A table's column count isn't a number
@@ -119,6 +123,67 @@ pub enum AsgError {
     /// A block couldn't be added
     #[error(transparent)]
     Block(#[from] BlockError),
+}
+
+/// Why a [`DocumentBuilder`](crate::graph::build::DocumentBuilder) couldn't make a graph. Each
+/// `line` is the one the block was given, if it was
+#[derive(thiserror::Error, PartialEq, Debug)]
+#[non_exhaustive]
+pub enum BuildError {
+    /// The `doctype` attribute has a value that isn't supported
+    #[error("The \"{0}\" document type isn't supported")]
+    Doctype(String),
+    /// A section or heading has a level there isn't: more than 5, or 0 for a heading
+    #[error("{}A heading can't have level {level}", at_line(.line))]
+    HeadingLevel {
+        /// Where it is
+        line: Option<usize>,
+        /// The level it has
+        level: usize,
+    },
+    /// A section has level 0, which only a book's parts have
+    #[error("{}Only a book can have sections with level 0", at_line(.line))]
+    PartOutsideBook {
+        /// Where it is
+        line: Option<usize>,
+    },
+    /// A section is in one that doesn't have a higher level
+    #[error("{}A section with level {level} can't be in one with level {parent}", at_line(.line))]
+    SubsectionLevel {
+        /// Where it is
+        line: Option<usize>,
+        /// The level it has
+        level: usize,
+        /// The level of the section it is in
+        parent: usize,
+    },
+    /// A section is in a block that isn't one, such as a list item
+    #[error("{}A section can only be in another section, or in none", at_line(.line))]
+    SectionInBlock {
+        /// Where it is
+        line: Option<usize>,
+    },
+    /// A table has no columns, or too many
+    #[error("A table can't have {0} columns")]
+    TableColumns(usize),
+    /// A table's row doesn't have a cell for each column
+    #[error("{}A row has {cells} cells, but its table has {columns} columns", at_line(.line))]
+    TableRow {
+        /// Where it is
+        line: Option<usize>,
+        /// How many cells it has
+        cells: usize,
+        /// How many it should have
+        columns: usize,
+    },
+    /// The blocks couldn't be put together
+    #[error(transparent)]
+    Asg(#[from] AsgError),
+}
+
+/// How a message about a line starts, if there is one
+fn at_line(line: &Option<usize>) -> String {
+    line.map_or(String::new(), |line| format!("Line {line}: "))
 }
 
 /// Why blocks couldn't be put together. These point to a problem in the parser or an unusual
