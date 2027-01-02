@@ -94,6 +94,15 @@ fn test_links_to_headings() {
     );
 }
 
+/// Browsers copy an address with its letters encoded
+#[test]
+fn test_encoded_links_to_headings() {
+    assert_converts_to(
+        "[a](#caf%C3%A9)\n\n## Caf\u{e9}\n",
+        "<<caf\u{e9},a>>\n\n== Caf\u{e9}\n",
+    );
+}
+
 #[rstest]
 #[case::after("a[^1].\n\n[^1]: b *c*\n", "afootnote:[b _c_].\n")]
 #[case::before("[^x]: b\n\na[^x]\n", "afootnote:[b]\n")]
@@ -171,6 +180,8 @@ fn test_quote_in_a_quote() {
 #[rstest]
 #[case::alone("![a *b*](c/d%20e.png)\n", "image::c/d e.png[a b]\n")]
 #[case::title("![a](b.png \"C\")\n", ".C\nimage::b.png[a]\n")]
+#[case::br_in_alt("![a<br>b](c.png)\n", "image::c.png[a b]\n")]
+#[case::not_in_urls("![a](b%23c%20d.png)\n", "image::b%23c d.png[a]\n")]
 #[case::no_alt("![](b.png)\n", "image::b.png[]\n")]
 #[case::in_text("a ![b](c.png) d\n", "a image:c.png[b] d\n")]
 #[case::first_in_text("![b](c.png) d\n", "image:c.png[b] d\n")]

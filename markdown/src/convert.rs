@@ -753,7 +753,7 @@ impl Open {
             Open::Superscript => Inline::superscript(inlines),
             Open::Subscript => Inline::subscript(inlines),
             Open::Link { address, line } => match address.strip_prefix('#') {
-                Some(id) => Inline::cross_reference(id, inlines),
+                Some(id) => Inline::cross_reference(&percent_decoded(id, ""), inlines),
                 None => Inline::link(&address, inlines),
             }
             .at_line(line),
@@ -805,37 +805,49 @@ impl Image {
 }
 
 /// An image's path. In Markdown it is written as in a URL (`my%20boat.png`), and we need the file's
-/// name, from the directory it is in; an address on the web stays as it is
+/// name, from the directory it is in; an address on the web stays as it is. What would mean something
+/// else in a URL stays encoded too, for HTML, and DOCX decodes it
 fn image_path(directory: &str, address: &str) -> String {
     if is_url(address) {
         return address.to_string();
     }
-    let mut bytes = Vec::with_capacity(address.len());
-    let mut rest = address.as_bytes();
-    while let Some((&byte, after)) = rest.split_first() {
-        let digits = after
-            .get(..2)
-            .filter(|digits| byte == b'%' && digits.iter().all(u8::is_ascii_hexdigit))
-            .and_then(|digits| std::str::from_utf8(digits).ok());
-        match digits.and_then(|digits| u8::from_str_radix(digits, 16).ok()) {
-            Some(decoded) => {
-                bytes.push(decoded);
-                rest = &after[2..];
-            }
-            None => {
-                bytes.push(byte);
-                rest = after;
-            }
-        }
-    }
-    let path = String::from_utf8(bytes).unwrap_or_else(|_| address.to_string());
+    let path = percent_decoded(address, "#?%");
     let is_absolute = path.starts_with('/') || Path::new(&path).is_absolute();
+    // (this is a directory's name, and not written as in a URL)
+    let directory = directory
+        .replace('%', "%25")
+        .replace('#', "%23")
+        .replace('?', "%3F");
     match directory.trim_end_matches('/') {
         // (the root is all slashes)
         "" if directory.is_empty() || is_absolute => path,
         _ if is_absolute => path,
         directory => format!("{directory}/{path}"),
     }
+}
+
+/// Part of a URL with its `%20`s and the like as the characters they stand for, except for these, or
+/// as it is if that isn't text
+fn percent_decoded(encoded: &str, except: &str) -> String {
+    let mut bytes = Vec::with_capacity(encoded.len());
+    let mut rest = encoded.as_bytes();
+    while let Some((&byte, after)) = rest.split_first() {
+        let digits = after
+            .get(..2)
+            .filter(|digits| byte == b'%' && digits.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|digits| std::str::from_utf8(digits).ok());
+        match digits.and_then(|digits| u8::from_str_radix(digits, 16).ok()) {
+            Some(decoded) if !except.as_bytes().contains(&decoded) => {
+                bytes.push(decoded);
+                rest = &after[2..];
+            }
+            _ => {
+                bytes.push(byte);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8(bytes).unwrap_or_else(|_| encoded.to_string())
 }
 
 /// Whether this is a URL (`https://...`, `//...`, `data:...`), and not a path. (One letter and a
@@ -888,7 +900,9 @@ mod tests {
     #[case::two_bytes("", "caf%C3%A9.png", "caf\u{e9}.png")]
     #[case::not_digits("", "100%.png", "100%.png")]
     #[case::not_text("", "%ff.png", "%ff.png")]
+    #[case::not_in_urls("", "a%23b%3fc%25d%20e.png", "a%23b%3fc%25d e.png")]
     #[case::directory("ch 1", "a%20b.png", "ch 1/a b.png")]
+    #[case::directory_not_in_urls("C#/1%", "a.png", "C%23/1%25/a.png")]
     #[case::slash("ch/", "../a.png", "ch/../a.png")]
     #[case::absolute("ch", "/a.png", "/a.png")]
     #[case::root("/", "a.png", "/a.png")]
