@@ -43,8 +43,7 @@
 //!   heading, that is its title, `##` is a main section, and so on; see
 //!   [`Options::first_heading_is_title`].
 //! - **Links** to a fragment (`#leading-lights`) are cross references. Their IDs are those GitHub
-//!   gives headings, as long as the title only has letters, numbers, hyphens and spaces or
-//!   punctuation next to a letter: `Bells & Horns` is `bells-horns` here and `bells--horns` there.
+//!   gives headings, for most titles. See [`use_github_ids`] for those that differ.
 //! - **Lists** keep the number they start with, and their checkboxes. As in AsciiDoc, a numbered list
 //!   in another has letters, and one in that has Roman numerals. A heading in a list or a block
 //!   quote is only a heading, not a section.
@@ -237,7 +236,15 @@ pub fn inlines_of_events<'a>(
 }
 
 /// Has a document's sections get IDs like those that GitHub gives headings, which links in Markdown
-/// are written for ([`to_graph`] does this)
+/// are written for ([`to_graph`] does this). They are still made as AsciiDoc's are, so some differ,
+/// and a link that is written for GitHub's doesn't find them:
+///
+/// - Punctuation between spaces: `Bells & Horns` is `bells-horns` here and `bells--horns` there
+/// - Periods in a word: `Node.js` is `node-js` here and `nodejs` there
+/// - Titles that are there more than once: the second `Notes` is `notes-2` here and `notes-1` there.
+///   With three or more, `#notes-2` is a link to the second here and the third there, and there is
+///   no warning
+/// - The document's title (see [`Options::first_heading_is_title`]), which has no ID here
 pub fn use_github_ids(document: &mut DocumentBuilder) {
     document
         .attribute("idprefix", "")

@@ -1345,8 +1345,11 @@ silently
   quotes count as lists do
 * Fragments in Markdown are usually written as GitHub makes them
   (`#leading-lights`), so the converter sets `idprefix` and `idseparator` to
-  match. Titles with punctuation between spaces differ (`Bells & Horns` is
-  `bells--horns` on GitHub and `bells-horns` here)
+  match. They are still AsciiDoc's IDs, so some differ: titles with punctuation
+  between spaces (`Bells & Horns` is `bells--horns` on GitHub and `bells-horns`
+  here) or periods in a word, repeated titles (the second `Notes` is `notes-1` on
+  GitHub and `notes-2` here), and the document's title, which has no ID. That is on
+  purpose: matching them would take a second way of making IDs in the library
 * After a title, `##` is a main section, and another `#` is taken for one too, with
   a warning. A `#` is only the title if nothing but comments comes before it
 * Curly quotes and dashes are `pulldown-cmark`'s smart punctuation, as an option
