@@ -51,6 +51,9 @@ fn assert_converts_to(markdown: &str, adoc: &str) {
 #[case::strikethrough("~~a~~ b", "[.line-through]#a# b")]
 #[case::two_lines("a\nb", "a\nb")]
 #[case::hard_break("a \\\nb", "a +\nb")]
+#[case::br("a <br>b <BR/>c <br />d", "a +\nb +\nc +\nd")]
+#[case::br_and_new_line("a <br>\nb", "a +\nb")]
+#[case::br_at_the_end("a<br>", "a")]
 #[case::link("[a *b*](https://x.com/?c=1&d=2).", "https://x.com/?c=1&d=2[a _b_].")]
 #[case::link_reference("[a][b]\n\n[b]: https://x.com", "https://x.com[a]")]
 #[case::autolink("<https://x.com>", "https://x.com")]
@@ -185,6 +188,7 @@ fn test_images(#[case] markdown: &str, #[case] adoc: &str) {
 )]
 #[case::no_header("| | |\n|-|-|\n|a|b|\n", "|===\n|a|b\n|===\n")]
 #[case::only_a_header("|a|b|\n|-|-|\n", "|===\n|a|b\n\n|===\n")]
+#[case::br("|a|\n|-|\n|b <br>c|\n", "|===\n|a\n\n|b +\nc\n|===\n")]
 #[case::empty("a\n\n| |\n|-|\n", "a\n")]
 fn test_tables(#[case] markdown: &str, #[case] adoc: &str) {
     assert_converts_to(markdown, adoc);

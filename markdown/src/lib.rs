@@ -62,7 +62,8 @@
 //!   own, so several files can use the same labels.
 //! - **Nesting** has a limit, as the backends do. A list or a quote that is in eight others is made a
 //!   paragraph, with a warning, and formatting more than six deep is only its text.
-//! - **HTML** is left out, with a warning, except for comments, which are just left out.
+//! - **HTML** is left out, with a warning, except for `<br>`, which is a line break, and comments,
+//!   which are just left out.
 //! - **Front matter** isn't read. Take it off first.
 
 use asciidocr::errors::BuildError;

@@ -14,7 +14,7 @@ std::fs::write("tides.docx", render_docx_to_bytes(&graph, &DocxOptions::default(
 
 It converts headings, paragraphs, formatting, links, images, lists and task lists,
 block quotes, code blocks, tables, rules and footnotes. HTML is left out, with a
-warning. The [documentation](https://docs.rs/asciidocr-markdown) says what becomes
+warning, except for `<br>`. The [documentation](https://docs.rs/asciidocr-markdown) says what becomes
 of each.
 
 **This is experimental**, with no guarantees about its API before 1.0.

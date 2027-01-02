@@ -325,6 +325,7 @@ impl<'a, 'h> Converter<'a, 'h> {
                 Event::End(_) => depth -= 1,
                 Event::Text(text) | Event::Code(text) => alt.push_str(&text),
                 Event::SoftBreak | Event::HardBreak => alt.push(' '),
+                Event::InlineHtml(html) if is_line_break(&html) => alt.push(' '),
                 _ => {}
             }
         }
@@ -575,6 +576,16 @@ impl<'a, 'h> Converter<'a, 'h> {
                 Event::Code(code) => inlines.push(Inline::code([Inline::text(&code)])),
                 Event::SoftBreak => inlines.push(Inline::text("\n")),
                 Event::HardBreak => inlines.extend([Inline::line_break(), Inline::text("\n")]),
+                Event::InlineHtml(html) if is_line_break(&html) => {
+                    let next = self.events.peek().map(|(event, _)| event);
+                    // (at the end, a browser shows nothing for it)
+                    if !matches!(next, None | Some(Event::End(_))) {
+                        inlines.push(Inline::line_break());
+                        if !matches!(next, Some(Event::SoftBreak | Event::HardBreak)) {
+                            inlines.push(Inline::text("\n"));
+                        }
+                    }
+                }
                 Event::InlineHtml(html) => {
                     // (one warning is enough for an element)
                     if !html.starts_with("</") && !without_comments(&html).is_empty() {
@@ -773,6 +784,13 @@ fn is_url(address: &str) -> bool {
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
         })
+}
+
+/// Whether this tag is a `<br>`, which is how a table's cell has a line break
+fn is_line_break(html: &str) -> bool {
+    html.get(..3)
+        .is_some_and(|start| start.eq_ignore_ascii_case("<br"))
+        && html[3..].starts_with(|c: char| c == '>' || c == '/' || c.is_whitespace())
 }
 
 /// What is left of some HTML without its comments. One that doesn't end goes on to the end

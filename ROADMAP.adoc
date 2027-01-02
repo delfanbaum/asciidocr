@@ -1329,7 +1329,8 @@ footnote numbers are settled across all of them.
 |footnotes |footnote spans, holding the definition's text where the mark is
 |an image alone in a paragraph |a block image
 |any other image |an inline image, which DOCX leaves out, with a warning
-|raw HTML |dropped, with a warning; comments are dropped silently
+|raw HTML |dropped, with a warning; `<br>` is a line break, and comments are dropped
+silently
 |===
 
 * Footnotes' definitions are often after their references, so the converter
