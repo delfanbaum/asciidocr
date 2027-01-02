@@ -1,6 +1,6 @@
 //! Writes images
 
-use std::fs;
+use std::{fs, io};
 
 use docx_rs::{Docx, LineSpacing, Paragraph, Pic, Run};
 use log::warn;
@@ -13,7 +13,7 @@ use crate::backends::docx::styles::DocumentStyles;
 
 use super::inlines::{LinkTarget, Piece};
 use super::*;
-use crate::graph::substitutions::decode_references;
+use crate::graph::substitutions::{decode_references, percent_decode};
 use image::{GenericImageView, ImageError, ImageFormat, error};
 use std::io::Cursor;
 
@@ -64,11 +64,13 @@ impl DocxWriter {
 
     /// Reads a block image's file and writes the picture
     fn add_picture(&mut self, docx: &mut Docx, block: &BlockMacro) -> Result<(), DocxRenderError> {
-        let buf = fs::read(self.base_directory.join(&block.target))
-            .map_err(|e| DocxRenderError::ImageError(block.target.clone(), e))?;
+        let target = decode_references(&block.target);
+        let buf = self
+            .read_image_file(&target)
+            .map_err(|e| DocxRenderError::ImageError(target.clone(), e))?;
         let mut image = read_picture(buf).map_err(|e| {
             let reason = std::io::Error::new(std::io::ErrorKind::InvalidData, e);
-            DocxRenderError::ImageError(block.target.clone(), reason)
+            DocxRenderError::ImageError(target, reason)
         })?;
         self.picture_count += 1;
         image.id = format!("rIdImage{}", self.picture_count);
@@ -92,6 +94,19 @@ impl DocxWriter {
             };
             writer.add_paragraph(docx, para);
             Ok(())
+        })
+    }
+
+    /// Reads the file with this path or, if there is none, the one it is when read as part of a URL
+    /// (`a%23b.png` is `a#b.png`), which is how HTML needs some names to be written
+    fn read_image_file(&self, target: &str) -> io::Result<Vec<u8>> {
+        fs::read(self.base_directory.join(target)).or_else(|error| {
+            let decoded = percent_decode(target);
+            if error.kind() == io::ErrorKind::NotFound && decoded != target {
+                fs::read(self.base_directory.join(decoded)).map_err(|_| error)
+            } else {
+                Err(error)
+            }
         })
     }
 

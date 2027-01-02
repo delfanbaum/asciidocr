@@ -306,6 +306,28 @@ fn images_are_found_from_the_document() {
     render_docx(&graph, output.path()).expect("Failed to render docx");
 }
 
+/// An image's path can be written as in a URL, or have a character reference in it. A file that
+/// has the name as it is written comes first
+#[rstest]
+#[case::as_written("a%23b.png", "a%23b.png")]
+#[case::url("a%23b%20c.png", "a#b c.png")]
+#[case::reference("a&amp;b.png", "a&b.png")]
+fn images_are_found_by_encoded_names(#[case] target: &str, #[case] name: &str) {
+    let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
+    fs::copy(generate_temp_image().path(), dir.path().join(name)).unwrap();
+    let graph = Parser::new(dir.path().join("doc.adoc"))
+        .parse(Scanner::new(&format!("image::{target}[]\n")))
+        .expect("Failed to parse document");
+    let file = render_docx_to_bytes(&graph, &DocxOptions::default()).unwrap();
+    let archive = zip::ZipArchive::new(Cursor::new(file)).unwrap();
+    assert!(
+        archive
+            .file_names()
+            .any(|name| name.unwrap().starts_with("word/media/")),
+        "the image was left out"
+    );
+}
+
 /// With images skipped, a file that is there isn't read; its caption stays
 #[test]
 fn images_can_be_skipped() {

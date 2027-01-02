@@ -367,7 +367,9 @@ impl Block {
     }
 
     /// An image. The path is from the document's [base directory](DocumentBuilder::base_directory),
-    /// or it is a URL (which DOCX can't have). Without alt text, it has its file's name
+    /// or it is a URL (which DOCX can't have). HTML has it as it is, so a `#`, `?` or `%` in a file's
+    /// name should be written as in a URL (`%23`, `%3F`, `%25`), which DOCX can read too. Without alt
+    /// text, it has its file's name
     pub fn image(path: &str, alt: Option<&str>) -> Self {
         let image = BlockMacro::new_image_block(encoded(path), alt_text(alt), vec![]);
         Block(Node::BlockMacro(image))

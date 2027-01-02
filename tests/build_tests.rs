@@ -712,3 +712,23 @@ fn test_unsupported_doctype() {
 fn test_empty_document() {
     assert_same_as_parsed(&document([]).finish().unwrap(), "");
 }
+
+/// A file's name can have what looks like a character reference in it
+#[test]
+fn test_image_named_like_a_reference() {
+    let dir = tempfile::tempdir().unwrap();
+    image::RgbImage::new(10, 10)
+        .save(dir.path().join("a&b;.png"))
+        .unwrap();
+    let mut document = DocumentBuilder::new();
+    document.base_directory(dir.path());
+    document.push(Block::image("a&b;.png", None));
+    let file = render_docx_to_bytes(&document.finish().unwrap(), &DocxOptions::default()).unwrap();
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(file)).unwrap();
+    assert!(
+        archive
+            .file_names()
+            .any(|name| name.unwrap().starts_with("word/media/")),
+        "the image was left out"
+    );
+}
