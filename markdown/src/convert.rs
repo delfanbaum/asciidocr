@@ -8,7 +8,8 @@ use std::vec::IntoIter;
 use asciidocr::graph::build::{Block, HorizontalAlignment, Inline, ListItem, TableRow};
 use log::warn;
 use pulldown_cmark::{
-    Alignment, CodeBlockKind, Event, HeadingLevel, LinkType, Options as Syntax, Parser, Tag, TagEnd,
+    Alignment, CodeBlockKind, CowStr, Event, HeadingLevel, LinkType, Options as Syntax, Parser,
+    Tag, TagEnd,
 };
 
 use crate::{CodeBlock, Converted, Options};
@@ -46,6 +47,70 @@ pub(crate) fn read<'a>(
             (event, first_line + before)
         })
         .collect()
+}
+
+/// Goes before what would start a block, so that it is text. (Unicode has this one for programs' own
+/// use, so it isn't in any text. A backslash would do for most, but not for `---`, which can be a
+/// dash)
+const GUARD: char = '\u{fdd0}';
+
+/// As [`read`], but for text, in which nothing starts a block except blank lines and footnotes
+pub(crate) fn read_text(
+    markdown: &str,
+    first_line: usize,
+    options: &Options,
+) -> Vec<(Event<'static>, usize)> {
+    let mut guarded = String::with_capacity(markdown.len());
+    let mut is_first = true;
+    for line in markdown.split_inclusive('\n') {
+        let text = line.trim_start_matches([' ', '\t']);
+        // (what is further in can be a footnote's, but the first line would be code)
+        if !is_first {
+            guarded.push_str(&line[..line.len() - text.len()]);
+        }
+        if !text.trim().is_empty() {
+            is_first = false;
+        }
+        if starts_block(text.trim_end()) {
+            guarded.push(GUARD);
+        }
+        guarded.push_str(text);
+    }
+    let unguarded = |text: CowStr| CowStr::from(text.replace(GUARD, ""));
+    read(&guarded, first_line, options)
+        .into_iter()
+        .map(|(event, line)| {
+            let event = match event {
+                Event::Text(text) => Event::Text(unguarded(text)),
+                Event::Code(code) => Event::Code(unguarded(code)),
+                event => event.into_static(),
+            };
+            (event, line)
+        })
+        .collect()
+}
+
+/// Whether a line would start a block, or make one of the line before it. It can say so of one that
+/// wouldn't, as long as that is the same with a [`GUARD`]
+fn starts_block(line: &str) -> bool {
+    let is_marker = |rest: &str| rest.is_empty() || rest.starts_with([' ', '\t']);
+    let without_digits = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    let without_hashes = line.trim_start_matches('#');
+    // `***`, `---` and `___`; what is under a heading (`===`) or a table's header (`|--|:-:|`)
+    let is_line_of = |marks: &[char]| !line.is_empty() && line.chars().all(|c| marks.contains(&c));
+    line.starts_with('>')
+        || line.starts_with("```")
+        || line.starts_with("~~~")
+        // (a comment can go on past a blank line, but only as a block)
+        || (line.starts_with('<') && (!line.starts_with("<!--") || line.contains("-->")))
+        || line.strip_prefix(['-', '+', '*']).is_some_and(is_marker)
+        || (without_digits.len() < line.len()
+            && without_digits.strip_prefix(['.', ')']).is_some_and(is_marker))
+        || (without_hashes.len() < line.len() && is_marker(without_hashes))
+        || is_line_of(&['*', ' ', '\t'])
+        || is_line_of(&['_', ' ', '\t'])
+        || is_line_of(&['=', ' ', '\t'])
+        || is_line_of(&['-', '|', ':', ' ', '\t'])
 }
 
 /// Reads a document's events and makes what they stand for

@@ -220,13 +220,15 @@ pub fn convert_events<'a>(
 }
 
 /// Converts Markdown to text with formatting, for a block of the caller's own. If there are several
-/// paragraphs, there is a space between them. Footnotes have to be in the same text as their marks.
+/// paragraphs, there is a space between them. Nothing else is a block: a line of a poem that starts
+/// with `1914. ` or `- ` keeps it. Footnotes have to be in the same text as their marks.
 /// `first_line` is as for [`events`]
 pub fn inlines(markdown: &str, first_line: usize, options: &Options) -> Vec<Inline> {
-    inlines_of_events(events(markdown, first_line, options), options)
+    inlines_of_events(convert::read_text(markdown, first_line, options), options)
 }
 
-/// Converts events to text with formatting, as [`inlines`] does Markdown
+/// Converts events to text with formatting, as [`inlines`] does Markdown. [`events`] reads a document,
+/// though, so what starts a list, say, isn't in the text
 pub fn inlines_of_events<'a>(
     events: impl IntoIterator<Item = (Event<'a>, usize)>,
     options: &Options,

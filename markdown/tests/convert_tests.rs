@@ -273,6 +273,46 @@ fn test_image_directory() {
     );
 }
 
+/// What would start a block in a document is text in a line of a poem
+#[rstest]
+#[case::number("1914. The *war*", "1914. The _war_")]
+#[case::bracket("2) a", "2) a")]
+#[case::dash("- he said", "- he said")]
+#[case::star("* a *b*", "* a _b_")]
+#[case::plus("+ a", "+ a")]
+#[case::heading("# 9", "# 9")]
+#[case::quote("> a", "> a")]
+#[case::stars("***", "+***+")]
+#[case::spaced_rule("- - -", "- - -")]
+#[case::underscores("___", "+___+")]
+#[case::fence("~~~", "+~~~+")]
+#[case::underlined("a\n---", "a\n---")]
+#[case::table("a|b\n-|-", "a|b\n-|-")]
+#[case::indented("    a *b*", "a _b_")]
+#[case::later_line("a\n- b\n\n# c", "a\n- b # c")]
+#[case::html("<div> a", " a")]
+#[case::comment("<!-- a --> b", " b")]
+#[case::emphasis("_a_ **b**", "_a_ *b*")]
+#[case::code("`a\n- b`", "`a - b`")]
+#[case::footnote("- a[^1]\n\n[^1]: b", "- afootnote:[b]")]
+fn test_inlines_have_no_blocks(#[case] markdown: &str, #[case] adoc: &str) {
+    let mut document = DocumentBuilder::new();
+    let mut text = vec![Inline::text("x ")];
+    text.extend(inlines(markdown, 1, &Options::default()));
+    document.push(Block::paragraph(text));
+    assert_same(&document.finish().unwrap(), &format!("x {adoc}\n"));
+}
+
+/// A line that is only a dash is still one
+#[test]
+fn test_dash_in_inlines() {
+    let mut options = Options::default();
+    options.smart_punctuation = true;
+    let mut document = DocumentBuilder::new();
+    document.push(Block::paragraph(inlines("---", 1, &options)));
+    assert_same(&document.finish().unwrap(), "\u{2014}\n");
+}
+
 /// A poem, and a code block that is taken out, in a list too; the rest stay as they are
 #[test]
 fn test_code_block_hook() {
