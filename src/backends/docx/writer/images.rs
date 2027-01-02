@@ -40,7 +40,14 @@ impl DocxWriter {
                 block.target
             );
         } else {
-            self.add_picture(docx, block)?;
+            match self.add_picture(docx, block) {
+                // One picture shouldn't cost the whole document
+                Err(DocxRenderError::ImageError(target, error)) => {
+                    let line = block.line();
+                    warn!("Line {line}: Unable to read image {target:?}: {error}; leaving it out");
+                }
+                written => written?,
+            }
         }
         if block.caption.is_empty() {
             return Ok(());

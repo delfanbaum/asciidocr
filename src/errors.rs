@@ -84,7 +84,8 @@ pub enum ParserError {
 #[non_exhaustive]
 pub enum DocxRenderError {
     /// An image couldn't be read, or isn't in a format the backend reads (BMP, GIF, JPEG, PNG
-    /// or TIFF); holds its path and the reason
+    /// or TIFF); holds its path and the reason. Rendering warns and leaves the image out, so it
+    /// doesn't return this
     #[error("Docx error: unable to read image {0:?}: {1}")]
     ImageError(String, std::io::Error),
     /// A table's column count isn't a number

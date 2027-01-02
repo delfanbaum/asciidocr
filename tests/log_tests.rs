@@ -71,6 +71,28 @@ fn test_docx_skipped_image_warns() {
     );
 }
 
+/// A missing image doesn't stop the document: it is reported, and keeps its caption
+#[cfg(feature = "docx")]
+#[test]
+fn test_docx_missing_image_warns() {
+    use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
+    let mut logger = logger();
+    let graph = Parser::new(std::path::PathBuf::from("doc.adoc"))
+        .parse(Scanner::new("\n.A chart\nimage::no-such-picture.png[]\n"))
+        .expect("Failed to parse");
+    render_docx_to_bytes(&graph, &DocxOptions::default()).expect("Failed to render");
+    let warnings: Vec<String> = std::iter::from_fn(|| logger.pop())
+        .map(|record| record.args().to_owned())
+        .collect();
+    assert!(
+        warnings.iter().any(|w| {
+            w.starts_with("Line 3: Unable to read image \"no-such-picture.png\": ")
+                && w.ends_with("; leaving it out")
+        }),
+        "{warnings:?}"
+    );
+}
+
 /// An xref to a generated section id finds it
 #[test]
 fn test_xref_to_generated_id_does_not_warn() {

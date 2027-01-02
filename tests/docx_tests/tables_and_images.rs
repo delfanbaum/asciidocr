@@ -256,20 +256,16 @@ fn tables_in_sidebars_fit_the_box() {
     assert_eq!(number("tblW") + number("tblInd"), 9360 - 288);
 }
 
-/// An image that can't be read as one is an error, not a crash
+/// An image that can't be read as one is left out, not a crash or a failed document
 #[rstest]
 #[case::svg("x.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>".as_slice())]
 #[case::cut_off_png("x.png", b"\x89PNG\r\n\x1a\n".as_slice())]
 #[case::cut_off_jpeg("x.jpg", b"\xff\xd8\xff".as_slice())]
 #[case::text("x.gif", b"hello".as_slice())]
-fn unreadable_images_are_errors(#[case] name: &str, #[case] contents: &[u8]) {
+fn unreadable_images_are_left_out(#[case] name: &str, #[case] contents: &[u8]) {
     let dir = tempfile::tempdir().expect("Unable to make a temporary directory");
     fs::write(dir.path().join(name), contents).unwrap();
-    let error = try_render(&format!("image::{name}[]\n"), dir.path()).unwrap_err();
-    assert!(
-        error.contains("unable to read image") && error.contains(name),
-        "{error}"
-    );
+    try_render(&format!("image::{name}[]\n\nAfter.\n"), dir.path()).expect("no document");
 }
 
 /// A page break before a box or a table comes before it, not inside or after it

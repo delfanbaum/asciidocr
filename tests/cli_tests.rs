@@ -452,15 +452,20 @@ fn test_title_page_option_refusals(#[case] args: &[&str], #[case] message: &str)
     assert!(errors.contains(message), "{errors}");
 }
 
-/// A DOCX conversion that can't read an image says why, once
+/// A DOCX conversion that can't read an image goes on without it, and says why, once
 #[cfg(feature = "docx")]
 #[test]
 fn test_docx_missing_image_is_reported_once() {
     let dir = dir_with("doc.adoc", "image::nope.png[]\n");
     let output = run_in(dir.path(), &["-b", "docx", "doc.adoc"]);
-    assert_fails_with(&output, "unable to read image \"nope.png\"");
     let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("Unable to read image \"nope.png\""),
+        "{stderr}"
+    );
     assert_eq!(stderr.matches("os error").count(), 1, "{stderr}");
+    assert!(file_names(dir.path()).iter().any(|n| n.ends_with(".docx")));
 }
 
 /// A warning quotes the document, which can't be allowed to send escape sequences of its own to

@@ -62,7 +62,8 @@ pub fn render_docx_with(
 }
 
 /// Renders a DOCX file to memory, for a caller that has somewhere other than a file to put it.
-/// The images the document names are read from disk, unless `options.skip_images` is set.
+/// The images the document names are read from disk, unless `options.skip_images` is set. One
+/// that can't be read is left out, with a warning.
 ///
 /// ```
 /// use asciidocr::backends::docx::{DocxOptions, render_docx_to_bytes};
@@ -130,4 +131,23 @@ pub fn render_docx_to_bytes(
         .pack(&mut file)
         .map_err(|e| ConversionError::DocxRender(DocxRenderError::ZipFileError(e.into())))?;
     Ok(file.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::blocks::{Block, BlockMacro, BlockMacroName};
+
+    /// A conversion that fails leaves an existing output file alone
+    #[test]
+    fn failed_conversion_keeps_the_output_file() {
+        let output = tempfile::NamedTempFile::new().unwrap();
+        fs::write(output.path(), "earlier").unwrap();
+        let video = BlockMacro::new(BlockMacroName::Video, "a.mp4".into(), None, vec![]);
+        let mut graph = Asg::new();
+        graph.blocks.push(Block::BlockMacro(video));
+        let error = render_docx(&graph, output.path()).expect_err("DOCX has no video");
+        assert!(error.to_string().contains("Video"), "{error}");
+        assert_eq!(fs::read_to_string(output.path()).unwrap(), "earlier");
+    }
 }
